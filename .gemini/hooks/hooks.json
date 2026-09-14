@@ -1,0 +1,31 @@
+{
+  "$schema": "https://antigravity.google.com/schemas/hooks.v1.json",
+  "version": "1.0",
+  "hooks": [
+    {
+      "name": "validate-tflite-size-budget",
+      "description": "Kiểm tra kích thước file .tflite không vượt quá 2MB trước khi ghi vào Wear OS assets",
+      "event": "pre-file-edit",
+      "matcher": {
+        "pattern": "wear_os_app/app/src/main/assets/*.tflite"
+      },
+      "action": {
+        "type": "executable",
+        "command": "python3",
+        "args": [".gemini/hooks/validate_tflite_budget.py", "${target_file}"]
+      },
+      "failOnError": true
+    },
+    {
+      "name": "check-ecg-privacy-leak",
+      "description": "Quét và ngăn chặn commit chứa log/dữ liệu ECG thô vi phạm chính sách bảo mật",
+      "event": "pre-commit",
+      "action": {
+        "type": "executable",
+        "command": "python3",
+        "args": [".gemini/hooks/sanitize_ecg_logs.py"]
+      },
+      "failOnError": true
+    }
+  ]
+}

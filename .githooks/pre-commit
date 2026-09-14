@@ -1,0 +1,46 @@
+#!/bin/sh
+# Pre-commit hook: Kiểm tra cú pháp Python và kiểm thử pipeline xử lý ECG trước khi commit
+
+echo "=== [Git Hook] Đang kiểm tra trước khi commit... ==="
+
+# 1. Kiểm tra lỗi cú pháp Python trong ai_pipeline
+PYTHON_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep '\.py$')
+
+if [ -n "$PYTHON_FILES" ]; then
+    echo "[Hook] Kiểm tra cú pháp các file Python..."
+    for file in $PYTHON_FILES; do
+        if [ -f "$file" ]; then
+            python -m py_compile "$file"
+            if [ $? -ne 0 ]; then
+                echo "[ERROR] Lỗi cú pháp trong file: $file"
+                exit 1
+            fi
+        fi
+    done
+fi
+
+# 2. Chạy test filter ECG nếu có thay đổi các file trong ai_pipeline
+if echo "$PYTHON_FILES" | grep -q "ai_pipeline/"; then
+    echo "[Hook] Chạy kiểm thử ECG filter module..."
+    python -c "import sys, os; hasattr(sys.stdout, 'reconfigure') and sys.stdout.reconfigure(encoding='utf-8'); sys.path.insert(0, 'ai_pipeline'); from preprocess import filter_ecg; import numpy as np; res = filter_ecg(np.array([1.2, 2.5, 3.1, 1.8, 0.5, -0.4, 0.8, 2.2, 1.9, 0.3])); print('[Hook] Loc ECG thanh cong!')"
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Lỗi kiểm thử ECG Filter!"
+        exit 1
+    fi
+fi
+
+# 3. Kiểm tra file TFLite không vượt quá giới hạn 2MB (2048 KB)
+TFLITE_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep '\.tflite$')
+for tflite in $TFLITE_FILES; do
+    if [ -f "$tflite" ]; then
+        size_bytes=$(wc -c < "$tflite")
+        max_bytes=2097152
+        if [ "$size_bytes" -gt "$max_bytes" ]; then
+            echo "[ERROR] File $tflite có dung lượng > 2MB ($size_bytes bytes), vi phạm ràng buộc Wear OS!"
+            exit 1
+        fi
+    fi
+done
+
+echo "=== [Git Hook] Kiểm tra thành công! Ready to commit. ==="
+exit 0

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://modelcontextprotocol.io/schema/v1/config.json",
+  "mcpServers": {
+    "adb-wearos": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-adb"],
+      "env": {
+        "ANDROID_HOME": "/home/user/Android/Sdk"
+      }
+    },
+    "project-filesystem": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "./wear_os_app/app/src/main/assets",
+        "./ai_pipeline"
+      ]
+    }
+  }
+}
