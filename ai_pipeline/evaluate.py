@@ -1,21 +1,39 @@
+import sys
 import numpy as np
 import pandas as pd
 import tensorflow as tf
 from sklearn.metrics import classification_report, confusion_matrix
 
-def evaluate(test_csv_path: str, model_path: str = "ecg_model.keras"):
-    df = pd.read_csv(test_csv_path, header=None)
-    X_test = df.iloc[:, :-1].values.reshape(-1, 187, 1)
-    y_test = df.iloc[:, -1].values
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8')
 
+def evaluate(test_csv_path: str = "ai_pipeline/data/mitbih_test.csv", model_path: str = "ai_pipeline/ecg_model.keras"):
+    print(f"Đang nạp dữ liệu kiểm thử từ: {test_csv_path}...")
+    df = pd.read_csv(test_csv_path, header=None)
+    X_test = df.iloc[:, :-1].values.reshape(-1, 187, 1).astype(np.float32)
+    y_test = df.iloc[:, -1].values.astype(np.int32)
+
+    print(f"Đang nạp mô hình đã huấn luyện từ: {model_path}...")
     model = tf.keras.models.load_model(model_path)
-    y_pred_probs = model.predict(X_test)
+    
+    print("Đang tiến hành dự đoán trên 21.892 mẫu kiểm thử...")
+    y_pred_probs = model.predict(X_test, batch_size=256, verbose=1)
     y_pred = np.argmax(y_pred_probs, axis=1)
 
-    print("\n--- Báo cáo đánh giá mô hình ---")
-    print(classification_report(y_test, y_pred, digits=4))
-    print("\n--- Ma trận nhầm lẫn (Confusion Matrix) ---")
+    target_names = [
+        "Class 0: Normal (N)",
+        "Class 1: SVEB (S)",
+        "Class 2: VEB/PVC (V)",
+        "Class 3: Fusion (F)",
+        "Class 4: Unknown (Q)"
+    ]
+
+    print("\n=================== BÁO CÁO ĐÁNH GIÁ MÔ HÌNH (MIT-BIH TEST SET) ===================")
+    print(classification_report(y_test, y_pred, target_names=target_names, digits=4))
+    print("=================== MA TRẬN NHẦM LẪN (CONFUSION MATRIX) ===================")
     print(confusion_matrix(y_test, y_pred))
 
 if __name__ == "__main__":
-    evaluate("mitbih_test.csv")
+    test_csv = sys.argv[1] if len(sys.argv) > 1 else "ai_pipeline/data/mitbih_test.csv"
+    model_file = sys.argv[2] if len(sys.argv) > 2 else "ai_pipeline/ecg_model.keras"
+    evaluate(test_csv, model_file)
