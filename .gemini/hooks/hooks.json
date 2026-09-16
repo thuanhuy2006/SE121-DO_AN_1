@@ -7,7 +7,7 @@
       "description": "Kiểm tra kích thước file .tflite không vượt quá 2MB trước khi ghi vào Wear OS assets",
       "event": "pre-file-edit",
       "matcher": {
-        "pattern": "wear_os_app/app/src/main/assets/*.tflite"
+        "pattern": "wear_os/src/main/assets/*.tflite"
       },
       "action": {
         "type": "executable",

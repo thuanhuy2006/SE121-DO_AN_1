@@ -4,18 +4,19 @@ plugins {
 }
 
 android {
-    namespace = "com.example.doan1"
+    namespace = "com.example.mobile_app"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.doan1"
-        minSdk = 30
+        applicationId = "com.example.mobile_app"
+        minSdk = 24
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -29,32 +30,25 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    useLibrary("wear-sdk")
     buildFeatures {
         compose = true
-    }
-    androidResources {
-        noCompress += "tflite"
     }
 }
 
 dependencies {
+    implementation(libs.play.services.wearable)
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
-    implementation(libs.compose.foundation)
-    implementation(libs.compose.material3)
-    implementation(libs.compose.ui.tooling)
-    implementation(libs.core.splashscreen)
-    implementation(libs.play.services.wearable)
+    implementation(libs.core.ktx)
+    implementation(libs.lifecycle.runtime.ktx)
+    implementation(libs.material3)
     implementation(libs.ui)
     implementation(libs.ui.graphics)
     implementation(libs.ui.tooling.preview)
-    implementation(libs.wear.tooling.preview)
-
-    // Google LiteRT (Official modern TensorFlow Lite Runtime for Android)
-    implementation("com.google.ai.edge.litert:litert:1.0.1")
-
+    testImplementation(libs.junit)
     androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.espresso.core)
+    androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.ui.test.junit4)
     debugImplementation(libs.ui.test.manifest)
     debugImplementation(libs.ui.tooling)

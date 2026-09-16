@@ -10,8 +10,7 @@ def export_and_quantize(keras_model_path: str = "ai_pipeline/ecg_model.keras",
                         quantization: str = "DEFAULT"):
     if output_tflite_paths is None:
         output_tflite_paths = [
-            "app/src/main/assets/ecg_1d_cnn.tflite",
-            "wear_os_app/app/src/main/assets/ecg_1d_cnn.tflite"
+            "wear_os/src/main/assets/ecg_1d_cnn.tflite"
         ]
 
     if not os.path.exists(keras_model_path):

@@ -9,7 +9,8 @@
         <option name="modules">
           <set>
             <option value="$PROJECT_DIR$" />
-            <option value="$PROJECT_DIR$/app" />
+            <option value="$PROJECT_DIR$/mobile_app" />
+            <option value="$PROJECT_DIR$/wear_os" />
           </set>
         </option>
       </GradleProjectSettings>

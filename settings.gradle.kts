@@ -23,4 +23,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "DoAn1"
-include(":app")
+include(":wear_os")
+include(":mobile_app")

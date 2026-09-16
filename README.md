@@ -34,11 +34,11 @@ SE121-DO_AN_1/
 │   ├── export_tflite.py          # Lượng tử hóa & Xuất mô hình sang định dạng .tflite
 │   ├── evaluate.py               # Đánh giá độ chính xác & Confusion Matrix
 │   └── test_filter.py            # Unit test cho bộ lọc tín hiệu ECG
-├── app/                          # Mã nguồn ứng dụng Wear OS (Android / Kotlin Wear Compose)
+├── wear_os/                      # Mã nguồn ứng dụng Wear OS (Android / Kotlin Wear Compose)
 │   └── src/main/
 │       ├── java/.../presentation # Giao diện ứng dụng (Wear Compose UI)
 │       └── assets/               # Chứa file mô hình nén ecg_1d_cnn.tflite
-├── wear_os_app/                  # Thư mục ứng dụng Android bổ sung / tài nguyên assets
+├── mobile_app/                   # Mã nguồn ứng dụng Android Phone (Companion App)
 ├── .agents/skills/               # Các Skill tự động hóa dành cho AI Agent (Gemini/MCP)
 ├── .githooks/                    # Git Hooks tự động hóa (pre-commit, commit-msg)
 ├── .mcp/                         # Cấu hình Model Context Protocol (ADB WearOS & Filesystem)
@@ -83,7 +83,7 @@ pip install tensorflow scipy numpy pandas scikit-learn
    ```bash
    python ai_pipeline/export_tflite.py
    ```
-   _(File mô hình `ecg_1d_cnn.tflite` sẽ tự động được ghi đè vào thư mục `wear_os_app/app/src/main/assets/`)_
+   _(File mô hình `ecg_1d_cnn.tflite` sẽ tự động được ghi đè vào thư mục `wear_os/src/main/assets/`)_
 
 ### Step 4: Chạy ứng dụng Wear OS
 
