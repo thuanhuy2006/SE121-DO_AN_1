@@ -39,7 +39,6 @@ android {
 }
 
 dependencies {
-    implementation(libs.play.services.wearable)
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
     implementation(libs.compose.foundation)
@@ -51,11 +50,7 @@ dependencies {
     implementation(libs.ui.graphics)
     implementation(libs.ui.tooling.preview)
     implementation(libs.wear.tooling.preview)
-
-    // Google LiteRT (Official modern TensorFlow Lite Runtime for Android)
-    implementation("com.google.ai.edge.litert:litert:1.0.1")
-
-    androidTestImplementation(platform(libs.compose.bom))
+    implementation(libs.litert)
     androidTestImplementation(libs.ui.test.junit4)
     debugImplementation(libs.ui.test.manifest)
     debugImplementation(libs.ui.tooling)
