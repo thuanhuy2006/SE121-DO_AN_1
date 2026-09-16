@@ -10,7 +10,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.mobile_app"
+        applicationId = "com.example.doan1"
         minSdk = 24
         targetSdk = 37
         versionCode = 1

@@ -7,6 +7,9 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import com.example.doan1.ml.EcgClassificationResult
 import com.example.doan1.ml.TfliteEcgClassifier
+import com.google.android.gms.wearable.Wearable
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,6 +41,8 @@ class HeartRateSensorManager(context: Context) : SensorEventListener {
     private val offBodySensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT)
 
     private val classifier = TfliteEcgClassifier(context)
+    private val messageClient = Wearable.getMessageClient(context)
+    private val nodeClient = Wearable.getNodeClient(context)
 
     private val _heartRateData = MutableStateFlow(
         HeartRateData(
@@ -307,10 +312,38 @@ class HeartRateSensorManager(context: Context) : SensorEventListener {
                     if (points.size >= 100) {
                         val result = classifier.classify(points)
                         _classificationResult.value = result
+                        sendEcgStreamToPhone(bpm, result, points.toList())
                     }
                 }
                 delay(800)
             }
+        }
+    }
+
+    private fun sendEcgStreamToPhone(bpm: Int, result: EcgClassificationResult, points: List<Float>) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                nodeClient.connectedNodes.addOnSuccessListener { nodes ->
+                    for (node in nodes) {
+                        val json = JSONObject().apply {
+                            put("bpm", bpm)
+                            put("accuracy", _heartRateData.value.accuracy)
+                            put("isMeasuring", _heartRateData.value.isMeasuring)
+                            put("isSimulated", _heartRateData.value.isSimulated)
+                            put("aiResult", JSONObject().apply {
+                                put("classId", result.classId)
+                                put("label", result.label)
+                                put("confidence", result.confidence)
+                                put("latencyMs", result.latencyMs)
+                                put("isNormal", result.isNormal)
+                            })
+                            put("waveform", JSONArray(points))
+                        }
+                        val payload = json.toString().toByteArray(Charsets.UTF_8)
+                        messageClient.sendMessage(node.id, "/ecg_stream", payload)
+                    }
+                }
+            } catch (_: Exception) {}
         }
     }
 }
