@@ -91,7 +91,7 @@ pip install tensorflow scipy numpy pandas scikit-learn
 2. Bật chế độ **ADB Wireless Debugging** trên Galaxy Watch 7.
 3. Kết nối đồng hồ qua ADB:
    ```bash
-   adb connect <ĐỊA_CHỈ_IP_ĐỒNG_HỒ>:5555
+   adb pair <ĐỊA_CHỈ_IP_ĐỒNG_HỒ>:<Cổng>
    ```
 4. Nhấn **Run** trên Android Studio để nạp ứng dụng lên đồng hồ.
 
