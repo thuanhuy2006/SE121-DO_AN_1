@@ -5,11 +5,15 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import com.example.doan1.ml.EcgClassificationResult
 import com.example.doan1.ml.TfliteEcgClassifier
+import com.google.android.gms.wearable.MessageClient
+import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
-import org.json.JSONArray
-import org.json.JSONObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.sin
 
 data class HeartRateData(
@@ -31,7 +37,7 @@ data class HeartRateData(
     val statusMessage: String = "Sẵn sàng đo"
 )
 
-class HeartRateSensorManager(context: Context) : SensorEventListener {
+class HeartRateSensorManager(context: Context) : SensorEventListener, MessageClient.OnMessageReceivedListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val heartRateSensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_HEART_RATE)
@@ -39,6 +45,14 @@ class HeartRateSensorManager(context: Context) : SensorEventListener {
     // Cảm biến phát hiện tiếp xúc cơ thể (Low-latency off-body detect) trên Wear OS
     @Suppress("DEPRECATION")
     private val offBodySensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT)
+
+    @Suppress("DEPRECATION")
+    private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+        vibratorManager?.defaultVibrator
+    } else {
+        context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    }
 
     private val classifier = TfliteEcgClassifier(context)
     private val messageClient = Wearable.getMessageClient(context)
@@ -67,10 +81,14 @@ class HeartRateSensorManager(context: Context) : SensorEventListener {
     )
     val classificationResult: StateFlow<EcgClassificationResult> = _classificationResult.asStateFlow()
 
+    private val _isPhoneConnected = MutableStateFlow(false)
+    val isPhoneConnected: StateFlow<Boolean> = _isPhoneConnected.asStateFlow()
+
     private var simulationJob: Job? = null
     private var waveformJob: Job? = null
     private var inferenceJob: Job? = null
     private var watchdogJob: Job? = null
+    private var heartbeatJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.Default)
 
     @Volatile
@@ -83,6 +101,14 @@ class HeartRateSensorManager(context: Context) : SensorEventListener {
     init {
         // Khởi tạo đường đẳng điện phẳng
         repeat(maxPoints) { buffer.add(0.5f) }
+        messageClient.addListener(this)
+        startHeartbeatSender()
+    }
+
+    fun release() {
+        messageClient.removeListener(this)
+        stopListening()
+        heartbeatJob?.cancel()
     }
 
     fun startListening(forceSimulation: Boolean = false) {
@@ -175,6 +201,98 @@ class HeartRateSensorManager(context: Context) : SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
         _heartRateData.value = _heartRateData.value.copy(accuracy = accuracy)
+    }
+
+    /**
+     * Lắng nghe lệnh từ Điện thoại qua Google Play Services Wearable
+     */
+    override fun onMessageReceived(event: MessageEvent) {
+        when (event.path) {
+            "/handshake_request" -> {
+                _isPhoneConnected.value = true
+                vibrateShort()
+                sendHandshakeAck(event.sourceNodeId)
+            }
+
+            "/ping_test" -> {
+                _isPhoneConnected.value = true
+                vibrateDouble()
+                sendHandshakeAck(event.sourceNodeId)
+            }
+
+            "/disconnect" -> {
+                _isPhoneConnected.value = false
+            }
+        }
+    }
+
+    private fun sendHandshakeAck(targetNodeId: String) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val payload = JSONObject().apply {
+                    put("watchName", "Galaxy Watch 7")
+                    put("status", _heartRateData.value.statusMessage)
+                    put("isMeasuring", _heartRateData.value.isMeasuring)
+                    put("isOffBody", _heartRateData.value.isOffBody)
+                    put("bpm", _heartRateData.value.bpm)
+                    put("timestamp", System.currentTimeMillis())
+                }.toString().toByteArray(Charsets.UTF_8)
+
+                messageClient.sendMessage(targetNodeId, "/handshake_ack", payload)
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun vibrateShort() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(120)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun vibrateDouble() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val timings = longArrayOf(0, 160, 100, 160)
+                val amplitudes = intArrayOf(0, 220, 0, 220)
+                vibrator?.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(longArrayOf(0, 160, 100, 160), -1)
+            }
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * Gửi định kỳ trạng thái đồng hồ sang điện thoại (ngay cả khi chưa đeo vào cổ tay)
+     * Giúp điện thoại luôn biết trạng thái chính xác thay vì bị im lặng
+     */
+    private fun startHeartbeatSender() {
+        heartbeatJob?.cancel()
+        heartbeatJob = scope.launch {
+            while (isActive) {
+                try {
+                    nodeClient.connectedNodes.addOnSuccessListener { nodes ->
+                        _isPhoneConnected.value = nodes.isNotEmpty()
+                        for (node in nodes) {
+                            val json = JSONObject().apply {
+                                put("status", _heartRateData.value.statusMessage)
+                                put("isOffBody", _heartRateData.value.isOffBody)
+                                put("isMeasuring", _heartRateData.value.isMeasuring)
+                                put("bpm", _heartRateData.value.bpm)
+                            }
+                            val payload = json.toString().toByteArray(Charsets.UTF_8)
+                            messageClient.sendMessage(node.id, "/watch_status", payload)
+                        }
+                    }
+                } catch (_: Exception) {}
+                delay(3000)
+            }
+        }
     }
 
     /**

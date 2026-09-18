@@ -47,3 +47,18 @@ data class DailyHeartSummary(
         "16h" to 78, "18h" to 92, "20h" to 75, "22h" to 67
     )
 )
+
+enum class ConnectionState {
+    DISCONNECTED,
+    SCANNING,
+    CONNECTING,
+    CONNECTED
+}
+
+data class DiscoveredWatchDevice(
+    val id: String,
+    val name: String,
+    val isBonded: Boolean = true,
+    val isWearOsNode: Boolean = true,
+    val isConnected: Boolean = false
+)

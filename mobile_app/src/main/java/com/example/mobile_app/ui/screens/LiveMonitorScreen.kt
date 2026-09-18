@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,7 +67,8 @@ import com.example.mobile_app.ui.theme.WarningOrange
 fun LiveMonitorScreen(
     packet: LiveEcgPacket,
     isSimulating: Boolean,
-    onToggleSimulation: (Boolean) -> Unit
+    onToggleSimulation: (Boolean) -> Unit,
+    onOpenDevicePairing: () -> Unit
 ) {
     val scrollState = rememberScrollState()
 
@@ -82,7 +84,8 @@ fun LiveMonitorScreen(
         WatchConnectionHeader(
             packet = packet,
             isSimulating = isSimulating,
-            onToggleSimulation = onToggleSimulation
+            onToggleSimulation = onToggleSimulation,
+            onOpenDevicePairing = onOpenDevicePairing
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -126,7 +129,8 @@ fun LiveMonitorScreen(
 fun WatchConnectionHeader(
     packet: LiveEcgPacket,
     isSimulating: Boolean,
-    onToggleSimulation: (Boolean) -> Unit
+    onToggleSimulation: (Boolean) -> Unit,
+    onOpenDevicePairing: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -136,52 +140,93 @@ fun WatchConnectionHeader(
             .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(if (packet.isWatchConnected) HealthyGreen else WarningOrange)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = "GALAXY WATCH 7 (Wear OS)",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(if (packet.isWatchConnected) HealthyGreen else WarningOrange)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "GALAXY WATCH 7 (Wear OS)",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = packet.statusMessage,
+                            color = TextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = packet.statusMessage,
-                        color = TextMuted,
-                        fontSize = 11.sp
+                        text = if (isSimulating) "Demo" else "Live",
+                        color = if (isSimulating) VitalCyan else TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Switch(
+                        checked = isSimulating,
+                        onCheckedChange = onToggleSimulation,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = VitalCyan,
+                            checkedTrackColor = CardBorder,
+                            uncheckedThumbColor = TextMuted,
+                            uncheckedTrackColor = MedicalDarkBg
+                        )
                     )
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (isSimulating) "Demo" else "Live",
-                    color = if (isSimulating) VitalCyan else TextMuted,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Switch(
-                    checked = isSimulating,
-                    onCheckedChange = onToggleSimulation,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = VitalCyan,
-                        checkedTrackColor = CardBorder,
-                        uncheckedThumbColor = TextMuted,
-                        uncheckedTrackColor = MedicalDarkBg
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Nút bấm mở trung tâm ghép nối thiết bị
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(VitalCyan.copy(alpha = 0.12f))
+                    .border(1.dp, VitalCyan.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                    .clickable { onOpenDevicePairing() }
+                    .padding(vertical = 7.dp, horizontal = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(text = "📶", fontSize = 13.sp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Quản lý kết nối & Ghép nối Bluetooth",
+                            color = VitalCyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = "Cấu hình ❯",
+                        color = VitalCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
                     )
-                )
+                }
             }
         }
     }

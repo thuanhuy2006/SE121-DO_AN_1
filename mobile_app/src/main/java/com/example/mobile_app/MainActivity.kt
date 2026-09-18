@@ -1,9 +1,15 @@
 package com.example.mobile_app
 
+import android.bluetooth.BluetoothAdapter
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.ArrhythmiaEvent
 import com.example.mobile_app.service.WearableDataReceiver
 import com.example.mobile_app.ui.screens.BeatInspectorScreen
+import com.example.mobile_app.ui.screens.DevicePairingSheet
 import com.example.mobile_app.ui.screens.HistoryAnalyticsScreen
 import com.example.mobile_app.ui.screens.LiveMonitorScreen
 import com.example.mobile_app.ui.screens.ReportsAndSettingsScreen
@@ -70,9 +77,66 @@ fun MainAppContainer() {
     val arrhythmiaEvents by receiver.arrhythmiaEvents.collectAsState()
     val dailySummary by receiver.dailySummary.collectAsState()
 
+    val connectionState by receiver.connectionState.collectAsState()
+    val isBluetoothOn by receiver.isBluetoothOn.collectAsState()
+    val discoveredDevices by receiver.discoveredDevices.collectAsState()
+    val connectionLogs by receiver.connectionLogs.collectAsState()
+
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedEventForInspection by remember { mutableStateOf<ArrhythmiaEvent?>(null) }
     var isSimulating by remember { mutableStateOf(false) }
+    var isPairingSheetOpen by remember { mutableStateOf(false) }
+
+    // Launcher mở hộp thoại hệ thống yêu cầu bật Bluetooth
+    val enableBluetoothLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { _ ->
+        receiver.refreshBluetoothStatus()
+        receiver.scanDevices()
+    }
+
+    // Launcher xin quyền Bluetooth trên Android 12+ (API 31+)
+    val requestPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val allGranted = permissions.values.all { it }
+        if (allGranted) {
+            receiver.addLog("Đã được cấp quyền Bluetooth.")
+            if (!receiver.isBluetoothEnabled()) {
+                val enableBtIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+                enableBluetoothLauncher.launch(enableBtIntent)
+            } else {
+                receiver.refreshBluetoothStatus()
+                receiver.scanDevices()
+            }
+        } else {
+            receiver.addLog("Chưa được cấp quyền Bluetooth. Vui lòng cấp quyền trong Cài đặt.")
+        }
+    }
+
+    fun handleToggleBluetooth() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val connectGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            val scanGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+            if (!connectGranted || !scanGranted) {
+                requestPermissionsLauncher.launch(
+                    arrayOf(
+                        android.Manifest.permission.BLUETOOTH_CONNECT,
+                        android.Manifest.permission.BLUETOOTH_SCAN
+                    )
+                )
+                return
+            }
+        }
+
+        if (!receiver.isBluetoothEnabled()) {
+            val enableBtIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+            enableBluetoothLauncher.launch(enableBtIntent)
+        } else {
+            receiver.addLog("Để tắt hoàn toàn Bluetooth, hãy vuốt thanh thông báo và tắt công tắc Bluetooth.")
+            receiver.refreshBluetoothStatus()
+        }
+    }
 
     DisposableEffect(Unit) {
         receiver.start()
@@ -109,6 +173,11 @@ fun MainAppContainer() {
                     onToggleSimulation = { enable ->
                         isSimulating = enable
                         receiver.toggleSimulation(enable)
+                    },
+                    onOpenDevicePairing = {
+                        isPairingSheetOpen = true
+                        receiver.refreshBluetoothStatus()
+                        receiver.scanDevices()
                     }
                 )
 
@@ -133,6 +202,21 @@ fun MainAppContainer() {
 
                 3 -> ReportsAndSettingsScreen(summary = dailySummary)
             }
+
+            // BottomSheet trung tâm quản lý & ghép nối thiết bị
+            DevicePairingSheet(
+                isOpen = isPairingSheetOpen,
+                onDismiss = { isPairingSheetOpen = false },
+                isBluetoothOn = isBluetoothOn,
+                connectionState = connectionState,
+                discoveredDevices = discoveredDevices,
+                connectionLogs = connectionLogs,
+                onToggleBluetooth = { handleToggleBluetooth() },
+                onScanDevices = { receiver.scanDevices() },
+                onConnectDevice = { device -> receiver.connectToDevice(device) },
+                onDisconnectDevice = { receiver.disconnectDevice() },
+                onSendPingTest = { receiver.sendPingTest() }
+            )
         }
     }
 }

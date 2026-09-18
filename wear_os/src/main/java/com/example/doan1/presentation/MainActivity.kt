@@ -84,6 +84,7 @@ fun HeartRateApp() {
     val heartRateData by sensorManager.heartRateData.collectAsState()
     val waveformPoints by sensorManager.waveformPoints.collectAsState()
     val classificationResult by sensorManager.classificationResult.collectAsState()
+    val isPhoneConnected by sensorManager.isPhoneConnected.collectAsState()
 
     var hasSensorPermission by remember {
         mutableStateOf(
@@ -108,7 +109,7 @@ fun HeartRateApp() {
             sensorManager.startListening()
         }
         onDispose {
-            sensorManager.stopListening()
+            sensorManager.release()
         }
     }
 
@@ -137,9 +138,10 @@ fun HeartRateApp() {
                             letterSpacing = 1.sp
                         )
                         Text(
-                            text = if (heartRateData.isSimulated) "Mô phỏng BioActive" else "Cảm biến BioActive Cổ tay",
-                            color = Color.Gray,
-                            fontSize = 10.sp
+                            text = if (isPhoneConnected) "Đã liên kết Mobile 📱" else if (heartRateData.isSimulated) "Mô phỏng BioActive" else "Cảm biến BioActive Cổ tay",
+                            color = if (isPhoneConnected) Color(0xFF00E676) else Color.Gray,
+                            fontSize = 10.sp,
+                            fontWeight = if (isPhoneConnected) FontWeight.Bold else FontWeight.Normal
                         )
                     }
                 }
