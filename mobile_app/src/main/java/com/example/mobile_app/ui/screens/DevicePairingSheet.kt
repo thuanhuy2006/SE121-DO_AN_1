@@ -122,6 +122,44 @@ fun DevicePairingSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
+            // Banner thông báo thiết bị đang kết nối
+            val connectedDevice = discoveredDevices.firstOrNull { it.isConnected }
+            if (connectedDevice != null && connectionState == ConnectionState.CONNECTED) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(HealthyGreen.copy(alpha = 0.15f))
+                        .border(1.dp, HealthyGreen.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(text = "✅", fontSize = 16.sp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Đã kết nối với ${connectedDevice.name}",
+                                    color = HealthyGreen,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Kênh đồng bộ ECG trực tiếp đang hoạt động",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
             // 1. Quản lý công tắc Bluetooth
             Box(
                 modifier = Modifier
@@ -342,7 +380,7 @@ fun DeviceItemCard(
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = when {
-                                isCurrentConnected -> "Đã kết nối • Sẵn sàng truyền ECG"
+                                isCurrentConnected -> "Đã kết nối với ${device.name} • Sẵn sàng truyền ECG"
                                 connectionState == ConnectionState.CONNECTING -> "Đang bắt tay kết nối..."
                                 device.isWearOsNode -> "Kênh Wear OS khả dụng"
                                 else -> "Đã ghép đôi Bluetooth"

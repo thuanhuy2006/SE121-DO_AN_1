@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -95,6 +96,13 @@ fun MainAppContainer() {
         receiver.scanDevices()
     }
 
+    // Launcher mở trang Cài đặt Bluetooth để tắt Bluetooth trên Android 13+
+    val bluetoothSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { _ ->
+        receiver.refreshBluetoothStatus()
+    }
+
     // Launcher xin quyền Bluetooth trên Android 12+ (API 31+)
     val requestPermissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -133,8 +141,11 @@ fun MainAppContainer() {
             val enableBtIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
             enableBluetoothLauncher.launch(enableBtIntent)
         } else {
-            receiver.addLog("Để tắt hoàn toàn Bluetooth, hãy vuốt thanh thông báo và tắt công tắc Bluetooth.")
-            receiver.refreshBluetoothStatus()
+            // Khi Bluetooth đang bật, thực hiện tắt hoặc mở trang Cài đặt Bluetooth để người dùng tắt
+            receiver.requestDisableBluetooth {
+                val settingsIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                bluetoothSettingsLauncher.launch(settingsIntent)
+            }
         }
     }
 

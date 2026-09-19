@@ -158,9 +158,14 @@ fun WatchConnectionHeader(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
+                        val deviceTitle = if (packet.isWatchConnected) {
+                            "Đã kết nối với ${packet.connectedDeviceName ?: "Galaxy Watch 7"}"
+                        } else {
+                            "GALAXY WATCH 7 (Wear OS)"
+                        }
                         Text(
-                            text = "GALAXY WATCH 7 (Wear OS)",
-                            color = Color.White,
+                            text = deviceTitle,
+                            color = if (packet.isWatchConnected) HealthyGreen else Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
