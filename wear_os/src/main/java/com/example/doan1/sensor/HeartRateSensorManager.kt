@@ -1,5 +1,10 @@
 package com.example.doan1.sensor
 
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothServerSocket
+import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -11,6 +16,10 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.util.UUID
 import com.example.doan1.ml.EcgClassificationResult
 import com.example.doan1.ml.TfliteEcgClassifier
 import com.google.android.gms.wearable.MessageClient
@@ -106,6 +115,15 @@ class HeartRateSensorManager(private val context: Context) :
 
     private val _isPhoneConnected = MutableStateFlow(false)
     val isPhoneConnected: StateFlow<Boolean> = _isPhoneConnected.asStateFlow()
+
+    private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    private val bluetoothAdapter: BluetoothAdapter? by lazy {
+        (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+    }
+    private var bluetoothServerSocket: BluetoothServerSocket? = null
+    private var connectedClientSocket: BluetoothSocket? = null
+    private var btServerJob: Job? = null
+    private var btClientReceiveJob: Job? = null
 
     private var simulationJob: Job? = null
     private var waveformJob: Job? = null
@@ -214,6 +232,7 @@ class HeartRateSensorManager(private val context: Context) :
     init {
         repeat(maxPoints) { fallbackBuffer.add(0.5f) }
         messageClient.addListener(this)
+        startBluetoothServer()
         startHeartbeatSender()
     }
 
@@ -221,6 +240,7 @@ class HeartRateSensorManager(private val context: Context) :
         messageClient.removeListener(this)
         stopListening()
         heartbeatJob?.cancel()
+        stopBluetoothServer()
         disconnectSamsungHealthService()
     }
 
@@ -482,22 +502,30 @@ class HeartRateSensorManager(private val context: Context) :
         heartbeatJob?.cancel()
         heartbeatJob = scope.launch {
             while (isActive) {
+                val json = JSONObject().apply {
+                    put("path", "/watch_status")
+                    put("status", _heartRateData.value.statusMessage)
+                    put("isOffBody", _heartRateData.value.isOffBody)
+                    put("isMeasuring", _heartRateData.value.isMeasuring)
+                    put("bpm", _heartRateData.value.bpm)
+                    put("isBioActive", _heartRateData.value.isSamsungBioActiveActive)
+                }
+                val jsonString = json.toString()
+                val payload = jsonString.toByteArray(Charsets.UTF_8)
+
                 try {
                     nodeClient.connectedNodes.addOnSuccessListener { nodes ->
-                        _isPhoneConnected.value = nodes.isNotEmpty()
+                        if (nodes.isNotEmpty()) {
+                            _isPhoneConnected.value = true
+                        }
                         for (node in nodes) {
-                            val json = JSONObject().apply {
-                                put("status", _heartRateData.value.statusMessage)
-                                put("isOffBody", _heartRateData.value.isOffBody)
-                                put("isMeasuring", _heartRateData.value.isMeasuring)
-                                put("bpm", _heartRateData.value.bpm)
-                                put("isBioActive", _heartRateData.value.isSamsungBioActiveActive)
-                            }
-                            val payload = json.toString().toByteArray(Charsets.UTF_8)
                             messageClient.sendMessage(node.id, "/watch_status", payload)
                         }
                     }
                 } catch (_: Exception) {}
+
+                sendToClientSocket(jsonString)
+
                 delay(3000)
             }
         }
@@ -656,30 +684,169 @@ class HeartRateSensorManager(private val context: Context) :
 
     private fun sendEcgStreamToPhone(bpm: Int, result: EcgClassificationResult, points: List<Float>) {
         scope.launch(Dispatchers.IO) {
+            val json = JSONObject().apply {
+                put("path", "/ecg_stream")
+                put("bpm", bpm)
+                put("accuracy", _heartRateData.value.accuracy)
+                put("isMeasuring", _heartRateData.value.isMeasuring)
+                put("isSimulated", _heartRateData.value.isSimulated)
+                put("isBioActive", _heartRateData.value.isSamsungBioActiveActive)
+                put("isEcgLeadContact", _heartRateData.value.isEcgLeadContact)
+                put("aiResult", JSONObject().apply {
+                    put("classId", result.classId)
+                    put("label", result.label)
+                    put("confidence", result.confidence)
+                    put("latencyMs", result.latencyMs)
+                    put("isNormal", result.isNormal)
+                })
+                put("waveform", JSONArray(points))
+            }
+            val jsonString = json.toString()
+            val payload = jsonString.toByteArray(Charsets.UTF_8)
+
             try {
                 nodeClient.connectedNodes.addOnSuccessListener { nodes ->
                     for (node in nodes) {
-                        val json = JSONObject().apply {
-                            put("bpm", bpm)
-                            put("accuracy", _heartRateData.value.accuracy)
-                            put("isMeasuring", _heartRateData.value.isMeasuring)
-                            put("isSimulated", _heartRateData.value.isSimulated)
-                            put("isBioActive", _heartRateData.value.isSamsungBioActiveActive)
-                            put("isEcgLeadContact", _heartRateData.value.isEcgLeadContact)
-                            put("aiResult", JSONObject().apply {
-                                put("classId", result.classId)
-                                put("label", result.label)
-                                put("confidence", result.confidence)
-                                put("latencyMs", result.latencyMs)
-                                put("isNormal", result.isNormal)
-                            })
-                            put("waveform", JSONArray(points))
-                        }
-                        val payload = json.toString().toByteArray(Charsets.UTF_8)
                         messageClient.sendMessage(node.id, "/ecg_stream", payload)
                     }
                 }
             } catch (_: Exception) {}
+
+            sendToClientSocket(jsonString)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startBluetoothServer() {
+        val adapter = bluetoothAdapter ?: return
+        btServerJob?.cancel()
+        btServerJob = scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                try {
+                    bluetoothServerSocket?.close()
+                } catch (_: Exception) {}
+
+                try {
+                    val server = adapter.listenUsingInsecureRfcommWithServiceRecord("GalaxyWatchEcg", SPP_UUID)
+                    bluetoothServerSocket = server
+                    Log.i(TAG, "Bluetooth RFCOMM SPP Server đã khởi động, chờ điện thoại kết nối...")
+
+                    while (isActive) {
+                        val clientSocket = try {
+                            server.accept()
+                        } catch (e: Exception) {
+                            break
+                        }
+                        if (clientSocket != null) {
+                            Log.i(TAG, "Điện thoại đã kết nối qua Bluetooth SPP Socket!")
+                            try {
+                                connectedClientSocket?.close()
+                            } catch (_: Exception) {}
+                            connectedClientSocket = clientSocket
+                            _isPhoneConnected.value = true
+                            vibrateShort()
+
+                            sendHandshakeAckDirect(clientSocket)
+                            listenToClientSocket(clientSocket)
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Lỗi Bluetooth RFCOMM Server: ${e.localizedMessage}")
+                }
+                delay(3000)
+            }
+        }
+    }
+
+    private fun stopBluetoothServer() {
+        btServerJob?.cancel()
+        btServerJob = null
+        btClientReceiveJob?.cancel()
+        btClientReceiveJob = null
+        try {
+            connectedClientSocket?.close()
+        } catch (_: Exception) {}
+        connectedClientSocket = null
+        try {
+            bluetoothServerSocket?.close()
+        } catch (_: Exception) {}
+        bluetoothServerSocket = null
+    }
+
+    private fun listenToClientSocket(socket: BluetoothSocket) {
+        btClientReceiveJob?.cancel()
+        btClientReceiveJob = scope.launch(Dispatchers.IO) {
+            val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
+            while (isActive && socket.isConnected) {
+                try {
+                    val line = reader.readLine() ?: break
+                    if (line.isNotBlank()) {
+                        handleSocketMessage(line, socket)
+                    }
+                } catch (_: Exception) {
+                    break
+                }
+            }
+            if (connectedClientSocket == socket) {
+                connectedClientSocket = null
+                _isPhoneConnected.value = false
+                Log.i(TAG, "Điện thoại đã ngắt kết nối Bluetooth SPP")
+            }
+        }
+    }
+
+    private fun handleSocketMessage(line: String, socket: BluetoothSocket) {
+        try {
+            val json = JSONObject(line)
+            val path = json.optString("path", "")
+            when (path) {
+                "/handshake_request" -> {
+                    _isPhoneConnected.value = true
+                    vibrateShort()
+                    sendHandshakeAckDirect(socket)
+                }
+                "/ping_test" -> {
+                    _isPhoneConnected.value = true
+                    vibrateDouble()
+                    sendHandshakeAckDirect(socket)
+                }
+                "/disconnect" -> {
+                    _isPhoneConnected.value = false
+                    try { socket.close() } catch (_: Exception) {}
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun sendHandshakeAckDirect(socket: BluetoothSocket) {
+        try {
+            val payload = JSONObject().apply {
+                put("path", "/handshake_ack")
+                put("watchName", "Galaxy Watch 7")
+                put("status", _heartRateData.value.statusMessage)
+                put("isMeasuring", _heartRateData.value.isMeasuring)
+                put("isOffBody", _heartRateData.value.isOffBody)
+                put("bpm", _heartRateData.value.bpm)
+                put("isBioActive", _heartRateData.value.isSamsungBioActiveActive)
+                put("timestamp", System.currentTimeMillis())
+            }
+            val writer = OutputStreamWriter(socket.outputStream, Charsets.UTF_8)
+            writer.write(payload.toString() + "\n")
+            writer.flush()
+        } catch (_: Exception) {}
+    }
+
+    private fun sendToClientSocket(jsonString: String) {
+        val socket = connectedClientSocket ?: return
+        if (!socket.isConnected) return
+        try {
+            val writer = OutputStreamWriter(socket.outputStream, Charsets.UTF_8)
+            writer.write(jsonString + "\n")
+            writer.flush()
+        } catch (e: Exception) {
+            try { socket.close() } catch (_: Exception) {}
+            connectedClientSocket = null
+            _isPhoneConnected.value = false
         }
     }
 }

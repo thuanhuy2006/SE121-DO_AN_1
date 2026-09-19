@@ -86,20 +86,31 @@ fun HeartRateApp() {
     val classificationResult by sensorManager.classificationResult.collectAsState()
     val isPhoneConnected by sensorManager.isPhoneConnected.collectAsState()
 
+    val requiredPermissions = remember {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            arrayOf(
+                Manifest.permission.BODY_SENSORS,
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
+        } else {
+            arrayOf(Manifest.permission.BODY_SENSORS)
+        }
+    }
+
     var hasSensorPermission by remember {
         mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.BODY_SENSORS
-            ) == PackageManager.PERMISSION_GRANTED
+            requiredPermissions.all {
+                ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+            }
         )
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        hasSensorPermission = isGranted
-        if (isGranted) {
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val sensorGranted = perms[Manifest.permission.BODY_SENSORS] ?: false
+        hasSensorPermission = sensorGranted
+        if (sensorGranted) {
             sensorManager.startListening()
         }
     }
@@ -107,6 +118,8 @@ fun HeartRateApp() {
     DisposableEffect(hasSensorPermission) {
         if (hasSensorPermission) {
             sensorManager.startListening()
+        } else {
+            permissionLauncher.launch(requiredPermissions)
         }
         onDispose {
             sensorManager.release()
@@ -201,7 +214,7 @@ fun HeartRateApp() {
                     Spacer(modifier = Modifier.height(4.dp))
                     if (!hasSensorPermission) {
                         Button(
-                            onClick = { permissionLauncher.launch(Manifest.permission.BODY_SENSORS) },
+                            onClick = { permissionLauncher.launch(requiredPermissions) },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFF00E5FF),
                                 contentColor = Color.Black

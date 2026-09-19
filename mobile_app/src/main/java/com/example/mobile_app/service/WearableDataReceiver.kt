@@ -2,7 +2,9 @@ package com.example.mobile_app.service
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
 import android.content.Context
 import com.example.mobile_app.data.AiDiagnosticResult
 import com.example.mobile_app.data.ArrhythmiaEvent
@@ -24,9 +26,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.sin
 
 class WearableDataReceiver(private val context: Context) : MessageClient.OnMessageReceivedListener {
@@ -35,6 +41,12 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
     private val nodeClient = Wearable.getNodeClient(context)
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? get() = bluetoothManager?.adapter
+
+    // Bluetooth SPP Socket trực tiếp (dành cho các máy không hỗ trợ Wearable.API)
+    private var bluetoothSocket: BluetoothSocket? = null
+    private var bluetoothReceiveJob: Job? = null
+    private var isWearableApiAvailable = true
+    private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
     private val _livePacket = MutableStateFlow(LiveEcgPacket())
     val livePacket: StateFlow<LiveEcgPacket> = _livePacket.asStateFlow()
@@ -212,81 +224,93 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         }
 
         _connectionState.value = ConnectionState.SCANNING
-        addLog("Đang quét tìm Galaxy Watch 7 và các Node Wear OS...")
+        addLog("Đang quét tìm Galaxy Watch 7 và các thiết bị Bluetooth...")
 
         scope.launch {
             val deviceList = mutableListOf<DiscoveredWatchDevice>()
 
-            // 1. Quét qua Google Wearable NodeClient (Các node Wear OS đã liên kết)
+            // 1. Quét danh sách Bluetooth Bonded Devices (thiết bị đã ghép đôi của máy)
+            // QUAN TRỌNG: Luôn chạy độc lập trước, không phụ thuộc vào Wearable.API
             try {
-                nodeClient.connectedNodes.addOnSuccessListener { nodes ->
-                    for (node in nodes) {
-                        val isCurrentConnected = _activeConnectedNodeId.value == node.id || _livePacket.value.isWatchConnected
-                        val watchName = node.displayName.ifEmpty { "Galaxy Watch 7" }
-                        if (isCurrentConnected) {
-                            _activeConnectedNodeId.value = node.id
-                            _livePacket.value = _livePacket.value.copy(
-                                isWatchConnected = true,
-                                connectedDeviceName = watchName,
-                                statusMessage = "Đã kết nối với $watchName"
-                            )
-                        }
+                val bonded = bluetoothAdapter?.bondedDevices
+                if (bonded != null) {
+                    for (device in bonded) {
+                        val name = device.name?.takeIf { it.isNotBlank() } ?: "Galaxy Watch"
+                        val isCurrentConnected = (_activeConnectedNodeId.value == device.address) ||
+                                                 (_livePacket.value.isWatchConnected && _livePacket.value.connectedDeviceName == name)
                         deviceList.add(
                             DiscoveredWatchDevice(
+                                id = device.address,
+                                name = name,
+                                isBonded = true,
+                                isWearOsNode = false,
+                                isConnected = isCurrentConnected
+                            )
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                addLog("Lỗi đọc danh sách Bluetooth Bonded: ${e.localizedMessage}")
+            }
+
+            // 2. Thử truy vấn Google Wearable API nếu khả dụng
+            if (isWearableApiAvailable) {
+                try {
+                    nodeClient.connectedNodes.addOnSuccessListener { nodes ->
+                        for (node in nodes) {
+                            val watchName = node.displayName.ifEmpty { "Galaxy Watch 7" }
+                            val isCurrentConnected = _activeConnectedNodeId.value == node.id || _livePacket.value.isWatchConnected
+                            if (isCurrentConnected) {
+                                _activeConnectedNodeId.value = node.id
+                                _livePacket.value = _livePacket.value.copy(
+                                    isWatchConnected = true,
+                                    connectedDeviceName = watchName,
+                                    statusMessage = "Đã kết nối với $watchName"
+                                )
+                            }
+                            // Hợp nhất vào danh sách nếu đã có thiết bị Bluetooth tương ứng
+                            val existingIndex = deviceList.indexOfFirst { 
+                                it.name.equals(watchName, ignoreCase = true) || it.name.contains("Watch", ignoreCase = true)
+                            }
+                            val wearDevice = DiscoveredWatchDevice(
                                 id = node.id,
                                 name = watchName,
                                 isBonded = true,
                                 isWearOsNode = true,
                                 isConnected = isCurrentConnected
                             )
-                        )
-                    }
-
-                    // 2. Quét thêm từ danh sách Bluetooth Bonded Devices (thiết bị đã ghép đôi của máy)
-                    try {
-                        val bonded = bluetoothAdapter?.bondedDevices
-                        if (bonded != null) {
-                            for (device in bonded) {
-                                val name = device.name ?: ""
-                                if (name.contains("Watch", ignoreCase = true) || name.contains("Galaxy", ignoreCase = true)) {
-                                    // Tránh trùng lặp nếu node Wear OS đã có tên tương đương
-                                    val alreadyInList = deviceList.any { 
-                                        it.id == device.address || 
-                                        it.name.equals(name, ignoreCase = true) 
-                                    }
-                                    if (!alreadyInList) {
-                                        deviceList.add(
-                                            DiscoveredWatchDevice(
-                                                id = device.address,
-                                                name = name,
-                                                isBonded = true,
-                                                isWearOsNode = false,
-                                                isConnected = false
-                                            )
-                                        )
-                                    }
-                                }
+                            if (existingIndex >= 0) {
+                                deviceList[existingIndex] = wearDevice
+                            } else {
+                                deviceList.add(0, wearDevice)
                             }
                         }
-                    } catch (_: Exception) {}
-
-                    _discoveredDevices.value = deviceList
-                    if (deviceList.isEmpty()) {
-                        addLog("Không tìm thấy Galaxy Watch. Hãy chắc chắn đồng hồ đã mở và kết nối qua Galaxy Wearable.")
-                        _connectionState.value = ConnectionState.DISCONNECTED
-                    } else {
-                        val connectedCount = deviceList.count { it.isConnected }
-                        addLog("Tìm thấy ${deviceList.size} thiết bị: ${deviceList.joinToString { it.name }}")
-                        _connectionState.value = if (connectedCount > 0) ConnectionState.CONNECTED else ConnectionState.DISCONNECTED
+                        finalizeDeviceScan(deviceList)
+                    }.addOnFailureListener { e ->
+                        // Nếu Wearable.API không khả dụng trên thiết bị này
+                        isWearableApiAvailable = false
+                        addLog("Kênh Wear OS API không khả dụng trên máy này. Đã chuyển sang chế độ Bluetooth trực tiếp.")
+                        finalizeDeviceScan(deviceList)
                     }
-                }.addOnFailureListener { e ->
-                    addLog("Lỗi quét Node Wearable: ${e.localizedMessage}")
-                    _connectionState.value = ConnectionState.DISCONNECTED
+                } catch (e: Exception) {
+                    isWearableApiAvailable = false
+                    finalizeDeviceScan(deviceList)
                 }
-            } catch (e: Exception) {
-                addLog("Lỗi quét thiết bị: ${e.localizedMessage}")
-                _connectionState.value = ConnectionState.DISCONNECTED
+            } else {
+                finalizeDeviceScan(deviceList)
             }
+        }
+    }
+
+    private fun finalizeDeviceScan(deviceList: List<DiscoveredWatchDevice>) {
+        _discoveredDevices.value = deviceList
+        if (deviceList.isEmpty()) {
+            addLog("Chưa thấy thiết bị đã ghép đôi. Hãy vào Cài đặt Bluetooth của điện thoại để ghép đôi với Galaxy Watch 7 trước.")
+            _connectionState.value = ConnectionState.DISCONNECTED
+        } else {
+            val connectedCount = deviceList.count { it.isConnected }
+            addLog("Tìm thấy ${deviceList.size} thiết bị: ${deviceList.joinToString { it.name }}")
+            _connectionState.value = if (connectedCount > 0) ConnectionState.CONNECTED else ConnectionState.DISCONNECTED
         }
     }
 
@@ -300,20 +324,16 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             return
         }
 
-        // Xử lý nếu người dùng chọn thiết bị Bluetooth Bonded thông thường (chưa qua Wearable Data Layer)
-        if (!device.isWearOsNode) {
-            val wearNode = _discoveredDevices.value.firstOrNull { it.isWearOsNode }
-            if (wearNode == null) {
-                addLog("Thiết bị ${device.name} chỉ mới ghép đôi Bluetooth chuẩn.")
-                addLog("Để truyền dữ liệu ECG với Galaxy Watch 7, vui lòng mở app Samsung Galaxy Wearable để kết nối đồng hồ trước.")
-                return
-            }
+        if (device.isWearOsNode) {
+            connectViaWearableNode(device)
+        } else {
+            connectViaBluetoothSocket(device)
         }
+    }
 
-        val targetNodeId = if (device.isWearOsNode) device.id else (_discoveredDevices.value.firstOrNull { it.isWearOsNode }?.id ?: device.id)
-
+    private fun connectViaWearableNode(device: DiscoveredWatchDevice) {
         _connectionState.value = ConnectionState.CONNECTING
-        addLog("Đang gửi lệnh bắt tay kết nối tới: ${device.name}...")
+        addLog("Đang gửi lệnh bắt tay Wear OS tới: ${device.name}...")
 
         scope.launch {
             try {
@@ -323,9 +343,9 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     put("timestamp", System.currentTimeMillis())
                 }.toString().toByteArray(Charsets.UTF_8)
 
-                messageClient.sendMessage(targetNodeId, "/handshake_request", payload)
+                messageClient.sendMessage(device.id, "/handshake_request", payload)
                     .addOnSuccessListener {
-                        _activeConnectedNodeId.value = targetNodeId
+                        _activeConnectedNodeId.value = device.id
                         addLog("Đã gửi gói Handshake sang ${device.name}. Chờ đồng hồ xác nhận...")
                     }
                     .addOnFailureListener { e ->
@@ -339,18 +359,172 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun connectViaBluetoothSocket(device: DiscoveredWatchDevice) {
+        _connectionState.value = ConnectionState.CONNECTING
+        addLog("Đang kết nối Bluetooth SPP tới: ${device.name} (${device.id})...")
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                try {
+                    bluetoothSocket?.close()
+                } catch (_: Exception) {}
+                bluetoothSocket = null
+
+                val remoteDevice = bluetoothAdapter?.getRemoteDevice(device.id)
+                if (remoteDevice == null) {
+                    addLog("Không tìm thấy thiết bị Bluetooth: ${device.name}")
+                    _connectionState.value = ConnectionState.DISCONNECTED
+                    return@launch
+                }
+
+                try {
+                    bluetoothAdapter?.cancelDiscovery()
+                } catch (_: Exception) {}
+
+                var socket: BluetoothSocket? = null
+                // Thử tạo kết nối Bluetooth RFCOMM
+                try {
+                    socket = remoteDevice.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+                    socket.connect()
+                } catch (e1: Exception) {
+                    try {
+                        socket = remoteDevice.createRfcommSocketToServiceRecord(SPP_UUID)
+                        socket.connect()
+                    } catch (e2: Exception) {
+                        val m = remoteDevice.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                        socket = m.invoke(remoteDevice, 1) as BluetoothSocket
+                        socket.connect()
+                    }
+                }
+
+                bluetoothSocket = socket
+                _activeConnectedNodeId.value = device.id
+                _connectionState.value = ConnectionState.CONNECTED
+                _livePacket.value = _livePacket.value.copy(
+                    isWatchConnected = true,
+                    connectedDeviceName = device.name,
+                    statusMessage = "Đã kết nối với ${device.name} (Bluetooth SPP)"
+                )
+                _discoveredDevices.value = _discoveredDevices.value.map {
+                    if (it.id == device.id) it.copy(isConnected = true) else it.copy(isConnected = false)
+                }
+                addLog("Kết nối Bluetooth thành công với ${device.name}!")
+
+                // Lắng nghe dữ liệu ECG trả về từ socket
+                startBluetoothStream(socket, device.name)
+
+                // Gửi Handshake request
+                val handshakeJson = JSONObject().apply {
+                    put("path", "/handshake_request")
+                    put("command", "HANDSHAKE_REQUEST")
+                    put("timestamp", System.currentTimeMillis())
+                }.toString()
+                sendBluetoothPacket(handshakeJson)
+
+            } catch (e: Exception) {
+                addLog("Kết nối Bluetooth với ${device.name} thất bại: ${e.localizedMessage}")
+                _connectionState.value = ConnectionState.DISCONNECTED
+            }
+        }
+    }
+
+    private fun startBluetoothStream(socket: BluetoothSocket, deviceName: String) {
+        bluetoothReceiveJob?.cancel()
+        bluetoothReceiveJob = scope.launch(Dispatchers.IO) {
+            val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
+            while (isActive && socket.isConnected) {
+                try {
+                    val line = reader.readLine() ?: break
+                    if (line.isNotBlank()) {
+                        scope.launch(Dispatchers.Main) {
+                            handleIncomingJson(line)
+                        }
+                    }
+                } catch (_: Exception) {
+                    break
+                }
+            }
+            if (isActive) {
+                _connectionState.value = ConnectionState.DISCONNECTED
+                _livePacket.value = _livePacket.value.copy(
+                    isWatchConnected = false,
+                    connectedDeviceName = null,
+                    statusMessage = "Đã ngắt kết nối với $deviceName"
+                )
+                _discoveredDevices.value = _discoveredDevices.value.map { it.copy(isConnected = false) }
+                addLog("Mất kết nối Bluetooth với $deviceName.")
+            }
+        }
+    }
+
+    private fun handleIncomingJson(jsonStr: String) {
+        try {
+            val json = JSONObject(jsonStr)
+            val path = json.optString("path", "")
+            if (path == "/handshake_ack" || json.has("watchName")) {
+                val watchName = json.optString("watchName", "Galaxy Watch 7")
+                _connectionState.value = ConnectionState.CONNECTED
+                _livePacket.value = _livePacket.value.copy(
+                    isWatchConnected = true,
+                    connectedDeviceName = watchName,
+                    statusMessage = "Đã kết nối với $watchName"
+                )
+                addLog("Đã kết nối với $watchName (Bắt tay thành công!)")
+            } else if (path == "/watch_status" || (json.has("status") && !json.has("waveform"))) {
+                val status = json.optString("status", "Đang trực tuyến")
+                val isOffBody = json.optBoolean("isOffBody", true)
+                val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
+                val msg = if (isOffBody) "Đồng hồ đã tháo khỏi tay" else "Đồng hồ đang trên cổ tay"
+                _livePacket.value = _livePacket.value.copy(
+                    isWatchConnected = true,
+                    connectedDeviceName = currentName,
+                    statusMessage = "Đã kết nối với $currentName • $msg"
+                )
+                addLog("Trạng thái $currentName: $msg")
+            } else if (path == "/ecg_stream" || json.has("bpm")) {
+                parseIncomingPacket(jsonStr)
+            }
+        } catch (e: Exception) {
+            parseIncomingPacket(jsonStr)
+        }
+    }
+
+    private fun sendBluetoothPacket(jsonString: String) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val socket = bluetoothSocket
+                if (socket != null && socket.isConnected) {
+                    val writer = OutputStreamWriter(socket.outputStream, Charsets.UTF_8)
+                    writer.write(jsonString + "\n")
+                    writer.flush()
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
     /**
      * Chủ động ngắt kết nối
      */
     fun disconnectDevice() {
         val currentId = _activeConnectedNodeId.value
         val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch"
-        if (currentId != null) {
+
+        // 1. Đóng kết nối Bluetooth socket nếu có
+        try {
+            bluetoothSocket?.close()
+        } catch (_: Exception) {}
+        bluetoothSocket = null
+        bluetoothReceiveJob?.cancel()
+
+        // 2. Gửi lệnh ngắt qua Wearable API nếu có
+        if (currentId != null && isWearableApiAvailable) {
             try {
                 val payload = "DISCONNECT".toByteArray(Charsets.UTF_8)
                 messageClient.sendMessage(currentId, "/disconnect", payload)
             } catch (_: Exception) {}
         }
+
         _activeConnectedNodeId.value = null
         _connectionState.value = ConnectionState.DISCONNECTED
         _livePacket.value = _livePacket.value.copy(
@@ -358,7 +532,6 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             connectedDeviceName = null,
             statusMessage = "Đã ngắt kết nối với $currentName."
         )
-        // Cập nhật lại danh sách thiết bị
         _discoveredDevices.value = _discoveredDevices.value.map { it.copy(isConnected = false) }
         addLog("Đã ngắt kết nối với $currentName.")
     }
@@ -367,20 +540,32 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
      * Gửi lệnh rung thử (Ping Test) sang Galaxy Watch 7
      */
     fun sendPingTest() {
-        val targetId = _activeConnectedNodeId.value ?: _discoveredDevices.value.firstOrNull { it.isWearOsNode }?.id
-        if (targetId == null) {
-            addLog("Chưa có Node Galaxy Watch sẵn sàng để gửi Ping Test.")
+        val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch"
+        addLog("Đang gửi tín hiệu Ping sang $currentName...")
+
+        val socket = bluetoothSocket
+        if (socket != null && socket.isConnected) {
+            val pingJson = JSONObject().apply {
+                put("path", "/ping_test")
+                put("timestamp", System.currentTimeMillis())
+            }.toString()
+            sendBluetoothPacket(pingJson)
+            addLog("Đã gửi Ping Test thành công qua Bluetooth! $currentName sẽ rung phản hồi.")
             return
         }
 
-        val targetName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch"
-        addLog("Đang gửi tín hiệu Ping sang $targetName...")
+        val targetId = _activeConnectedNodeId.value ?: _discoveredDevices.value.firstOrNull { it.isWearOsNode }?.id
+        if (targetId == null) {
+            addLog("Chưa kết nối thiết bị để gửi Ping Test.")
+            return
+        }
+
         scope.launch {
             try {
                 val payload = "PING_TEST".toByteArray(Charsets.UTF_8)
                 messageClient.sendMessage(targetId, "/ping_test", payload)
                     .addOnSuccessListener {
-                        addLog("Đã gửi Ping Test thành công! $targetName sẽ rung phản hồi.")
+                        addLog("Đã gửi Ping Test thành công! $currentName sẽ rung phản hồi.")
                     }
                     .addOnFailureListener { e ->
                         addLog("Gửi Ping Test thất bại: ${e.localizedMessage}")
@@ -396,7 +581,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         nodePollingJob = scope.launch {
             while (isActive) {
                 try {
-                    if (isBluetoothEnabled()) {
+                    if (isBluetoothEnabled() && isWearableApiAvailable && _connectionState.value != ConnectionState.CONNECTED) {
                         nodeClient.connectedNodes.addOnSuccessListener { nodes ->
                             val hasConnectedWatch = nodes.isNotEmpty()
                             if (hasConnectedWatch && _connectionState.value != ConnectionState.CONNECTING) {
@@ -411,7 +596,6 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                                     connectedDeviceName = watchName,
                                     statusMessage = "Đã kết nối với $watchName"
                                 )
-                                // Cập nhật lại danh sách thiết bị
                                 _discoveredDevices.value = nodes.map {
                                     DiscoveredWatchDevice(
                                         id = it.id,
@@ -422,10 +606,12 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                                     )
                                 }
                             }
+                        }.addOnFailureListener {
+                            isWearableApiAvailable = false
                         }
                     }
                 } catch (_: Exception) {}
-                delay(4000)
+                delay(5000)
             }
         }
     }
