@@ -4,6 +4,13 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.BODY_SENSORS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="com.samsung.android.hardware.sensorextension.permission.ECG" />
+    <uses-permission android:name="com.samsung.android.service.health.permission.ECG" />
+
+    <queries>
+        <package android:name="com.sec.android.app.samsungapps" />
+        <package android:name="com.samsung.android.service.health" />
+    </queries>
 
     <uses-feature android:name="android.hardware.type.watch" />
     <uses-feature

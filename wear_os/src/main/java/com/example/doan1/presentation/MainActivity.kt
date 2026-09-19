@@ -138,7 +138,12 @@ fun HeartRateApp() {
                             letterSpacing = 1.sp
                         )
                         Text(
-                            text = if (isPhoneConnected) "Đã liên kết Mobile 📱" else if (heartRateData.isSimulated) "Mô phỏng BioActive" else "Cảm biến BioActive Cổ tay",
+                            text = when {
+                                isPhoneConnected -> "Đã liên kết Mobile 📱"
+                                heartRateData.isSamsungBioActiveActive -> "BioActive ECG Lead I"
+                                heartRateData.isSimulated -> "Mô phỏng ECG"
+                                else -> "Cảm biến Cổ tay"
+                            },
                             color = if (isPhoneConnected) Color(0xFF00E676) else Color.Gray,
                             fontSize = 10.sp,
                             fontWeight = if (isPhoneConnected) FontWeight.Bold else FontWeight.Normal
@@ -170,13 +175,23 @@ fun HeartRateApp() {
                     )
                 }
 
-                // 5. Trạng thái đo
+                // 5. Trạng thái đo & Hướng dẫn tiếp xúc điện cực
                 item {
+                    val statusColor = when {
+                        heartRateData.statusMessage.contains("Lỗi") || 
+                        heartRateData.statusMessage.contains("Developer Mode") || 
+                        heartRateData.statusMessage.contains("chưa hỗ trợ") ||
+                        heartRateData.statusMessage.contains("Chưa cài") -> Color(0xFFFF5252)
+                        heartRateData.isEcgLeadContact -> Color(0xFF00E676)
+                        heartRateData.isSamsungBioActiveActive -> Color(0xFFFFD54F)
+                        else -> Color(0xFFB0BEC5)
+                    }
                     Text(
                         text = heartRateData.statusMessage,
-                        color = Color(0xFFB0BEC5),
+                        color = statusColor,
                         fontSize = 10.sp,
                         textAlign = TextAlign.Center,
+                        fontWeight = if (heartRateData.isSamsungBioActiveActive || statusColor == Color(0xFFFF5252)) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
                     )
                 }
