@@ -388,10 +388,12 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     socket = remoteDevice.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
                     socket.connect()
                 } catch (e1: Exception) {
+                    try { socket?.close() } catch (_: Exception) {}
                     try {
                         socket = remoteDevice.createRfcommSocketToServiceRecord(SPP_UUID)
                         socket.connect()
                     } catch (e2: Exception) {
+                        try { socket?.close() } catch (_: Exception) {}
                         val m = remoteDevice.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
                         socket = m.invoke(remoteDevice, 1) as BluetoothSocket
                         socket.connect()

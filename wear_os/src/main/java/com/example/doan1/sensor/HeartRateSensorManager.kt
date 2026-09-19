@@ -250,6 +250,9 @@ class HeartRateSensorManager(private val context: Context) :
             return
         }
 
+        // Đảm bảo Bluetooth Server Socket luôn lắng nghe khi cảm biến hoạt động
+        startBluetoothServer()
+
         // Ưu tiên 1: Kết nối Samsung Health Sensor SDK cho Galaxy Watch
         connectSamsungHealthService()
 
@@ -727,7 +730,11 @@ class HeartRateSensorManager(private val context: Context) :
                 } catch (_: Exception) {}
 
                 try {
-                    val server = adapter.listenUsingInsecureRfcommWithServiceRecord("GalaxyWatchEcg", SPP_UUID)
+                    val server = try {
+                        adapter.listenUsingInsecureRfcommWithServiceRecord("GalaxyWatchEcg", SPP_UUID)
+                    } catch (e1: Exception) {
+                        adapter.listenUsingRfcommWithServiceRecord("GalaxyWatchEcg", SPP_UUID)
+                    }
                     bluetoothServerSocket = server
                     Log.i(TAG, "Bluetooth RFCOMM SPP Server đã khởi động, chờ điện thoại kết nối...")
 
