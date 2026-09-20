@@ -775,20 +775,23 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             waveform = if (points.isNotEmpty()) points else _livePacket.value.waveform
         )
 
-        // Nếu phát hiện nhịp bất thường (PVC/SVEB/Fusion/Unknown) -> tự động thêm vào lịch sử
-        if (!isNormal && bpm > 0 && points.size >= 100) {
-            val sdf = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-            val newEvent = ArrhythmiaEvent(
-                timeFormatted = sdf.format(Date()),
-                classId = classId,
-                label = label,
-                confidence = confidence,
-                bpm = bpm,
-                waveformSnippet = points.take(187)
-            )
+        // Nếu phát hiện nhịp bất thường (PVC/SVEB/Fusion/Unknown) có đồng thuận cao -> tự động thêm vào lịch sử
+        if (!isNormal && bpm > 0 && points.size >= 100 && confidence >= 75f) {
             val currentList = _arrhythmiaEvents.value.toMutableList()
-            currentList.add(0, newEvent)
-            _arrhythmiaEvents.value = currentList.take(50)
+            val lastEventTime = currentList.firstOrNull()?.timestamp ?: 0L
+            if (System.currentTimeMillis() - lastEventTime > 3000L) {
+                val sdf = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+                val newEvent = ArrhythmiaEvent(
+                    timeFormatted = sdf.format(Date()),
+                    classId = classId,
+                    label = label,
+                    confidence = confidence,
+                    bpm = bpm,
+                    waveformSnippet = points.take(187)
+                )
+                currentList.add(0, newEvent)
+                _arrhythmiaEvents.value = currentList.take(50)
+            }
         }
     }
 

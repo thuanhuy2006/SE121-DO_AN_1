@@ -50,6 +50,15 @@ class EcgSignalProcessor(
     private var currentBpm = 0
     private val rrIntervals = ArrayDeque<Long>(6)
 
+    // Bộ đệm lưu vết lịch sử mẫu để trích xuất beat quanh đỉnh R (R-Peak Aligned Beat Segmentation)
+    private val historyCapacity = 300
+    private val sampleHistory = ArrayList<Float>(historyCapacity)
+    private var samplesSinceLastPeak = -1
+    private var pendingPeakHistoryIndex = -1
+    private var latestSegmentedBeat: FloatArray? = null
+    private var isSignalQualityGood = true
+    private var newBeatReady = false
+
     init {
         reset()
     }
@@ -74,6 +83,12 @@ class EcgSignalProcessor(
         rrIntervals.clear()
         envelopeMin = -0.3f
         envelopeMax = 0.8f
+        sampleHistory.clear()
+        samplesSinceLastPeak = -1
+        pendingPeakHistoryIndex = -1
+        latestSegmentedBeat = null
+        isSignalQualityGood = true
+        newBeatReady = false
     }
 
     /**
@@ -99,17 +114,32 @@ class EcgSignalProcessor(
             return false
         }
 
-        // 3. Đưa mẫu vào bộ đệm cửa sổ
+        // 3. Đưa mẫu vào bộ đệm cửa sổ và lịch sử
         if (windowBuffer.size >= windowSize) {
             windowBuffer.removeFirst()
         }
         windowBuffer.addLast(filteredMv)
+
+        sampleHistory.add(filteredMv)
+        if (sampleHistory.size > historyCapacity) {
+            sampleHistory.removeAt(0)
+            if (pendingPeakHistoryIndex > 0) pendingPeakHistoryIndex--
+        }
 
         // 4. Cập nhật khung bao động (Envelope tracking)
         updateEnvelope(filteredMv)
 
         // 5. Phát hiện đỉnh R với cơ chế cực đại cục bộ (Local Maximum) và thời kỳ trơ
         detectRPeak(filteredMv, timestampMs)
+
+        // 6. Nếu đang chờ đủ 95 mẫu sau đỉnh R để trích xuất trọn vẹn nhịp tim
+        if (samplesSinceLastPeak >= 0) {
+            samplesSinceLastPeak++
+            if (samplesSinceLastPeak >= 95) {
+                segmentBeatAroundPendingPeak()
+                samplesSinceLastPeak = -1
+            }
+        }
 
         prev2Mv = prevMv
         prevMv = filteredMv
@@ -163,7 +193,70 @@ class EcgSignalProcessor(
             }
             runningPeakAvg = runningPeakAvg * 0.82f + prevMv * 0.18f
             lastPeakTimeMs = timestampMs
+
+            // Đánh dấu vị trí đỉnh R trong lịch sử mẫu để chuẩn bị phân đoạn
+            pendingPeakHistoryIndex = sampleHistory.size - 2
+            samplesSinceLastPeak = 0
         }
+    }
+
+    /**
+     * Hướng 1 & 3: Phân đoạn nhịp tim quanh đỉnh R (R-Peak Aligned) & Đánh giá chất lượng tín hiệu (SQI)
+     * Trích xuất: 25 mẫu trước R, 95 mẫu sau R (tổng 121 mẫu ~ 968ms).
+     * Chuẩn hóa [0.0, 1.0] và đệm số 0 (Zero-Padding) từ mẫu 121 đến 186.
+     */
+    private fun segmentBeatAroundPendingPeak() {
+        val peakIdx = pendingPeakHistoryIndex
+        if (peakIdx < 0) return
+
+        val preR = 25
+        val postR = 95
+        val startIdx = peakIdx - preR
+        val endIdx = peakIdx + postR
+
+        if (startIdx < 0 || endIdx >= sampleHistory.size) return
+
+        val beatLen = preR + postR + 1 // 121 mẫu
+        var minVal = Float.MAX_VALUE
+        var maxVal = Float.MIN_VALUE
+
+        for (i in startIdx..endIdx) {
+            val v = sampleHistory[i]
+            if (v < minVal) minVal = v
+            if (v > maxVal) maxVal = v
+        }
+
+        val span = maxVal - minVal
+
+        // 1. SQI: Kiểm tra biên độ sinh lý [0.15 mV .. 3.5 mV]
+        if (span < 0.15f || span > 3.5f) {
+            isSignalQualityGood = false
+            newBeatReady = false
+            return
+        }
+
+        // 2. SQI: Kiểm tra độ trôi đường đẳng điện (Baseline Drift)
+        val baseStart = (sampleHistory[startIdx] + sampleHistory[startIdx + 1] + sampleHistory[startIdx + 2]) / 3f
+        val baseEnd = (sampleHistory[endIdx - 2] + sampleHistory[endIdx - 1] + sampleHistory[endIdx]) / 3f
+        val driftRatio = kotlin.math.abs(baseEnd - baseStart) / span
+
+        if (driftRatio > 0.45f) {
+            isSignalQualityGood = false
+            newBeatReady = false
+            return
+        }
+
+        // Tín hiệu đạt chuẩn SQI -> Tạo vector 187 điểm chuẩn hóa và đệm số 0 ở đuôi
+        isSignalQualityGood = true
+        val beat187 = FloatArray(windowSize) // 187 phần tử, mặc định 0.0f
+        for (i in 0 until beatLen) {
+            if (i < windowSize) {
+                beat187[i] = ((sampleHistory[startIdx + i] - minVal) / span).coerceIn(0.0f, 1.0f)
+            }
+        }
+        // Từ index beatLen (121) đến 186 giữ nguyên 0.0f (Zero-Padding chuẩn MIT-BIH)
+        latestSegmentedBeat = beat187
+        newBeatReady = true
     }
 
     /**
@@ -186,25 +279,23 @@ class EcgSignalProcessor(
 
     /**
      * Lấy mảng 187 điểm chuẩn hóa cho TFLite Model
-     * Nếu tín hiệu quá phẳng (biên độ < 0.05 mV), trả về null
+     * Ưu tiên beat đã canh chuẩn theo đỉnh R (Zero-padded), chỉ trả về khi tín hiệu đạt chuẩn SQI
      */
     @Synchronized
     fun getModelInputWindow(): FloatArray? {
-        val points = windowBuffer.toList()
-        var minVal = Float.MAX_VALUE
-        var maxVal = Float.MIN_VALUE
-        for (p in points) {
-            if (p < minVal) minVal = p
-            if (p > maxVal) maxVal = p
+        if (latestSegmentedBeat != null && isSignalQualityGood) {
+            return latestSegmentedBeat
         }
-        val range = maxVal - minVal
-        if (range < 0.05f) {
-            return null
-        }
-        val normalized = FloatArray(windowSize)
-        for (i in 0 until windowSize) {
-            normalized[i] = ((points[i] - minVal) / range).coerceIn(0.0f, 1.0f)
-        }
-        return normalized
+        return null
+    }
+
+    @Synchronized
+    fun isSignalQualityGood(): Boolean = isSignalQualityGood
+
+    @Synchronized
+    fun hasNewBeatReady(): Boolean {
+        val ready = newBeatReady
+        newBeatReady = false
+        return ready
     }
 }

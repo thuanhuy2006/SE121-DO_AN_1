@@ -593,6 +593,7 @@ class HeartRateSensorManager(private val context: Context) :
         )
 
         signalProcessor.reset()
+        classifier.resetConsensus()
         synchronized(fallbackBuffer) {
             fallbackBuffer.clear()
             repeat(maxPoints) { fallbackBuffer.add(0.5f) }
@@ -705,27 +706,54 @@ class HeartRateSensorManager(private val context: Context) :
                         synchronized(fallbackBuffer) { fallbackBuffer.toList() }
                     }
 
-                    val inputWindow: FloatArray? = if (isBioActive) {
-                        signalProcessor.getModelInputWindow()
+                    val isSignalGood = if (isBioActive) signalProcessor.isSignalQualityGood() else true
+
+                    val result = if (isBioActive) {
+                        if (!isSignalGood) {
+                            EcgClassificationResult(
+                                classId = 0,
+                                label = "Đang ổn định tín hiệu...",
+                                confidence = 0f,
+                                latencyMs = 0L,
+                                isNormal = true
+                            )
+                        } else if (signalProcessor.hasNewBeatReady()) {
+                            val beatWindow = signalProcessor.getModelInputWindow()
+                            if (beatWindow != null && beatWindow.size == maxPoints) {
+                                val r = classifier.classify(beatWindow)
+                                _classificationResult.value = r
+                                r
+                            } else {
+                                _classificationResult.value
+                            }
+                        } else {
+                            _classificationResult.value
+                        }
                     } else {
-                        synchronized(fallbackBuffer) {
+                        // Fallback mô phỏng
+                        val simWindow = synchronized(fallbackBuffer) {
                             if (fallbackBuffer.size >= maxPoints) fallbackBuffer.toFloatArray() else null
+                        }
+                        if (simWindow != null) {
+                            val r = classifier.classify(simWindow)
+                            _classificationResult.value = r
+                            r
+                        } else {
+                            _classificationResult.value
                         }
                     }
 
-                    val result = if (inputWindow != null && inputWindow.size == maxPoints) {
-                        val r = classifier.classify(inputWindow)
-                        _classificationResult.value = r
-                        r
-                    } else {
-                        _classificationResult.value
+                    if (isBioActive && !isSignalGood && _heartRateData.value.statusMessage.contains("BioActive đang đo")) {
+                        _heartRateData.value = _heartRateData.value.copy(
+                            statusMessage = "BioActive đang đo: Đang ổn định tín hiệu..."
+                        )
                     }
 
                     if (displayPoints.isNotEmpty()) {
                         sendEcgStreamToPhone(bpm, result, displayPoints)
                     }
                 }
-                delay(500)
+                delay(400)
             }
         }
     }

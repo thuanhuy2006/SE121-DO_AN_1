@@ -47,6 +47,17 @@ class TfliteEcgClassifier(private val context: Context, modelFileName: String = 
         "Không phân loại (Unknown)"
     )
 
+    // Bộ đệm lịch sử các nhịp gần nhất để lọc đồng thuận (Temporal Consensus Filter - Hướng 2)
+    private val beatHistory = ArrayDeque<Int>(8)
+    private val confidenceHistory = ArrayDeque<Float>(8)
+    private var consecutiveAbnormalCount = 0
+
+    fun resetConsensus() {
+        beatHistory.clear()
+        confidenceHistory.clear()
+        consecutiveAbnormalCount = 0
+    }
+
     fun classify(signalPoints: FloatArray): EcgClassificationResult {
         val tflite = interpreter ?: return EcgClassificationResult(
             classId = 0,
@@ -83,21 +94,77 @@ class TfliteEcgClassifier(private val context: Context, modelFileName: String = 
             probabilities[i] = outputBuffer.float
         }
 
-        var maxIdx = 0
-        var maxProb = probabilities[0]
+        val normalProb = probabilities[0]
+        var rawIdx = 0
+        var rawProb = probabilities[0]
         for (i in 1 until 5) {
-            if (probabilities[i] > maxProb) {
-                maxProb = probabilities[i]
-                maxIdx = i
+            if (probabilities[i] > rawProb) {
+                rawProb = probabilities[i]
+                rawIdx = i
             }
         }
 
+        // 1. Áp dụng ngưỡng tin cậy phân loại (Confidence Margin)
+        // Nếu nhãn là bất thường nhưng độ tin cậy < 75% hoặc xác suất bình thường vẫn khá (>= 25%),
+        // thì không vội kết luận bệnh, ưu tiên giữ nhãn Normal
+        val effectiveIdx = if (rawIdx != 0 && (rawProb < 0.75f || normalProb >= 0.25f)) {
+            0
+        } else {
+            rawIdx
+        }
+
+        // 2. Thêm vào bộ đệm trượt 8 nhịp gần nhất
+        if (beatHistory.size >= 8) beatHistory.removeFirst()
+        beatHistory.addLast(effectiveIdx)
+        if (confidenceHistory.size >= 8) confidenceHistory.removeFirst()
+        confidenceHistory.addLast(rawProb)
+
+        if (effectiveIdx != 0) {
+            consecutiveAbnormalCount++
+        } else {
+            consecutiveAbnormalCount = 0
+        }
+
+        // 3. Đánh giá đồng thuận (Consensus Decision):
+        // Chỉ kích hoạt cảnh báo loạn nhịp khi:
+        // - Hoặc có ít nhất 2 nhịp bất thường liên tiếp (consecutiveAbnormalCount >= 2)
+        // - Hoặc trong 8 nhịp gần nhất có >= 3 nhịp bất thường cùng loại
+        val abnormalBeats = beatHistory.filter { it != 0 }
+        val abnormalCount = abnormalBeats.size
+        val hasConsensus = consecutiveAbnormalCount >= 2 || (beatHistory.size >= 5 && abnormalCount >= 3)
+
+        val finalClassId: Int
+        val finalLabel: String
+        val isNormalBeat: Boolean
+
+        if (hasConsensus && abnormalBeats.isNotEmpty()) {
+            val dominantAbnormal = abnormalBeats.groupBy { it }.maxByOrNull { it.value.size }?.key ?: 2
+            finalClassId = dominantAbnormal
+            finalLabel = classLabels.getOrElse(dominantAbnormal) { "Loạn nhịp" }
+            isNormalBeat = false
+        } else {
+            finalClassId = 0
+            isNormalBeat = true
+            // Nhận diện ngoại tâm thu đơn lẻ nếu có nhịp đơn lẻ đột xuất
+            finalLabel = if (rawIdx == 2 && rawProb >= 0.70f) {
+                "Nhịp xoang (Có 1 ngoại tâm thu đơn lẻ)"
+            } else {
+                "Bình thường (Normal)"
+            }
+        }
+
+        val avgConfidence = if (confidenceHistory.isNotEmpty()) {
+            confidenceHistory.average().toFloat() * 100f
+        } else {
+            rawProb * 100f
+        }
+
         return EcgClassificationResult(
-            classId = maxIdx,
-            label = classLabels.getOrElse(maxIdx) { "Không xác định" },
-            confidence = maxProb * 100f,
+            classId = finalClassId,
+            label = finalLabel,
+            confidence = avgConfidence.coerceIn(50f, 99.9f),
             latencyMs = latencyMs,
-            isNormal = maxIdx == 0
+            isNormal = isNormalBeat
         )
     }
 
