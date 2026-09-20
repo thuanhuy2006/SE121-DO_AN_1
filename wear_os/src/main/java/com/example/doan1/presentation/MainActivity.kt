@@ -67,24 +67,37 @@ import com.example.doan1.presentation.theme.DoAn1Theme
 import com.example.doan1.sensor.HeartRateSensorManager
 
 class MainActivity : ComponentActivity() {
+    private lateinit var sensorManager: HeartRateSensorManager
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        sensorManager = HeartRateSensorManager(applicationContext)
         setContent {
             DoAn1Theme {
-                HeartRateApp()
+                HeartRateApp(sensorManager)
             }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) {
+            sensorManager.release()
         }
     }
 }
 
 @Composable
-fun HeartRateApp() {
+fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
     val context = LocalContext.current
-    val sensorManager = remember { HeartRateSensorManager(context) }
-    val heartRateData by sensorManager.heartRateData.collectAsState()
-    val waveformPoints by sensorManager.waveformPoints.collectAsState()
-    val classificationResult by sensorManager.classificationResult.collectAsState()
-    val isPhoneConnected by sensorManager.isPhoneConnected.collectAsState()
+    val currentSensorManager = remember(sensorManager) {
+        sensorManager ?: HeartRateSensorManager(context.applicationContext)
+    }
+    val heartRateData by currentSensorManager.heartRateData.collectAsState()
+    val waveformPoints by currentSensorManager.waveformPoints.collectAsState()
+    val classificationResult by currentSensorManager.classificationResult.collectAsState()
+    val isPhoneConnected by currentSensorManager.isPhoneConnected.collectAsState()
 
     val requiredPermissions = remember {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -111,7 +124,7 @@ fun HeartRateApp() {
             ?: (ContextCompat.checkSelfPermission(context, Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED)
         hasSensorPermission = sensorGranted
         if (sensorGranted) {
-            sensorManager.startListening()
+            currentSensorManager.startListening()
         }
     }
 
@@ -123,10 +136,10 @@ fun HeartRateApp() {
             permissionLauncher.launch(requiredPermissions)
         }
         if (hasSensorPermission) {
-            sensorManager.startListening()
+            currentSensorManager.startListening()
         }
         onDispose {
-            sensorManager.release()
+            // Không release ở đây để duy trì kết nối Bluetooth Server & BioActive khi Compose recompose
         }
     }
 
@@ -241,9 +254,9 @@ fun HeartRateApp() {
                             Button(
                                 onClick = {
                                     if (heartRateData.isMeasuring) {
-                                        sensorManager.stopListening()
+                                        currentSensorManager.stopListening()
                                     } else {
-                                        sensorManager.startListening()
+                                        currentSensorManager.startListening()
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(

@@ -380,6 +380,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         addLog("Đang kết nối Bluetooth SPP tới: ${device.name} (${device.id})...")
 
         scope.launch(Dispatchers.IO) {
+            var socket: BluetoothSocket? = null
             try {
                 try {
                     bluetoothSocket?.close()
@@ -397,7 +398,6 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     bluetoothAdapter?.cancelDiscovery()
                 } catch (_: Exception) {}
 
-                var socket: BluetoothSocket? = null
                 // Thử tạo kết nối Bluetooth RFCOMM
                 try {
                     socket = remoteDevice.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
@@ -440,8 +440,23 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                 sendBluetoothPacket(handshakeJson)
 
             } catch (e: Exception) {
-                addLog("Kết nối Bluetooth với ${device.name} thất bại: ${e.localizedMessage}")
+                try {
+                    socket?.close()
+                } catch (_: Exception) {}
+                bluetoothSocket = null
+                _activeConnectedNodeId.value = null
                 _connectionState.value = ConnectionState.DISCONNECTED
+                _livePacket.value = _livePacket.value.copy(
+                    isWatchConnected = false,
+                    connectedDeviceName = null,
+                    statusMessage = "Chưa thể kết nối tới ${device.name} • Đang thử lại..."
+                )
+                _discoveredDevices.value = _discoveredDevices.value.map { it.copy(isConnected = false) }
+                addLog("Kết nối Bluetooth với ${device.name} thất bại: ${e.localizedMessage}. Sẽ thử lại sau 3s...")
+                delay(3000)
+                if (isActive && isBluetoothEnabled() && _connectionState.value == ConnectionState.DISCONNECTED) {
+                    scanDevices()
+                }
             }
         }
     }
@@ -463,15 +478,20 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                 }
             }
             if (isActive) {
+                try {
+                    socket.close()
+                } catch (_: Exception) {}
+                bluetoothSocket = null
+                _activeConnectedNodeId.value = null
                 _connectionState.value = ConnectionState.DISCONNECTED
                 _livePacket.value = _livePacket.value.copy(
                     isWatchConnected = false,
                     connectedDeviceName = null,
-                    statusMessage = "Đã ngắt kết nối với $deviceName"
+                    statusMessage = "Mất kết nối với $deviceName • Đang tự động kết nối lại..."
                 )
                 _discoveredDevices.value = _discoveredDevices.value.map { it.copy(isConnected = false) }
-                addLog("Mất kết nối Bluetooth với $deviceName. Sẽ thử kết nối lại sau 5s...")
-                delay(5000)
+                addLog("Mất kết nối Bluetooth với $deviceName. Sẽ thử kết nối lại sau 3s...")
+                delay(3000)
                 if (isActive && isBluetoothEnabled() && _connectionState.value == ConnectionState.DISCONNECTED) {
                     scanDevices()
                 }
@@ -493,10 +513,10 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                 )
                 addLog("Đã kết nối với $watchName (Bắt tay thành công!)")
             } else if (path == "/watch_status" || (json.has("status") && !json.has("waveform"))) {
-                val status = json.optString("status", "Đang trực tuyến")
-                val isOffBody = json.optBoolean("isOffBody", true)
+                val status = json.optString("status", "")
+                val isOffBody = json.optBoolean("isOffBody", false)
                 val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
-                val msg = if (isOffBody) "Đồng hồ đã tháo khỏi tay" else "Đồng hồ đang trên cổ tay"
+                val msg = if (status.isNotBlank()) status else if (isOffBody) "Đồng hồ đã tháo khỏi tay" else "Đồng hồ đang trên cổ tay"
                 _livePacket.value = _livePacket.value.copy(
                     isWatchConnected = true,
                     connectedDeviceName = currentName,
@@ -676,10 +696,10 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                 try {
                     val jsonString = String(event.data, Charsets.UTF_8)
                     val json = JSONObject(jsonString)
-                    val status = json.optString("status", "Đang trực tuyến")
-                    val isOffBody = json.optBoolean("isOffBody", true)
+                    val status = json.optString("status", "")
+                    val isOffBody = json.optBoolean("isOffBody", false)
                     val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
-                    val msg = if (isOffBody) "Đồng hồ đã tháo khỏi tay" else "Đồng hồ đang trên cổ tay"
+                    val msg = if (status.isNotBlank()) status else if (isOffBody) "Đồng hồ đã tháo khỏi tay" else "Đồng hồ đang trên cổ tay"
                     _livePacket.value = _livePacket.value.copy(
                         isWatchConnected = true,
                         connectedDeviceName = currentName,
@@ -708,6 +728,8 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         val accuracy = json.optInt("accuracy", 3)
         val isMeasuring = json.optBoolean("isMeasuring", true)
         val isSimulated = json.optBoolean("isSimulated", false)
+        val isBioActive = json.optBoolean("isBioActive", false)
+        val isEcgLeadContact = json.optBoolean("isEcgLeadContact", false)
 
         val aiObj = json.optJSONObject("aiResult")
         val classId = aiObj?.optInt("classId", 0) ?: 0
@@ -733,6 +755,13 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         )
 
         val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
+        val statusMsg = when {
+            isBioActive && isEcgLeadContact -> "Đang đo BioActive ECG • Giữ yên ngón tay"
+            isBioActive -> "Đã kết nối • Chạm ngón tay vào phím trên để đo ECG"
+            isSimulated -> "Chế độ mô phỏng ECG"
+            else -> "Đã kết nối với $currentName • Nhận ECG trực tiếp"
+        }
+
         _livePacket.value = _livePacket.value.copy(
             timestamp = System.currentTimeMillis(),
             bpm = bpm,
@@ -741,7 +770,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             isSimulated = isSimulated,
             isWatchConnected = true,
             connectedDeviceName = currentName,
-            statusMessage = "Đã kết nối với $currentName • Nhận ECG trực tiếp",
+            statusMessage = statusMsg,
             aiResult = aiResult,
             waveform = if (points.isNotEmpty()) points else _livePacket.value.waveform
         )
