@@ -100,16 +100,15 @@ fun HeartRateApp() {
 
     var hasSensorPermission by remember {
         mutableStateOf(
-            requiredPermissions.all {
-                ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-            }
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED
         )
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { perms ->
-        val sensorGranted = perms[Manifest.permission.BODY_SENSORS] ?: false
+        val sensorGranted = perms[Manifest.permission.BODY_SENSORS]
+            ?: (ContextCompat.checkSelfPermission(context, Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED)
         hasSensorPermission = sensorGranted
         if (sensorGranted) {
             sensorManager.startListening()
@@ -117,10 +116,14 @@ fun HeartRateApp() {
     }
 
     DisposableEffect(hasSensorPermission) {
+        val allGranted = requiredPermissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (!allGranted) {
+            permissionLauncher.launch(requiredPermissions)
+        }
         if (hasSensorPermission) {
             sensorManager.startListening()
-        } else {
-            permissionLauncher.launch(requiredPermissions)
         }
         onDispose {
             sensorManager.release()

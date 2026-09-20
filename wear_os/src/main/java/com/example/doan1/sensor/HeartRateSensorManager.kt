@@ -116,7 +116,7 @@ class HeartRateSensorManager(private val context: Context) :
     private val _isPhoneConnected = MutableStateFlow(false)
     val isPhoneConnected: StateFlow<Boolean> = _isPhoneConnected.asStateFlow()
 
-    private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    private val SPP_UUID: UUID = UUID.fromString("fa87c0d0-afac-11de-8a39-0800200c9a66")
     private val bluetoothAdapter: BluetoothAdapter? by lazy {
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
     }
@@ -722,6 +722,18 @@ class HeartRateSensorManager(private val context: Context) :
     @SuppressLint("MissingPermission")
     private fun startBluetoothServer() {
         val adapter = bluetoothAdapter ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val hasConnect = androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.BLUETOOTH_CONNECT
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val hasAdvertise = androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.BLUETOOTH_ADVERTISE
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!hasConnect || !hasAdvertise) {
+                Log.w(TAG, "Chưa đủ quyền Bluetooth để mở RFCOMM Server")
+                return
+            }
+        }
         btServerJob?.cancel()
         btServerJob = scope.launch(Dispatchers.IO) {
             while (isActive) {
@@ -825,6 +837,8 @@ class HeartRateSensorManager(private val context: Context) :
         } catch (_: Exception) {}
     }
 
+    private val socketLock = Any()
+
     private fun sendHandshakeAckDirect(socket: BluetoothSocket) {
         try {
             val payload = JSONObject().apply {
@@ -837,9 +851,11 @@ class HeartRateSensorManager(private val context: Context) :
                 put("isBioActive", _heartRateData.value.isSamsungBioActiveActive)
                 put("timestamp", System.currentTimeMillis())
             }
-            val writer = OutputStreamWriter(socket.outputStream, Charsets.UTF_8)
-            writer.write(payload.toString() + "\n")
-            writer.flush()
+            synchronized(socketLock) {
+                val bytes = (payload.toString() + "\n").toByteArray(Charsets.UTF_8)
+                socket.outputStream.write(bytes)
+                socket.outputStream.flush()
+            }
         } catch (_: Exception) {}
     }
 
@@ -847,9 +863,11 @@ class HeartRateSensorManager(private val context: Context) :
         val socket = connectedClientSocket ?: return
         if (!socket.isConnected) return
         try {
-            val writer = OutputStreamWriter(socket.outputStream, Charsets.UTF_8)
-            writer.write(jsonString + "\n")
-            writer.flush()
+            synchronized(socketLock) {
+                val bytes = (jsonString + "\n").toByteArray(Charsets.UTF_8)
+                socket.outputStream.write(bytes)
+                socket.outputStream.flush()
+            }
         } catch (e: Exception) {
             try { socket.close() } catch (_: Exception) {}
             connectedClientSocket = null

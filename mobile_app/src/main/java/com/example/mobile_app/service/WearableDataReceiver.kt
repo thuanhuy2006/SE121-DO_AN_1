@@ -46,7 +46,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
     private var bluetoothSocket: BluetoothSocket? = null
     private var bluetoothReceiveJob: Job? = null
     private var isWearableApiAvailable = true
-    private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    private val SPP_UUID: UUID = UUID.fromString("fa87c0d0-afac-11de-8a39-0800200c9a66")
 
     private val _livePacket = MutableStateFlow(LiveEcgPacket())
     val livePacket: StateFlow<LiveEcgPacket> = _livePacket.asStateFlow()
@@ -184,6 +184,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
     }
 
     fun addLog(message: String) {
+        android.util.Log.d("WearableDataReceiver", message)
         val sdf = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
         val time = sdf.format(Date())
         val newLog = "[$time] $message"
@@ -310,7 +311,21 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         } else {
             val connectedCount = deviceList.count { it.isConnected }
             addLog("Tìm thấy ${deviceList.size} thiết bị: ${deviceList.joinToString { it.name }}")
-            _connectionState.value = if (connectedCount > 0) ConnectionState.CONNECTED else ConnectionState.DISCONNECTED
+            if (connectedCount > 0) {
+                _connectionState.value = ConnectionState.CONNECTED
+            } else {
+                _connectionState.value = ConnectionState.DISCONNECTED
+                // Tự động kết nối tới Galaxy Watch nếu đã ghép đôi và đang ở trạng thái ngắt kết nối
+                val watchDevice = deviceList.firstOrNull { 
+                    it.isBonded && (it.name.contains("Watch", ignoreCase = true) || 
+                                    it.name.contains("Galaxy", ignoreCase = true) || 
+                                    it.name.contains("SM-", ignoreCase = true))
+                }
+                if (watchDevice != null && _connectionState.value == ConnectionState.DISCONNECTED) {
+                    addLog("Tự động kết nối tới ${watchDevice.name} (${watchDevice.id})...")
+                    connectToDevice(watchDevice)
+                }
+            }
         }
     }
 
@@ -455,7 +470,11 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     statusMessage = "Đã ngắt kết nối với $deviceName"
                 )
                 _discoveredDevices.value = _discoveredDevices.value.map { it.copy(isConnected = false) }
-                addLog("Mất kết nối Bluetooth với $deviceName.")
+                addLog("Mất kết nối Bluetooth với $deviceName. Sẽ thử kết nối lại sau 5s...")
+                delay(5000)
+                if (isActive && isBluetoothEnabled() && _connectionState.value == ConnectionState.DISCONNECTED) {
+                    scanDevices()
+                }
             }
         }
     }
@@ -492,14 +511,18 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         }
     }
 
+    private val socketLock = Any()
+
     private fun sendBluetoothPacket(jsonString: String) {
         scope.launch(Dispatchers.IO) {
             try {
                 val socket = bluetoothSocket
                 if (socket != null && socket.isConnected) {
-                    val writer = OutputStreamWriter(socket.outputStream, Charsets.UTF_8)
-                    writer.write(jsonString + "\n")
-                    writer.flush()
+                    synchronized(socketLock) {
+                        val bytes = (jsonString + "\n").toByteArray(Charsets.UTF_8)
+                        socket.outputStream.write(bytes)
+                        socket.outputStream.flush()
+                    }
                 }
             } catch (_: Exception) {}
         }
