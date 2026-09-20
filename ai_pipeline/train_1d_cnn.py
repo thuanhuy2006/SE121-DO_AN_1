@@ -13,20 +13,29 @@ if hasattr(sys.stdout, 'reconfigure'):
 def build_model(input_shape=(187, 1), num_classes=5):
     model = models.Sequential([
         layers.Input(shape=input_shape),
-        layers.Conv1D(32, kernel_size=5, padding='same', activation='relu'),
+        # Block 1: Sóng tổng thể (P-QRS-T)
+        layers.Conv1D(48, kernel_size=7, padding='same', activation='relu'),
         layers.BatchNormalization(),
         layers.MaxPooling1D(pool_size=2),
 
-        layers.Conv1D(64, kernel_size=5, padding='same', activation='relu'),
+        # Block 2: Đỉnh nhọn QRS
+        layers.Conv1D(96, kernel_size=5, padding='same', activation='relu'),
         layers.BatchNormalization(),
         layers.MaxPooling1D(pool_size=2),
 
-        layers.Conv1D(128, kernel_size=3, padding='same', activation='relu'),
+        # Block 3: Đoạn ST & Sóng T
+        layers.Conv1D(128, kernel_size=5, padding='same', activation='relu'),
+        layers.BatchNormalization(),
+        layers.MaxPooling1D(pool_size=2),
+
+        # Block 4: Đặc trưng vi mô
+        layers.Conv1D(144, kernel_size=3, padding='same', activation='relu'),
         layers.BatchNormalization(),
         layers.GlobalAveragePooling1D(),
 
+        # Phân loại với Dropout 0.35 chống học vẹt
         layers.Dense(64, activation='relu'),
-        layers.Dropout(0.3),
+        layers.Dropout(0.35),
         layers.Dense(num_classes, activation='softmax')
     ])
     return model
@@ -55,6 +64,7 @@ def train(train_csv_path: str = "ai_pipeline/data/mitbih_train.csv",
     print("Trọng số lớp (Class Weights):", {k: f"{v:.2f}" for k, v in class_weights_dict.items()})
 
     model = build_model()
+    model.summary()
     model.compile(
         optimizer=tf.keras.optimizers.Adam(learning_rate=0.001),
         loss='sparse_categorical_crossentropy',
