@@ -810,29 +810,48 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         simulationJob = scope.launch {
             var phase = 0f
             var bpm = 74
-            val maxPoints = 187
+            val maxPoints = 200
             val buffer = ArrayDeque<Float>(maxPoints)
             repeat(maxPoints) { buffer.add(0.5f) }
+            var tickCount = 0
+            var isPvcActive = false
 
             while (isActive) {
+                tickCount++
+                // Mỗi ~9 giây (khoảng 550 ticks x 16ms), mô phỏng 1 nhịp ngoại tâm thu thất (PVC)
+                if (tickCount % 550 in 1..75) {
+                    isPvcActive = true
+                } else {
+                    isPvcActive = false
+                }
+
                 // Biến thiên BPM nhẹ
-                if ((0..10).random() == 0) {
+                if ((0..12).random() == 0) {
                     bpm = (bpm + (-1..1).random()).coerceIn(68, 86)
                 }
 
                 // Sinh điểm sóng ECG
                 val freq = bpm / 60f
-                phase += 0.06f
+                phase += 0.055f
                 val p = (phase * freq * 2 * Math.PI) % (2 * Math.PI)
-                var y = 0.5f + 0.05f * sin(p).toFloat()
+                var y = 0.5f + 0.04f * sin(p).toFloat()
 
-                // Phức hợp QRS
-                if (p in 1.2..1.5) {
-                    y += 0.38f * sin((p - 1.2) / 0.3 * Math.PI).toFloat()
-                } else if (p in 1.1..1.2) {
-                    y -= 0.12f
-                } else if (p in 1.5..1.6) {
-                    y -= 0.14f
+                if (isPvcActive) {
+                    // Hình thái sóng PVC: QRS rộng, vọt cao qua ngưỡng 0.82 và có sóng T âm sâu
+                    if (p in 1.1..1.6) {
+                        y += 0.44f * sin((p - 1.1) / 0.5 * Math.PI).toFloat() // Đạt ~0.89f (vượt ngưỡng 0.82)
+                    } else if (p in 1.6..2.0) {
+                        y -= 0.18f * sin((p - 1.6) / 0.4 * Math.PI).toFloat()
+                    }
+                } else {
+                    // Phức hợp QRS bình thường
+                    if (p in 1.2..1.5) {
+                        y += 0.35f * sin((p - 1.2) / 0.3 * Math.PI).toFloat() // Đạt ~0.78f
+                    } else if (p in 1.1..1.2) {
+                        y -= 0.09f
+                    } else if (p in 1.5..1.6) {
+                        y -= 0.11f
+                    }
                 }
 
                 val normalizedY = y.coerceIn(0.05f, 0.98f)
@@ -840,21 +859,33 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                 buffer.addLast(normalizedY)
 
                 val simName = "Galaxy Watch 7 (Mô phỏng)"
-                _livePacket.value = _livePacket.value.copy(
-                    bpm = bpm,
-                    accuracy = 3,
-                    isMeasuring = true,
-                    isSimulated = true,
-                    isWatchConnected = true,
-                    connectedDeviceName = simName,
-                    statusMessage = "Đã kết nối với $simName (Demo UI 60fps)",
-                    aiResult = AiDiagnosticResult(
+                val currentAi = if (isPvcActive) {
+                    AiDiagnosticResult(
+                        classId = 2,
+                        label = "Ngoại tâm thu thất (PVC)",
+                        confidence = 94.2f,
+                        latencyMs = 7L,
+                        isNormal = false
+                    )
+                } else {
+                    AiDiagnosticResult(
                         classId = 0,
                         label = "Bình thường (Normal)",
                         confidence = 98.7f,
                         latencyMs = 8L,
                         isNormal = true
-                    ),
+                    )
+                }
+
+                _livePacket.value = _livePacket.value.copy(
+                    bpm = if (isPvcActive) bpm + 8 else bpm,
+                    accuracy = 3,
+                    isMeasuring = true,
+                    isSimulated = true,
+                    isWatchConnected = true,
+                    connectedDeviceName = simName,
+                    statusMessage = if (isPvcActive) "CẢNH BÁO: Phát hiện sóng ngoại tâm thu PVC!" else "Đang đo mô phỏng ECG trực tiếp (60 FPS)",
+                    aiResult = currentAi,
                     waveform = buffer.toList()
                 )
                 delay(16)

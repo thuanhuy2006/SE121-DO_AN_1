@@ -113,8 +113,11 @@ fun LiveMonitorScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 5. Đồ thị sóng ECG thời gian thực (Lưới y khoa 25mm/s)
-        RealtimeEcgCanvasSection(waveform = packet.waveform)
+        // 5. Đồ thị sóng ECG cuộn động thời gian thực (Real-time Rolling Monitor)
+        RealtimeRollingEcgMonitor(
+            packet = packet,
+            isSimulating = isSimulating
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -443,116 +446,7 @@ fun EmergencyAlertCard(packet: LiveEcgPacket) {
     }
 }
 
-@Composable
-fun RealtimeEcgCanvasSection(waveform: List<Float>) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(CardSurface)
-            .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
-            .padding(14.dp)
-    ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "ĐỒ THỊ ECG THỜI GIAN THỰC",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "25 mm/s • 10 mm/mV",
-                    color = VitalCyan,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(130.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF070B10))
-                    .border(1.dp, Color(0xFF13222E), RoundedCornerShape(10.dp))
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val width = size.width
-                    val height = size.height
-
-                    // Vẽ lưới y khoa
-                    val rows = 6
-                    val cols = 12
-                    for (r in 1 until rows) {
-                        val y = height * (r.toFloat() / rows)
-                        drawLine(
-                            color = MedicalGridColor,
-                            start = Offset(0f, y),
-                            end = Offset(width, y),
-                            strokeWidth = 1f
-                        )
-                    }
-                    for (c in 1 until cols) {
-                        val x = width * (c.toFloat() / cols)
-                        drawLine(
-                            color = MedicalGridColor,
-                            start = Offset(x, 0f),
-                            end = Offset(x, height),
-                            strokeWidth = 1f
-                        )
-                    }
-
-                    if (waveform.size < 2) return@Canvas
-
-                    val stepX = width / (waveform.size - 1).coerceAtLeast(1)
-                    val path = Path()
-
-                    waveform.forEachIndexed { index, value ->
-                        val x = index * stepX
-                        val y = height * (1f - value)
-                        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-
-                    drawPath(
-                        path = path,
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                HealthyGreen.copy(alpha = 0.25f),
-                                HealthyGreen,
-                                VitalCyan
-                            )
-                        ),
-                        style = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-
-                    val lastX = (waveform.size - 1) * stepX
-                    val lastY = height * (1f - (waveform.lastOrNull() ?: 0.5f))
-                    drawCircle(
-                        color = VitalCyan,
-                        radius = 4f,
-                        center = Offset(lastX, lastY)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Bộ lọc Butterworth 0.5 - 45Hz • Cửa sổ phân đoạn 187 điểm",
-                color = TextMuted,
-                fontSize = 10.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-}
 
 @Composable
 fun VitalsQuickStatsRow(packet: LiveEcgPacket) {
