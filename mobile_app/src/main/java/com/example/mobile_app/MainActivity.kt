@@ -11,6 +11,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,12 +22,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -38,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -49,13 +54,13 @@ import com.example.mobile_app.ui.screens.BeatInspectorScreen
 import com.example.mobile_app.ui.screens.DevicePairingSheet
 import com.example.mobile_app.ui.screens.HistoryAnalyticsScreen
 import com.example.mobile_app.ui.screens.LiveMonitorScreen
-import com.example.mobile_app.ui.screens.ReportsAndSettingsScreen
 import com.example.mobile_app.ui.theme.CardBorder
 import com.example.mobile_app.ui.theme.CardSurface
 import com.example.mobile_app.ui.theme.DoAn1Theme
-import com.example.mobile_app.ui.theme.MedicalDarkBg
+import com.example.mobile_app.ui.theme.MedicalWhiteBg
 import com.example.mobile_app.ui.theme.TextMuted
 import com.example.mobile_app.ui.theme.VitalCyan
+import com.example.mobile_app.ui.theme.VitalCyanLight
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,6 +88,7 @@ fun MainAppContainer() {
     val discoveredDevices by receiver.discoveredDevices.collectAsState()
     val connectionLogs by receiver.connectionLogs.collectAsState()
 
+    // 2 Tab chính: 0 = Đo trực tiếp, 1 = Lịch sử & Phân tích
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedEventForInspection by remember { mutableStateOf<ArrhythmiaEvent?>(null) }
     var isSimulating by remember { mutableStateOf(false) }
@@ -141,7 +147,6 @@ fun MainAppContainer() {
             val enableBtIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
             enableBluetoothLauncher.launch(enableBtIntent)
         } else {
-            // Khi Bluetooth đang bật, thực hiện tắt hoặc mở trang Cài đặt Bluetooth để người dùng tắt
             receiver.requestDisableBluetooth {
                 val settingsIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
                 bluetoothSettingsLauncher.launch(settingsIntent)
@@ -170,14 +175,14 @@ fun MainAppContainer() {
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MedicalDarkBg,
+        containerColor = MedicalWhiteBg,
         bottomBar = {
+            // Thanh điều hướng hiện đại rút gọn chỉ còn 2 Tab: Đo trực tiếp & Lịch sử
             ModernBottomNavBar(
                 selectedTab = selectedTab,
                 onTabSelected = { tabIndex ->
                     selectedTab = tabIndex
-                    // Nếu người dùng chọn lại tab khác thì đóng màn hình inspect
-                    if (tabIndex != 2) {
+                    if (tabIndex == 0) {
                         selectedEventForInspection = null
                     }
                 }
@@ -190,43 +195,45 @@ fun MainAppContainer() {
                 .padding(innerPadding)
         ) {
             when (selectedTab) {
-                0 -> LiveMonitorScreen(
-                    packet = livePacket,
-                    isSimulating = isSimulating,
-                    onToggleSimulation = { enable ->
-                        isSimulating = enable
-                        receiver.toggleSimulation(enable)
-                    },
-                    onOpenDevicePairing = {
-                        isPairingSheetOpen = true
-                        receiver.refreshBluetoothStatus()
-                        receiver.scanDevices()
-                    }
-                )
-
-                1 -> HistoryAnalyticsScreen(
-                    summary = dailySummary,
-                    events = arrhythmiaEvents,
-                    onSelectEvent = { event ->
-                        selectedEventForInspection = event
-                        selectedTab = 2 // Chuyển sang tab Beat Inspector
-                    }
-                )
-
-                2 -> {
-                    val eventToInspect = selectedEventForInspection ?: arrhythmiaEvents.firstOrNull() ?: ArrhythmiaEvent()
-                    BeatInspectorScreen(
-                        event = eventToInspect,
-                        onBack = {
-                            selectedTab = 1 // Quay lại tab Lịch sử
+                0 -> {
+                    LiveMonitorScreen(
+                        packet = livePacket,
+                        isSimulating = isSimulating,
+                        onToggleSimulation = { enable ->
+                            isSimulating = enable
+                            receiver.toggleSimulation(enable)
+                        },
+                        onOpenDevicePairing = {
+                            isPairingSheetOpen = true
+                            receiver.refreshBluetoothStatus()
+                            receiver.scanDevices()
                         }
                     )
                 }
 
-                3 -> ReportsAndSettingsScreen(summary = dailySummary)
+                1 -> {
+                    // Nếu đang chọn soi chi tiết 1 sự kiện sóng -> hiển thị BeatInspectorScreen
+                    val currentEvent = selectedEventForInspection
+                    if (currentEvent != null) {
+                        BeatInspectorScreen(
+                            event = currentEvent,
+                            onBack = {
+                                selectedEventForInspection = null
+                            }
+                        )
+                    } else {
+                        HistoryAnalyticsScreen(
+                            summary = dailySummary,
+                            events = arrhythmiaEvents,
+                            onSelectEvent = { event ->
+                                selectedEventForInspection = event
+                            }
+                        )
+                    }
+                }
             }
 
-            // BottomSheet trung tâm quản lý & ghép nối thiết bị
+            // BottomSheet trung tâm quản lý & ghép nối thiết bị Galaxy Watch 7
             DevicePairingSheet(
                 isOpen = isPairingSheetOpen,
                 onDismiss = { isPairingSheetOpen = false },
@@ -244,53 +251,66 @@ fun MainAppContainer() {
     }
 }
 
+/**
+ * Thanh điều hướng Bottom Bar hiện đại, bo góc mềm mại, tông trắng chủ đạo
+ * Tối ưu hóa chỉ với 2 Tab: "Đo trực tiếp" và "Lịch sử"
+ */
 @Composable
 fun ModernBottomNavBar(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit
 ) {
     val tabs = listOf(
-        Pair("Trực tiếp", "❤️"),
-        Pair("Lịch sử", "📊"),
-        Pair("Soi sóng", "🔬"),
-        Pair("Báo cáo", "📑")
+        Pair("Đo trực tiếp", "❤️"),
+        Pair("Lịch sử", "📊")
     )
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .padding(horizontal = 24.dp, vertical = 10.dp)
+            .shadow(
+                elevation = 12.dp,
+                shape = RoundedCornerShape(26.dp),
+                ambientColor = Color(0x1A0F172A),
+                spotColor = Color(0x1A0F172A)
+            )
+            .clip(RoundedCornerShape(26.dp))
             .background(CardSurface)
-            .border(1.dp, CardBorder, RoundedCornerShape(20.dp))
-            .padding(vertical = 8.dp, horizontal = 6.dp)
+            .border(1.dp, CardBorder, RoundedCornerShape(26.dp))
+            .padding(vertical = 6.dp, horizontal = 8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceAround,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEachIndexed { index, pair ->
                 val isSelected = selectedTab == index
+                val itemBg = if (isSelected) VitalCyanLight else Color.Transparent
                 val itemColor = if (isSelected) VitalCyan else TextMuted
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(itemBg)
                         .clickable { onTabSelected(index) }
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = pair.second,
-                        fontSize = if (isSelected) 18.sp else 16.sp
+                        fontSize = 18.sp
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = pair.first,
                         color = itemColor,
-                        fontSize = 11.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                        fontSize = 13.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     )
                 }
             }

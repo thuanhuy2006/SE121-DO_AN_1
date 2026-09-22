@@ -1,6 +1,5 @@
 package com.example.mobile_app.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,7 +24,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -42,13 +40,17 @@ import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.ConnectionState
 import com.example.mobile_app.data.DiscoveredWatchDevice
 import com.example.mobile_app.ui.theme.AlertRed
+import com.example.mobile_app.ui.theme.AlertRedLight
 import com.example.mobile_app.ui.theme.CardBorder
 import com.example.mobile_app.ui.theme.CardSurface
+import com.example.mobile_app.ui.theme.CardSurfaceSubtle
 import com.example.mobile_app.ui.theme.HealthyGreen
-import com.example.mobile_app.ui.theme.MedicalDarkBg
+import com.example.mobile_app.ui.theme.HealthyGreenLight
 import com.example.mobile_app.ui.theme.TextMuted
+import com.example.mobile_app.ui.theme.TextPrimary
+import com.example.mobile_app.ui.theme.TextSecondary
 import com.example.mobile_app.ui.theme.VitalCyan
-import com.example.mobile_app.ui.theme.WarningOrange
+import com.example.mobile_app.ui.theme.VitalCyanLight
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,12 +74,12 @@ fun DevicePairingSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MedicalDarkBg,
+        containerColor = CardSurface,
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(vertical = 10.dp)
-                    .size(width = 40.dp, height = 4.dp)
+                    .size(width = 42.dp, height = 4.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(CardBorder)
             )
@@ -99,7 +101,7 @@ fun DevicePairingSheet(
                         text = "Quản lý Kết nối Thiết bị",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = TextPrimary
                     )
                     Text(
                         text = "Ghép nối Galaxy Watch 7 • Kênh đồng bộ ECG",
@@ -111,16 +113,16 @@ fun DevicePairingSheet(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(CardSurface)
+                        .background(CardSurfaceSubtle)
                         .border(1.dp, CardBorder, CircleShape)
                         .clickable { onDismiss() }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Text(text = "Đóng", fontSize = 12.sp, color = TextMuted)
+                    Text(text = "Đóng", fontSize = 12.sp, color = TextSecondary, fontWeight = FontWeight.SemiBold)
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Banner thông báo thiết bị đang kết nối
             val connectedDevice = discoveredDevices.firstOrNull { it.isConnected }
@@ -128,9 +130,9 @@ fun DevicePairingSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(HealthyGreen.copy(alpha = 0.15f))
-                        .border(1.dp, HealthyGreen.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(HealthyGreenLight)
+                        .border(1.dp, HealthyGreen.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Row(
@@ -149,8 +151,8 @@ fun DevicePairingSheet(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Kênh đồng bộ ECG trực tiếp đang hoạt động",
-                                    color = Color.White.copy(alpha = 0.85f),
+                                    text = "Kênh truyền ECG trực tiếp đang hoạt động ổn định",
+                                    color = Color(0xFF065F46),
                                     fontSize = 11.sp
                                 )
                             }
@@ -164,9 +166,9 @@ fun DevicePairingSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(CardSurface)
-                    .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CardSurfaceSubtle)
+                    .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
                     .padding(14.dp)
             ) {
                 Row(
@@ -182,7 +184,7 @@ fun DevicePairingSheet(
                                 text = "Bluetooth trên Điện thoại",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White
+                                color = TextPrimary
                             )
                             Text(
                                 text = if (isBluetoothOn) "Đang hoạt động" else "Đang tắt • Cần bật để quét",
@@ -196,10 +198,10 @@ fun DevicePairingSheet(
                         checked = isBluetoothOn,
                         onCheckedChange = { onToggleBluetooth() },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = VitalCyan,
-                            checkedTrackColor = CardBorder,
-                            uncheckedThumbColor = TextMuted,
-                            uncheckedTrackColor = MedicalDarkBg
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = VitalCyan,
+                            uncheckedThumbColor = Color.White,
+                            uncheckedTrackColor = CardBorder
                         )
                     )
                 }
@@ -222,13 +224,13 @@ fun DevicePairingSheet(
                     if (connectionState == ConnectionState.SCANNING) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
-                            color = MedicalDarkBg,
+                            color = Color.White,
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = "Đang quét...", color = MedicalDarkBg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "Đang quét...", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     } else {
-                        Text(text = "🔍 Quét thiết bị", color = MedicalDarkBg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "🔍 Quét thiết bị", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -238,7 +240,7 @@ fun DevicePairingSheet(
                     enabled = connectionState == ConnectionState.CONNECTED,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = VitalCyan),
-                    border = ButtonDefaults.outlinedButtonBorder.copy(brush = androidx.compose.ui.graphics.SolidColor(VitalCyan))
+                    border = androidx.compose.foundation.BorderStroke(1.dp, VitalCyan)
                 ) {
                     Text(text = "🔔 Rung thử Watch", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -252,7 +254,7 @@ fun DevicePairingSheet(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextMuted,
-                letterSpacing = 1.sp
+                letterSpacing = 0.8.sp
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -261,9 +263,9 @@ fun DevicePairingSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(CardSurface)
-                        .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(CardSurfaceSubtle)
+                        .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
                         .padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -294,7 +296,7 @@ fun DevicePairingSheet(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextMuted,
-                letterSpacing = 1.sp
+                letterSpacing = 0.8.sp
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -304,7 +306,7 @@ fun DevicePairingSheet(
                     .fillMaxWidth()
                     .heightIn(min = 100.dp, max = 150.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF0D1117))
+                    .background(CardSurfaceSubtle)
                     .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
                     .padding(10.dp)
             ) {
@@ -318,7 +320,7 @@ fun DevicePairingSheet(
                                 log.contains("thành công", ignoreCase = true) -> HealthyGreen
                                 log.contains("thất bại", ignoreCase = true) || log.contains("Lỗi", ignoreCase = true) -> AlertRed
                                 log.contains("bắt tay", ignoreCase = true) || log.contains("quét", ignoreCase = true) -> VitalCyan
-                                else -> TextMuted
+                                else -> TextSecondary
                             },
                             lineHeight = 16.sp
                         )
@@ -343,12 +345,12 @@ fun DeviceItemCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(CardSurface)
             .border(
                 1.dp,
-                if (isCurrentConnected) HealthyGreen.copy(alpha = 0.6f) else CardBorder,
-                RoundedCornerShape(12.dp)
+                if (isCurrentConnected) HealthyGreen.copy(alpha = 0.5f) else CardBorder,
+                RoundedCornerShape(14.dp)
             )
             .padding(12.dp)
     ) {
@@ -368,7 +370,7 @@ fun DeviceItemCard(
                         text = device.name,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = TextPrimary
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -380,7 +382,7 @@ fun DeviceItemCard(
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = when {
-                                isCurrentConnected -> "Đã kết nối với ${device.name} • Sẵn sàng truyền ECG"
+                                isCurrentConnected -> "Đã kết nối • Sẵn sàng truyền ECG"
                                 connectionState == ConnectionState.CONNECTING -> "Đang bắt tay kết nối..."
                                 device.isWearOsNode -> "Kênh Wear OS khả dụng"
                                 else -> "Đã ghép đôi Bluetooth"
@@ -398,10 +400,8 @@ fun DeviceItemCard(
                 Button(
                     onClick = onDisconnect,
                     shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AlertRed.copy(alpha = 0.2f)),
-                    border = ButtonDefaults.outlinedButtonBorder.copy(
-                        brush = androidx.compose.ui.graphics.SolidColor(AlertRed)
-                    )
+                    colors = ButtonDefaults.buttonColors(containerColor = AlertRedLight),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AlertRed)
                 ) {
                     Text(text = "Ngắt", color = AlertRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
@@ -415,11 +415,11 @@ fun DeviceItemCard(
                     if (connectionState == ConnectionState.CONNECTING) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(12.dp),
-                            color = MedicalDarkBg,
+                            color = Color.White,
                             strokeWidth = 2.dp
                         )
                     } else {
-                        Text(text = "Kết nối", color = MedicalDarkBg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "Kết nối", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

@@ -38,14 +38,19 @@ import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.ArrhythmiaEvent
 import com.example.mobile_app.service.WearableDataReceiver
 import com.example.mobile_app.ui.theme.AlertRed
+import com.example.mobile_app.ui.theme.AlertRedLight
 import com.example.mobile_app.ui.theme.CardBorder
 import com.example.mobile_app.ui.theme.CardSurface
+import com.example.mobile_app.ui.theme.CardSurfaceSubtle
 import com.example.mobile_app.ui.theme.HealthyGreen
-import com.example.mobile_app.ui.theme.MedicalDarkBg
-import com.example.mobile_app.ui.theme.MedicalGridColor
+import com.example.mobile_app.ui.theme.MedicalWhiteBg
 import com.example.mobile_app.ui.theme.TextMuted
+import com.example.mobile_app.ui.theme.TextPrimary
+import com.example.mobile_app.ui.theme.TextSecondary
 import com.example.mobile_app.ui.theme.VitalCyan
+import com.example.mobile_app.ui.theme.VitalCyanLight
 import com.example.mobile_app.ui.theme.WarningOrange
+import com.example.mobile_app.ui.theme.WarningOrangeLight
 
 @Composable
 fun BeatInspectorScreen(
@@ -60,13 +65,14 @@ fun BeatInspectorScreen(
     }
     val normalBaseline = WearableDataReceiver.generateSampleBeat(classId = 0)
     val accentColor = if (event.classId == 2) AlertRed else WarningOrange
+    val accentBg = if (event.classId == 2) AlertRedLight else WarningOrangeLight
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MedicalDarkBg)
+            .background(MedicalWhiteBg)
             .verticalScroll(scrollState)
-            .padding(16.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         // Nút quay lại & Tiêu đề
         Row(
@@ -75,29 +81,29 @@ fun BeatInspectorScreen(
         ) {
             Button(
                 onClick = onBack,
-                colors = ButtonDefaults.buttonColors(containerColor = CardSurface),
-                shape = RoundedCornerShape(10.dp)
+                colors = ButtonDefaults.buttonColors(containerColor = VitalCyanLight),
+                shape = RoundedCornerShape(12.dp)
             ) {
-                Text(text = "← Quay lại", color = VitalCyan, fontSize = 12.sp)
+                Text(text = "← Quay lại Lịch sử", color = VitalCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = "SOI CHI TIẾT DẠNG SÓNG",
-                color = Color.White,
+                text = "SOI CHI TIẾT SÓNG",
+                color = TextPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // 1. Thẻ thông tin sự kiện
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(CardSurface)
-                .border(1.5.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                .border(1.2.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
                 .padding(16.dp)
         ) {
             Column {
@@ -107,29 +113,43 @@ fun BeatInspectorScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "SỰ KIỆN GHI NHẬN LÚC ${event.timeFormatted}",
+                        text = "SỰ KIỆN LÚC ${event.timeFormatted}",
                         color = TextMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(VitalCyanLight)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "Class ID: ${event.classId}",
+                            color = VitalCyan,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accentBg)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
                     Text(
-                        text = "Class ID: ${event.classId}",
-                        color = VitalCyan,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = event.label,
+                        color = accentColor,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = event.label,
-                    color = accentColor,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -138,11 +158,12 @@ fun BeatInspectorScreen(
                     Text(text = "Độ tin cậy mô hình 1D-CNN:", color = TextMuted, fontSize = 12.sp)
                     Text(
                         text = "${"%.1f".format(event.confidence)}%",
-                        color = Color.White,
+                        color = TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -150,7 +171,7 @@ fun BeatInspectorScreen(
                     Text(text = "Nhịp tim lúc xảy ra:", color = TextMuted, fontSize = 12.sp)
                     Text(
                         text = "${event.bpm} BPM",
-                        color = Color.White,
+                        color = TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -158,63 +179,64 @@ fun BeatInspectorScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // 2. Đồ thị phóng to 187 điểm dữ liệu (So sánh đối chiếu Baseline)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(CardSurface)
-                .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
+                .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
                 .padding(14.dp)
         ) {
             Column {
                 Text(
                     text = "ĐỐI CHIẾU DẠNG SÓNG (187 ĐIỂM DỮ LIỆU)",
-                    color = Color.White,
+                    color = TextPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // Chú thích màu sắc
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(accentColor))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "Sóng thực tế (Bất thường)", color = Color.White, fontSize = 10.sp)
+                    Text(text = "Sóng thực tế (Bất thường)", color = TextPrimary, fontSize = 11.sp)
 
                     Spacer(modifier = Modifier.width(16.dp))
 
                     Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(HealthyGreen))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "Sóng xoang mẫu (Baseline)", color = TextMuted, fontSize = 10.sp)
+                    Text(text = "Sóng xoang mẫu (Baseline)", color = TextMuted, fontSize = 11.sp)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Canvas vẽ đồ thị đối chiếu
+                // Canvas vẽ đồ thị đối chiếu (Khung chuyên dụng tương phản cao)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(180.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF070B10))
-                        .border(1.dp, Color(0xFF13222E), RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0A0F1D))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val width = size.width
                         val height = size.height
 
                         // Lưới y tế
+                        val gridColor = Color(0xFF16253B)
                         for (r in 1 until 6) {
                             val y = height * (r / 6f)
-                            drawLine(color = MedicalGridColor, start = Offset(0f, y), end = Offset(width, y), strokeWidth = 1f)
+                            drawLine(color = gridColor, start = Offset(0f, y), end = Offset(width, y), strokeWidth = 1f)
                         }
                         for (c in 1 until 12) {
                             val x = width * (c / 12f)
-                            drawLine(color = MedicalGridColor, start = Offset(x, 0f), end = Offset(x, height), strokeWidth = 1f)
+                            drawLine(color = gridColor, start = Offset(x, 0f), end = Offset(x, height), strokeWidth = 1f)
                         }
 
                         // Vẽ sóng chuẩn Normal Baseline (nét đứt xanh lá)
@@ -227,14 +249,14 @@ fun BeatInspectorScreen(
                         }
                         drawPath(
                             path = normalPath,
-                            color = HealthyGreen.copy(alpha = 0.5f),
+                            color = HealthyGreen.copy(alpha = 0.6f),
                             style = Stroke(
                                 width = 1.8f,
                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
                             )
                         )
 
-                        // Vẽ sóng thực tế của nhịp bất thường (nét liền đỏ/vàng nổi bật)
+                        // Vẽ sóng thực tế của nhịp bất thường
                         val stepXEvent = width / (eventPoints.size - 1).coerceAtLeast(1)
                         val eventPath = Path()
                         eventPoints.forEachIndexed { idx, valEvent ->
@@ -245,27 +267,27 @@ fun BeatInspectorScreen(
                         drawPath(
                             path = eventPath,
                             color = accentColor,
-                            style = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            style = Stroke(width = 3.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // 3. Giải thích bệnh học & Khuyến cáo
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(CardSurface)
-                .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(CardSurfaceSubtle)
+                .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
                 .padding(14.dp)
         ) {
             Column {
                 Text(
-                    text = "GHI CHÚ CHUYÊN MÔN",
+                    text = "GHI CHÚ CHUYÊN MÔN Y TẾ",
                     color = VitalCyan,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
@@ -273,17 +295,17 @@ fun BeatInspectorScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = if (event.classId == 2) {
-                        "Ngoại tâm thu thất (PVC) là một nhịp tim phụ phát sinh bất thường từ tâm thất trước khi nhịp xoang thông thường diễn ra. Dạng sóng thể hiện phức hợp QRS giãn rộng và sóng T đảo chiều so với đường cơ sở."
+                        "Ngoại tâm thu thất (PVC) là nhịp tim phụ phát sinh bất thường từ tâm thất trước khi nhịp xoang thông thường diễn ra. Dạng sóng thể hiện phức hợp QRS giãn rộng và sóng T đảo chiều so với đường cơ sở."
                     } else {
                         "Ngoại tâm thu trên thất (SVEB) xuất phát từ tâm nhĩ hoặc nút nhĩ thất trước chu kỳ tim bình thường. Sóng QRS thường giữ được hình dạng hẹp nhưng xuất hiện sớm hơn chu kỳ thông thường."
                     },
-                    color = Color.White.copy(alpha = 0.9f),
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(24.dp))
     }
 }

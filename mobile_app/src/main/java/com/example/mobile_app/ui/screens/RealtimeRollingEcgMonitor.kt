@@ -45,16 +45,19 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.LiveEcgPacket
 import com.example.mobile_app.ui.theme.AlertRed
 import com.example.mobile_app.ui.theme.CardBorder
 import com.example.mobile_app.ui.theme.CardSurface
+import com.example.mobile_app.ui.theme.CardSurfaceSubtle
 import com.example.mobile_app.ui.theme.HealthyGreen
 import com.example.mobile_app.ui.theme.TextMuted
+import com.example.mobile_app.ui.theme.TextPrimary
+import com.example.mobile_app.ui.theme.TextSecondary
 import com.example.mobile_app.ui.theme.VitalCyan
+import com.example.mobile_app.ui.theme.VitalCyanLight
 import com.example.mobile_app.ui.theme.WarningOrange
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -64,14 +67,7 @@ import java.util.Locale
 
 /**
  * Biểu đồ ECG Cuộn Động Thời Gian Thực (Real-Time Rolling ECG Monitor)
- *
- * Tính năng chính:
- * 1. Bộ đệm trượt FIFO (Rolling Window): Tín hiệu trôi liên tục từ phải sang trái ở tốc độ 60 FPS.
- * 2. Trục thời gian thực (hh:mm:ss) tự động cập nhật theo nhịp giây.
- * 3. Đường Ngưỡng Cảnh Báo (Warning Threshold Line) phát sáng khi có biên độ bất thường.
- * 4. Đổ bóng diện tích dạng chuyển sắc (Area Fill Gradient) cao cấp chuẩn y tế.
- * 5. Con trỏ quét phát sáng (Leading Pulse Glow) ở đầu sóng mới nhất.
- * 6. Tự động đổi màu: Cyan/Xanh lá khi bình thường -> Đỏ cảnh báo khi AI phát hiện loạn nhịp.
+ * Thiết kế chuẩn thiết bị y tế hiện đại, hài hòa trên nền Card trắng sáng tinh tế
  */
 @Composable
 fun RealtimeRollingEcgMonitor(
@@ -98,12 +94,9 @@ fun RealtimeRollingEcgMonitor(
         if (packet.waveform !== lastWaveformRef && packet.waveform.isNotEmpty()) {
             lastWaveformRef = packet.waveform
             if (isSimulating) {
-                // Trong chế độ mô phỏng, mỗi tick đưa vào mẫu mới nhất
                 val latest = packet.waveform.lastOrNull() ?: 0.5f
                 pendingSamples.offer(latest)
             } else {
-                // Khi nhận từ đồng hồ thật (batch 187 điểm mỗi ~400ms):
-                // Lấy các điểm mới (khoảng 50 điểm tương đương 400ms ở 125 Hz)
                 val newCount = 45.coerceAtMost(packet.waveform.size)
                 val chunk = packet.waveform.takeLast(newCount)
                 chunk.forEach { pendingSamples.offer(it) }
@@ -117,14 +110,12 @@ fun RealtimeRollingEcgMonitor(
             currentTimeMs = System.currentTimeMillis()
 
             if (!pendingSamples.isEmpty()) {
-                // Tiêu thụ mẫu từ hàng đợi
                 val sample = pendingSamples.poll() ?: 0.5f
                 if (displayBuffer.size >= windowCapacity) {
                     displayBuffer.removeAt(0)
                 }
                 displayBuffer.add(sample)
             } else if (packet.bpm > 0 || isSimulating) {
-                // Nếu chưa có mẫu mới nhưng đang đo: duy trì đường cơ sở ổn định
                 val lastVal = displayBuffer.lastOrNull() ?: 0.5f
                 val baselineRelax = lastVal + (0.5f - lastVal) * 0.1f
                 if (displayBuffer.size >= windowCapacity) {
@@ -154,25 +145,26 @@ fun RealtimeRollingEcgMonitor(
 
     // Xác định trạng thái cảnh báo loạn nhịp
     val isAbnormal = !packet.aiResult.isNormal && packet.bpm > 0
+    val traceColor = if (isAbnormal) Color(0xFFFF453A) else Color(0xFF00E5FF)
     val themeColor by animateColorAsState(
-        targetValue = if (isAbnormal) AlertRed else VitalCyan,
+        targetValue = traceColor,
         animationSpec = tween(durationMillis = 350),
         label = "ThemeColor"
     )
 
-    // Ngưỡng cảnh báo y khoa (0.82 tương đương sóng QRS cao bất thường hoặc nhịp thất)
+    // Ngưỡng cảnh báo y khoa
     val warningThreshold = 0.82f
     val isCrossingThreshold = displayBuffer.takeLast(40).any { it >= warningThreshold }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(CardSurface)
             .border(
                 width = 1.2.dp,
-                color = if (isAbnormal || isCrossingThreshold) AlertRed.copy(alpha = 0.7f) else CardBorder,
-                shape = RoundedCornerShape(18.dp)
+                color = if (isAbnormal || isCrossingThreshold) AlertRed.copy(alpha = 0.6f) else CardBorder,
+                shape = RoundedCornerShape(20.dp)
             )
             .padding(14.dp)
     ) {
@@ -194,10 +186,10 @@ fun RealtimeRollingEcgMonitor(
                     Column {
                         Text(
                             text = "ĐỒ THỊ ECG BIẾN THIÊN THỜI GIAN THỰC",
-                            color = Color.White,
+                            color = TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
+                            letterSpacing = 0.4.sp
                         )
                         Text(
                             text = if (isSimulating) "Dòng chảy mô phỏng (Demo 60 FPS)" else "Kênh trực tiếp từ BioActive Sensor",
@@ -211,29 +203,28 @@ fun RealtimeRollingEcgMonitor(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF0C1624))
-                        .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+                        .background(VitalCyanLight)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "25 mm/s • 10 mm/mV",
                         color = VitalCyan,
                         fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // 2. Màn hình Canvas chính (Medical Oscilloscope Grid)
+            // 2. Màn hình Canvas chính (Khung hiển thị sóng Oscilloscope độ tương phản cao chuẩn y tế)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(160.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF05080E))
-                    .border(1.dp, Color(0xFF13222E), RoundedCornerShape(10.dp))
+                    .height(165.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF0A0F1D))
+                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
@@ -242,10 +233,10 @@ fun RealtimeRollingEcgMonitor(
                     // A. Vẽ lưới y tế (Medical Grid)
                     val majorRows = 5
                     val majorCols = 10
-                    val gridColor = Color(0xFF0A1F22)
-                    val minorGridColor = Color(0xFF071417)
+                    val gridColor = Color(0xFF16253B)
+                    val minorGridColor = Color(0xFF0F1B2C)
 
-                    // Lưới phụ (Sub-grid 5x5 bên trong mỗi ô lớn)
+                    // Lưới phụ
                     val subRows = majorRows * 5
                     val subCols = majorCols * 5
                     for (r in 1 until subRows) {
@@ -280,7 +271,7 @@ fun RealtimeRollingEcgMonitor(
 
                     if (displayBuffer.size < 2) return@Canvas
 
-                    // C. Dựng đường sóng (Wave Path) và Vùng đổ bóng Gradient (Area Fill Path)
+                    // C. Dựng đường sóng (Wave Path) và Vùng đổ bóng Gradient
                     val stepX = w / (displayBuffer.size - 1).coerceAtLeast(1)
                     val wavePath = Path()
                     val areaPath = Path()
@@ -290,7 +281,7 @@ fun RealtimeRollingEcgMonitor(
                         val y = h * (1f - value)
                         if (index == 0) {
                             wavePath.moveTo(x, y)
-                            areaPath.moveTo(x, h) // Bắt đầu diện tích ở đáy
+                            areaPath.moveTo(x, h)
                             areaPath.lineTo(x, y)
                         } else {
                             wavePath.lineTo(x, y)
@@ -298,19 +289,18 @@ fun RealtimeRollingEcgMonitor(
                         }
                     }
 
-                    // Khép kín vùng diện tích đổ bóng về mép phải và chân đáy
                     val lastX = (displayBuffer.size - 1) * stepX
                     val lastY = h * (1f - (displayBuffer.lastOrNull() ?: 0.5f))
                     areaPath.lineTo(lastX, h)
                     areaPath.close()
 
-                    // D. Vẽ vùng đổ bóng Gradient hiện đại (Area Shading)
+                    // D. Vẽ vùng đổ bóng Gradient hiện đại
                     drawPath(
                         path = areaPath,
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 themeColor.copy(alpha = if (isAbnormal) 0.35f else 0.22f),
-                                themeColor.copy(alpha = 0.06f),
+                                themeColor.copy(alpha = 0.05f),
                                 Color.Transparent
                             ),
                             startY = h * 0.1f,
@@ -318,36 +308,34 @@ fun RealtimeRollingEcgMonitor(
                         )
                     )
 
-                    // E. Vẽ đường nét sóng chính (Main Waveform Stroke)
+                    // E. Vẽ đường nét sóng chính
                     drawPath(
                         path = wavePath,
                         brush = Brush.horizontalGradient(
                             colors = listOf(
-                                themeColor.copy(alpha = 0.18f),
-                                themeColor.copy(alpha = 0.65f),
+                                themeColor.copy(alpha = 0.25f),
+                                themeColor.copy(alpha = 0.7f),
                                 themeColor,
                                 themeColor
                             )
                         ),
                         style = Stroke(
-                            width = 3.0f,
+                            width = 2.8f,
                             cap = StrokeCap.Round,
                             join = StrokeJoin.Round
                         )
                     )
 
-                    // F. Con trỏ quét phát sáng ở đầu sóng (Leading Pulse Glow Point)
+                    // F. Con trỏ quét phát sáng ở đầu sóng
                     if (packet.bpm > 0 || isSimulating) {
-                        // Vòng hào quang nhấp nháy theo nhịp tim
                         drawCircle(
-                            color = themeColor.copy(alpha = 0.35f),
+                            color = themeColor.copy(alpha = 0.4f),
                             radius = 9f * pulseGlowScale,
                             center = Offset(lastX, lastY)
                         )
-                        // Tâm điểm sáng trắng neon
                         drawCircle(
                             color = Color.White,
-                            radius = 3.8f,
+                            radius = 3.6f,
                             center = Offset(lastX, lastY)
                         )
                     }
@@ -381,15 +369,15 @@ fun RealtimeRollingEcgMonitor(
                         .align(Alignment.CenterStart)
                         .padding(start = 6.dp)
                 ) {
-                    Text(text = "+1.0 mV", color = TextMuted.copy(alpha = 0.5f), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
-                    Spacer(modifier = Modifier.height(28.dp))
-                    Text(text = " 0.0 mV", color = TextMuted.copy(alpha = 0.5f), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
-                    Spacer(modifier = Modifier.height(28.dp))
-                    Text(text = "-0.5 mV", color = TextMuted.copy(alpha = 0.5f), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                    Text(text = "+1.0 mV", color = Color(0xFF64748B), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                    Spacer(modifier = Modifier.height(30.dp))
+                    Text(text = " 0.0 mV", color = Color(0xFF64748B), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                    Spacer(modifier = Modifier.height(30.dp))
+                    Text(text = "-0.5 mV", color = Color(0xFF64748B), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // 3. Trục thời gian thực dạng chuỗi (Real-time Time-Series X-Axis)
             val timeSdf = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
@@ -426,26 +414,27 @@ fun RealtimeRollingEcgMonitor(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF090E17))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CardSurfaceSubtle)
+                    .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Lọc: Butterworth (0.5 - 45 Hz)",
-                    color = TextMuted,
-                    fontSize = 9.sp
+                    color = TextSecondary,
+                    fontSize = 10.sp
                 )
                 Text(
-                    text = "Lấy mẫu: 125 Hz (Downsample 4x)",
-                    color = TextMuted,
-                    fontSize = 9.sp
+                    text = "Lấy mẫu: 125 Hz",
+                    color = TextSecondary,
+                    fontSize = 10.sp
                 )
                 Text(
                     text = if (isAbnormal) "⚠️ LOẠN NHỊP" else "Đẳng điện ổn định",
                     color = if (isAbnormal) AlertRed else HealthyGreen,
-                    fontSize = 9.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
             }

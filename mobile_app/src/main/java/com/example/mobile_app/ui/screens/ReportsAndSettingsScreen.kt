@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,11 +30,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.DailyHeartSummary
 import com.example.mobile_app.ui.theme.AlertRed
+import com.example.mobile_app.ui.theme.AlertRedLight
 import com.example.mobile_app.ui.theme.CardBorder
 import com.example.mobile_app.ui.theme.CardSurface
+import com.example.mobile_app.ui.theme.CardSurfaceSubtle
 import com.example.mobile_app.ui.theme.HealthyGreen
-import com.example.mobile_app.ui.theme.MedicalDarkBg
+import com.example.mobile_app.ui.theme.MedicalWhiteBg
 import com.example.mobile_app.ui.theme.TextMuted
+import com.example.mobile_app.ui.theme.TextPrimary
+import com.example.mobile_app.ui.theme.TextSecondary
 import com.example.mobile_app.ui.theme.VitalCyan
 
 @Composable
@@ -46,13 +49,13 @@ fun ReportsAndSettingsScreen(summary: DailyHeartSummary) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MedicalDarkBg)
+            .background(MedicalWhiteBg)
             .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
         Text(
             text = "BÁO CÁO Y KHOA & THIẾT BỊ",
-            color = Color.White,
+            color = TextPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.Black
         )
@@ -114,7 +117,7 @@ fun ReportsAndSettingsScreen(summary: DailyHeartSummary) {
                 ) {
                     Text(
                         text = "📄 Xuất Báo Cáo PDF Cho Bác Sĩ",
-                        color = Color.Black,
+                        color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -136,7 +139,7 @@ fun ReportsAndSettingsScreen(summary: DailyHeartSummary) {
             Column {
                 Text(
                     text = "THÔNG SỐ PHẦN CỨNG & MÔ HÌNH AI",
-                    color = Color.White,
+                    color = TextPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -159,8 +162,8 @@ fun ReportsAndSettingsScreen(summary: DailyHeartSummary) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF161E29))
-                .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                .background(AlertRedLight)
+                .border(1.dp, AlertRed.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
                 .padding(14.dp)
         ) {
             Column {
@@ -173,7 +176,7 @@ fun ReportsAndSettingsScreen(summary: DailyHeartSummary) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Ứng dụng và mô hình trong dự án được phát triển phục vụ mục đích nghiên cứu và thử nghiệm kỹ thuật. Kết quả chẩn đoán không có giá trị khẳng định y khoa tuyệt đối và không thể thay thế cho các thiết bị điện tim 12 đạo trình chuyên dụng hoặc chỉ định từ bác sĩ tim mạch khi chưa qua kiểm duyệt lâm sàng.",
-                    color = TextMuted,
+                    color = Color(0xFF7F1D1D),
                     fontSize = 10.sp,
                     lineHeight = 14.sp,
                     textAlign = TextAlign.Justify
@@ -186,7 +189,7 @@ fun ReportsAndSettingsScreen(summary: DailyHeartSummary) {
 }
 
 @Composable
-fun ReportRow(title: String, value: String, valueColor: Color = Color.White) {
+fun ReportRow(title: String, value: String, valueColor: Color = TextPrimary) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
