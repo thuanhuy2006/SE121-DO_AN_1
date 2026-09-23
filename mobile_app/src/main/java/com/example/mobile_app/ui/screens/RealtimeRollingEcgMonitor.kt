@@ -45,9 +45,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.LiveEcgPacket
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import com.example.mobile_app.ui.theme.AlertRed
 import com.example.mobile_app.ui.theme.CardBorder
 import com.example.mobile_app.ui.theme.CardSurface
@@ -75,67 +78,34 @@ fun RealtimeRollingEcgMonitor(
     isSimulating: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val windowCapacity = 280 // Số điểm hiển thị trên khung nhìn (~2.5 giây tín hiệu)
-    val displayBuffer = remember {
-        mutableStateListOf<Float>().apply {
-            repeat(windowCapacity) { add(0.5f) }
+    val isOffBody = packet.isOffBody
+    val isContactActive = packet.isEcgLeadContact || isSimulating || packet.isSimulated
+    val displayBuffer = remember(packet.waveform, packet.isMeasuring, isOffBody, isContactActive) {
+        if (packet.isMeasuring && !isOffBody && isContactActive && packet.waveform.isNotEmpty()) {
+            packet.waveform
+        } else {
+            List(187) { 0.5f }
         }
     }
 
     // Thời gian thực để hiển thị trục X
     var currentTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    // Quản lý hàng đợi nhận mẫu tín hiệu để đẩy mượt mà vào buffer
-    val pendingSamples = remember { java.util.concurrent.ConcurrentLinkedQueue<Float>() }
-    var lastWaveformRef by remember { mutableStateOf<List<Float>?>(null) }
-
-    // Theo dõi khi có gói waveform mới từ Watch hoặc Simulation
-    LaunchedEffect(packet.waveform) {
-        if (packet.waveform !== lastWaveformRef && packet.waveform.isNotEmpty()) {
-            lastWaveformRef = packet.waveform
-            if (isSimulating) {
-                val latest = packet.waveform.lastOrNull() ?: 0.5f
-                pendingSamples.offer(latest)
-            } else {
-                val newCount = 45.coerceAtMost(packet.waveform.size)
-                val chunk = packet.waveform.takeLast(newCount)
-                chunk.forEach { pendingSamples.offer(it) }
-            }
-        }
-    }
-
-    // Coroutine động cơ cuộn 60 FPS (16ms/frame)
     LaunchedEffect(Unit) {
         while (isActive) {
             currentTimeMs = System.currentTimeMillis()
-
-            if (!pendingSamples.isEmpty()) {
-                val sample = pendingSamples.poll() ?: 0.5f
-                if (displayBuffer.size >= windowCapacity) {
-                    displayBuffer.removeAt(0)
-                }
-                displayBuffer.add(sample)
-            } else if (packet.bpm > 0 || isSimulating) {
-                val lastVal = displayBuffer.lastOrNull() ?: 0.5f
-                val baselineRelax = lastVal + (0.5f - lastVal) * 0.1f
-                if (displayBuffer.size >= windowCapacity) {
-                    displayBuffer.removeAt(0)
-                }
-                displayBuffer.add(baselineRelax)
-            }
-
-            delay(16) // ~60 FPS
+            delay(500)
         }
     }
 
-    // Nhịp tim nhấp nháy cho con trỏ quét
+    // Nhịp quét phát sáng cho con trỏ đầu sóng
     val infiniteTransition = rememberInfiniteTransition(label = "PulseTransition")
     val pulseGlowScale by infiniteTransition.animateFloat(
         initialValue = 0.8f,
-        targetValue = if (packet.bpm > 0) 1.6f else 1.0f,
+        targetValue = if (packet.isMeasuring && !isOffBody && isContactActive) 1.5f else 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = if (packet.bpm > 0) (60000 / packet.bpm).coerceIn(400, 1200) else 800,
+                durationMillis = 800,
                 easing = FastOutSlowInEasing
             ),
             repeatMode = RepeatMode.Reverse
@@ -144,18 +114,20 @@ fun RealtimeRollingEcgMonitor(
     )
 
     // Xác định trạng thái cảnh báo loạn nhịp
-    val isAbnormal = !packet.aiResult.isNormal && packet.bpm > 0
-    val traceColor = if (isAbnormal) Color(0xFFFF453A) else Color(0xFF00E5FF)
+    val isAbnormal = !packet.aiResult.isNormal && packet.isMeasuring && !isOffBody && isContactActive
+    val warningThreshold = 0.82f
+    val isCrossingThreshold = if (isOffBody || !isContactActive) false else displayBuffer.takeLast(40).any { it >= warningThreshold }
+
     val themeColor by animateColorAsState(
-        targetValue = traceColor,
+        targetValue = when {
+            isOffBody -> TextMuted
+            !isContactActive -> WarningOrange.copy(alpha = 0.7f)
+            isAbnormal || isCrossingThreshold -> AlertRed
+            else -> VitalCyan
+        },
         animationSpec = tween(durationMillis = 350),
         label = "ThemeColor"
     )
-
-    // Ngưỡng cảnh báo y khoa
-    val warningThreshold = 0.82f
-    val isCrossingThreshold = displayBuffer.takeLast(40).any { it >= warningThreshold }
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -326,8 +298,9 @@ fun RealtimeRollingEcgMonitor(
                         )
                     )
 
-                    // F. Con trỏ quét phát sáng ở đầu sóng
-                    if (packet.bpm > 0 || isSimulating) {
+                    // F. Con trỏ quét phát sáng ở đầu sóng (Leading Pulse Glow Point)
+                    if ((packet.isMeasuring || isSimulating) && !isOffBody && isContactActive) {
+                        // Vòng hào quang nhấp nháy theo nhịp tim
                         drawCircle(
                             color = themeColor.copy(alpha = 0.4f),
                             radius = 9f * pulseGlowScale,
@@ -374,6 +347,63 @@ fun RealtimeRollingEcgMonitor(
                     Text(text = " 0.0 mV", color = Color(0xFF64748B), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
                     Spacer(modifier = Modifier.height(30.dp))
                     Text(text = "-0.5 mV", color = Color(0xFF64748B), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                }
+
+                // Lớp phủ cảnh báo trực quan khi tháo đồng hồ hoặc chưa chạm phím
+                if (isOffBody) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xEA05080E)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        ) {
+                            Text(
+                                text = "⚠️ ĐỒNG HỒ ĐÃ THÁO KHỎI CỔ TAY",
+                                color = AlertRed,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Vui lòng đeo lại đồng hồ để tiếp tục theo dõi ECG thời gian thực",
+                                color = TextMuted,
+                                fontSize = 10.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                } else if (packet.isMeasuring && !isContactActive) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xD905080E)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        ) {
+                            Text(
+                                text = "👆 CHẠM NGÓN TAY VÀO PHÍM TRÊN",
+                                color = WarningOrange,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Giữ ngón tay trên điện cực kim loại để ghi nhận đạo trình ECG Lead I",
+                                color = TextMuted,
+                                fontSize = 10.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                 }
             }
 
@@ -432,9 +462,18 @@ fun RealtimeRollingEcgMonitor(
                     fontSize = 10.sp
                 )
                 Text(
-                    text = if (isAbnormal) "⚠️ LOẠN NHỊP" else "Đẳng điện ổn định",
-                    color = if (isAbnormal) AlertRed else HealthyGreen,
-                    fontSize = 10.sp,
+                    text = when {
+                        isAbnormal -> "⚠️ LOẠN NHỊP"
+                        isOffBody -> "⚠️ ĐÃ THÁO ĐỒNG HỒ"
+                        !isContactActive -> "Chờ điện cực"
+                        else -> "Đẳng điện ổn định"
+                    },
+                    color = when {
+                        isAbnormal || isOffBody -> AlertRed
+                        !isContactActive -> WarningOrange
+                        else -> HealthyGreen
+                    },
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.Bold
                 )
             }

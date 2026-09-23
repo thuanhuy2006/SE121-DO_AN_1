@@ -10,10 +10,12 @@ import java.nio.channels.FileChannel
 
 data class EcgClassificationResult(
     val classId: Int = 0,
+    val aamiClass: String = "N",
     val label: String = "Bình thường (Normal)",
     val confidence: Float = 0.0f,
     val latencyMs: Long = 0L,
-    val isNormal: Boolean = true
+    val isNormal: Boolean = true,
+    val probabilities: FloatArray = floatArrayOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f)
 )
 
 class TfliteEcgClassifier(private val context: Context, modelFileName: String = "ecg_1d_cnn.tflite") {
@@ -47,6 +49,8 @@ class TfliteEcgClassifier(private val context: Context, modelFileName: String = 
         "Không phân loại (Unknown)"
     )
 
+    private val aamiClasses = arrayOf("N", "S", "V", "F", "Q")
+
     // Bộ đệm lịch sử các nhịp gần nhất để lọc đồng thuận (Temporal Consensus Filter - Hướng 2)
     private val beatHistory = ArrayDeque<Int>(8)
     private val confidenceHistory = ArrayDeque<Float>(8)
@@ -61,10 +65,12 @@ class TfliteEcgClassifier(private val context: Context, modelFileName: String = 
     fun classify(signalPoints: FloatArray): EcgClassificationResult {
         val tflite = interpreter ?: return EcgClassificationResult(
             classId = 0,
+            aamiClass = "N",
             label = "Mô hình đang khởi tạo...",
             confidence = 0f,
             latencyMs = 0L,
-            isNormal = true
+            isNormal = true,
+            probabilities = floatArrayOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f)
         )
 
         // Chuẩn bị tensor đầu vào shape [1, 187, 1] dạng FLOAT32
@@ -161,10 +167,12 @@ class TfliteEcgClassifier(private val context: Context, modelFileName: String = 
 
         return EcgClassificationResult(
             classId = finalClassId,
+            aamiClass = aamiClasses.getOrElse(finalClassId) { "N" },
             label = finalLabel,
             confidence = avgConfidence.coerceIn(50f, 99.9f),
             latencyMs = latencyMs,
-            isNormal = isNormalBeat
+            isNormal = isNormalBeat,
+            probabilities = probabilities.clone()
         )
     }
 

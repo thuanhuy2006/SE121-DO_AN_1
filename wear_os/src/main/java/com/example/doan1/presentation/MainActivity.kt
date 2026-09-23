@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -63,7 +64,7 @@ import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
 import com.example.doan1.ml.EcgClassificationResult
-import com.example.doan1.presentation.theme.DoAn1Theme
+import com.example.doan1.presentation.theme.*
 import com.example.doan1.sensor.HeartRateSensorManager
 
 class MainActivity : ComponentActivity() {
@@ -149,7 +150,7 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
             TransformingLazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black),
+                    .background(MedicalDarkBg),
                 contentPadding = contentPadding,
                 state = listState,
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -158,86 +159,119 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
                 item {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
                     ) {
                         Text(
                             text = "GALAXY WATCH 7",
-                            color = Color(0xFF00E5FF),
+                            color = VitalCyan,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.2.sp
                         )
-                        Text(
-                            text = when {
-                                isPhoneConnected -> "Đã liên kết Mobile 📱"
-                                heartRateData.isSamsungBioActiveActive -> "BioActive ECG Lead I"
-                                heartRateData.isSimulated -> "Mô phỏng ECG"
-                                else -> "Cảm biến Cổ tay"
-                            },
-                            color = if (isPhoneConnected) Color(0xFF00E676) else Color.Gray,
-                            fontSize = 10.sp,
-                            fontWeight = if (isPhoneConnected) FontWeight.Bold else FontWeight.Normal
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CardSurface)
+                                .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    isPhoneConnected -> "📱 Đã liên kết Mobile"
+                                    heartRateData.isSamsungBioActiveActive -> "BioActive Lead I"
+                                    heartRateData.isSimulated -> "Mô phỏng ECG"
+                                    else -> "Cảm biến Cổ tay"
+                                },
+                                color = if (isPhoneConnected) HealthyGreen else TextMuted,
+                                fontSize = 9.sp,
+                                fontWeight = if (isPhoneConnected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+
+                // 2. Thẻ Tiến trình đo 30s hoặc Kết quả Sơ bộ 1D-CNN
+                item {
+                    if (heartRateData.isSessionCompleted) {
+                        WatchPreliminaryResultCard(
+                            result = classificationResult,
+                            heartRateData = heartRateData,
+                            onRestart = { currentSensorManager.restartSession() }
+                        )
+                    } else {
+                        WatchSessionProgressCard(
+                            heartRateData = heartRateData,
+                            result = classificationResult
                         )
                     }
                 }
 
-                // 2. Chỉ số nhịp tim trung tâm (BPM) & Icon trái tim nhấp nháy
-                item {
-                    HeartRateDisplaySection(
-                        bpm = heartRateData.bpm,
-                        isMeasuring = heartRateData.isMeasuring
-                    )
-                }
-
-                // 3. Kết quả Chẩn đoán 1D-CNN On-Device (AI Badge)
-                item {
-                    AiDiagnosticBadge(result = classificationResult, bpm = heartRateData.bpm)
-                }
-
-                // 4. Đồ thị sóng nhịp tim thời gian thực (Waveform Canvas)
+                // 3. Đồ thị sóng ECG y tế thời gian thực (Waveform Canvas mở rộng)
                 item {
                     RealtimeEcgCanvas(
                         points = waveformPoints,
+                        isAbnormal = !classificationResult.isNormal && heartRateData.isMeasuring,
+                        isMeasuring = heartRateData.isMeasuring,
+                        isOffBody = heartRateData.isOffBody,
+                        isLeadContact = heartRateData.isEcgLeadContact,
+                        isSimulated = heartRateData.isSimulated,
                         modifier = Modifier
-                            .fillMaxWidth(0.92f)
-                            .height(52.dp)
-                            .padding(vertical = 3.dp)
+                            .fillMaxWidth(0.94f)
+                            .height(88.dp)
+                            .padding(vertical = 2.dp)
                     )
                 }
 
                 // 5. Trạng thái đo & Hướng dẫn tiếp xúc điện cực
                 item {
-                    val statusColor = when {
-                        heartRateData.statusMessage.contains("Lỗi") || 
-                        heartRateData.statusMessage.contains("Developer Mode") || 
-                        heartRateData.statusMessage.contains("chưa hỗ trợ") ||
-                        heartRateData.statusMessage.contains("Chưa cài") -> Color(0xFFFF5252)
-                        heartRateData.isEcgLeadContact -> Color(0xFF00E676)
-                        heartRateData.isSamsungBioActiveActive -> Color(0xFFFFD54F)
-                        else -> Color(0xFFB0BEC5)
+                    val statusText = when {
+                        heartRateData.isOffBody -> "⚠️ Đã tháo đồng hồ khỏi cổ tay"
+                        heartRateData.isSessionCompleted -> "✅ Hoàn thành 30s • Đã gửi về Mobile"
+                        heartRateData.isSamsungBioActiveActive && heartRateData.isEcgLeadContact -> "⚡ Đang đo: ${heartRateData.sessionElapsedSeconds}/30s (Giữ yên ngón tay)"
+                        heartRateData.isSamsungBioActiveActive -> "👆 Chạm ngón tay vào phím trên để đo"
+                        heartRateData.isSimulated -> "🧪 Đang mô phỏng ECG: ${heartRateData.sessionElapsedSeconds}/30s"
+                        else -> heartRateData.statusMessage
                     }
-                    Text(
-                        text = heartRateData.statusMessage,
-                        color = statusColor,
-                        fontSize = 10.sp,
-                        textAlign = TextAlign.Center,
-                        fontWeight = if (heartRateData.isSamsungBioActiveActive || statusColor == Color(0xFFFF5252)) FontWeight.Bold else FontWeight.Normal,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                    )
+                    val statusColor = when {
+                        heartRateData.isOffBody -> AlertRed
+                        heartRateData.isSessionCompleted -> HealthyGreen
+                        heartRateData.isSamsungBioActiveActive && heartRateData.isEcgLeadContact -> HealthyGreen
+                        heartRateData.isSamsungBioActiveActive -> WarningOrange
+                        else -> TextMuted
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.90f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(CardSurface)
+                            .border(1.dp, CardBorder, RoundedCornerShape(8.dp))
+                            .padding(vertical = 4.dp, horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = statusText,
+                            color = statusColor,
+                            fontSize = 9.sp,
+                            textAlign = TextAlign.Center,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
-                // 6. Nút điều khiển (Bắt đầu / Tạm dừng / Xin quyền)
+                // 6. Nút điều khiển (Bắt đầu / Tạm dừng / Đo lại 30s)
                 item {
                     Spacer(modifier = Modifier.height(4.dp))
                     if (!hasSensorPermission) {
                         Button(
                             onClick = { permissionLauncher.launch(requiredPermissions) },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF00E5FF),
+                                containerColor = VitalCyan,
                                 contentColor = Color.Black
                             ),
                             modifier = Modifier
-                                .fillMaxWidth(0.85f)
+                                .fillMaxWidth(0.88f)
                                 .height(38.dp)
                         ) {
                             Text(
@@ -246,33 +280,45 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                    } else {
-                        Row(
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxWidth(0.9f)
+                    } else if (heartRateData.isSessionCompleted) {
+                        Button(
+                            onClick = { currentSensorManager.restartSession() },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HealthyGreen,
+                                contentColor = Color.Black
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth(0.88f)
+                                .height(36.dp)
                         ) {
-                            Button(
-                                onClick = {
-                                    if (heartRateData.isMeasuring) {
-                                        currentSensorManager.stopListening()
-                                    } else {
-                                        currentSensorManager.startListening()
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (heartRateData.isMeasuring) Color(0xFF37474F) else Color(0xFF00E676),
-                                    contentColor = if (heartRateData.isMeasuring) Color.White else Color.Black
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth(0.85f)
-                                    .height(36.dp)
-                            ) {
-                                Text(
-                                    text = if (heartRateData.isMeasuring) "Tạm dừng" else "Tiếp tục đo",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            Text(
+                                text = "▶️ Đo phiên 30s mới",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                if (heartRateData.isMeasuring) {
+                                    currentSensorManager.stopListening()
+                                } else {
+                                    currentSensorManager.startListening()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (heartRateData.isMeasuring) CardSurface else HealthyGreen,
+                                contentColor = if (heartRateData.isMeasuring) AlertRed else Color.Black
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth(0.88f)
+                                .height(36.dp)
+                        ) {
+                            Text(
+                                text = if (heartRateData.isMeasuring) "⏸️ Tạm dừng đo" else "▶️ Tiếp tục đo",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -282,15 +328,16 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.85f)
+                            .fillMaxWidth(0.88f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF1E232A))
+                            .background(CardSurface)
+                            .border(1.dp, CardBorder, RoundedCornerShape(8.dp))
                             .padding(vertical = 4.dp, horizontal = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Dữ liệu phục vụ nghiên cứu kỹ thuật • Không thay thế chẩn đoán y khoa chuyên sâu",
-                            color = Color(0xFF90A4AE),
+                            text = "Nghiên cứu kỹ thuật • Không thay thế chẩn đoán y khoa chuyên sâu",
+                            color = TextMuted,
                             fontSize = 8.sp,
                             textAlign = TextAlign.Center,
                             lineHeight = 10.sp
@@ -304,21 +351,97 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
 }
 
 @Composable
-fun AiDiagnosticBadge(result: EcgClassificationResult, bpm: Int) {
-    val badgeColor = when {
-        bpm <= 0 -> Color.Gray
-        result.isNormal -> Color(0xFF00E676)
-        else -> Color(0xFFFF5252)
-    }
+fun WatchSessionProgressCard(
+    heartRateData: com.example.doan1.sensor.HeartRateData,
+    result: EcgClassificationResult
+) {
+    val progress = (heartRateData.sessionElapsedSeconds / 30f).coerceIn(0f, 1f)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .fillMaxWidth(0.88f)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF131A22))
-            .border(1.dp, badgeColor.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .fillMaxWidth(0.92f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(CardSurface)
+            .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (heartRateData.isEcgLeadContact || heartRateData.isSimulated) HealthyGreen else WarningOrange)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = "ĐO ECG 30 GIÂY",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                text = "${heartRateData.sessionElapsedSeconds}/30s",
+                color = VitalCyan,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // Thanh tiến trình 30s
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(CardBorder)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(if (progress > 0.8f) HealthyGreen else VitalCyan)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = if (heartRateData.isEcgLeadContact || heartRateData.isSimulated)
+                "Giữ yên ngón tay trong 30 giây để AI phân tích"
+            else
+                "Chạm ngón tay vào phím trên để bắt đầu đếm 30s",
+            color = if (heartRateData.isEcgLeadContact || heartRateData.isSimulated) HealthyGreen else WarningOrange,
+            fontSize = 8.sp,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+fun WatchPreliminaryResultCard(
+    result: EcgClassificationResult,
+    heartRateData: com.example.doan1.sensor.HeartRateData,
+    onRestart: () -> Unit
+) {
+    val badgeColor = if (result.isNormal) HealthyGreen else AlertRed
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(CardSurface)
+            .border(1.2.dp, badgeColor.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -326,97 +449,228 @@ fun AiDiagnosticBadge(result: EcgClassificationResult, bpm: Int) {
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "1D-CNN AI:",
-                color = Color.White,
+                text = "✅ KẾT QUẢ SƠ BỘ (30s)",
+                color = VitalCyan,
                 fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.ExtraBold
             )
             Text(
-                text = if (bpm > 0) "${result.latencyMs} ms" else "--",
-                color = Color(0xFF00E5FF),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold
+                text = "${heartRateData.totalBeatsAnalyzed} nhịp",
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold
             )
         }
 
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(badgeColor.copy(alpha = 0.2f))
+                    .border(1.dp, badgeColor.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "[${result.aamiClass}]",
+                    color = badgeColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = result.label,
+                color = badgeColor,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Độ tin cậy AI",
+                color = TextMuted,
+                fontSize = 8.sp
+            )
+            Text(
+                text = "${"%.1f".format(result.confidence)}%",
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(CardBorder)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth((result.confidence / 100f).coerceIn(0f, 1f))
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(badgeColor)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = if (bpm > 0) result.label else "Đang chờ tín hiệu cổ tay...",
-            color = badgeColor,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Black,
-            textAlign = TextAlign.Center
+            text = "📱 Đã đồng bộ chi tiết sang điện thoại",
+            color = HealthyGreen,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.SemiBold
         )
 
-        if (bpm > 0 && result.confidence > 0) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Button(
+            onClick = onRestart,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = VitalCyan,
+                contentColor = Color.Black
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+        ) {
             Text(
-                text = "Độ tin cậy: ${"%.1f".format(result.confidence)}%",
-                color = Color(0xFFB0BEC5),
-                fontSize = 9.sp
+                text = "🔄 Đo lại (30 giây)",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
             )
         }
     }
 }
 
 @Composable
-fun HeartRateDisplaySection(bpm: Int, isMeasuring: Boolean) {
-    val infiniteTransition = rememberInfiniteTransition(label = "HeartbeatAnimation")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = if (isMeasuring && bpm > 0) 1.28f else 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (bpm > 0) (60000 / bpm).coerceIn(400, 1200) else 800,
-                easing = FastOutSlowInEasing
-            ),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "PulseScale"
-    )
+fun AiDiagnosticBadge(result: EcgClassificationResult, isMeasuring: Boolean) {
+    val badgeColor = when {
+        !isMeasuring -> TextMuted
+        result.isNormal -> HealthyGreen
+        else -> AlertRed
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(vertical = 2.dp)
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(CardSurface)
+            .border(1.2.dp, badgeColor.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .scale(pulseScale)
-                    .clip(CircleShape)
-                    .background(Color(0xFFFF1744).copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(badgeColor)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = "❤",
-                    color = Color(0xFFFF1744),
-                    fontSize = 16.sp
+                    text = "1D-CNN AI",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
             Text(
-                text = if (bpm > 0) bpm.toString() else "--",
-                color = Color.White,
-                fontSize = 40.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.SansSerif
+                text = if (isMeasuring) "${result.latencyMs} ms" else "--",
+                color = VitalCyan,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.SemiBold
             )
+        }
 
-            Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (isMeasuring) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(badgeColor.copy(alpha = 0.2f))
+                        .border(1.dp, badgeColor.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = "AAMI [${result.aamiClass}]",
+                        color = badgeColor,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+            }
             Text(
-                text = "BPM",
-                color = Color(0xFF00E5FF),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 16.dp)
+                text = if (isMeasuring) result.label else "Đang chờ phân đoạn ECG...",
+                color = badgeColor,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1
             )
+        }
+
+        if (isMeasuring && result.confidence > 0) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Độ tin cậy",
+                    color = TextMuted,
+                    fontSize = 8.sp
+                )
+                Text(
+                    text = "${"%.1f".format(result.confidence)}%",
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(CardBorder)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth((result.confidence / 100f).coerceIn(0f, 1f))
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(badgeColor)
+                )
+            }
         }
     }
 }
@@ -424,80 +678,203 @@ fun HeartRateDisplaySection(bpm: Int, isMeasuring: Boolean) {
 @Composable
 fun RealtimeEcgCanvas(
     points: List<Float>,
+    isAbnormal: Boolean,
+    isMeasuring: Boolean,
+    isOffBody: Boolean = false,
+    isLeadContact: Boolean = false,
+    isSimulated: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val infiniteTransition = rememberInfiniteTransition(label = "PulseTransition")
+    val pulseGlowScale by infiniteTransition.animateFloat(
+        initialValue = 0.8f,
+        targetValue = if (isMeasuring && !isOffBody && (isSimulated || isLeadContact)) 1.5f else 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = 800,
+                easing = FastOutSlowInEasing
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "PulseGlowScale"
+    )
+
+    val safePoints = if (isOffBody || (!isSimulated && !isLeadContact)) {
+        List(points.size.coerceAtLeast(187)) { 0.5f }
+    } else {
+        points
+    }
+
+    val warningThreshold = 0.82f
+    val isCrossingThreshold = if (isOffBody || (!isSimulated && !isLeadContact)) false else safePoints.takeLast(30).any { it >= warningThreshold }
+    val themeColor = when {
+        isOffBody -> TextMuted
+        !isSimulated && !isLeadContact -> WarningOrange.copy(alpha = 0.6f)
+        isAbnormal || isCrossingThreshold -> AlertRed
+        else -> VitalCyan
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF0A0F14))
-            .border(1.dp, Color(0xFF1E2D3D), RoundedCornerShape(10.dp)),
+            .background(Color(0xFF05080E))
+            .border(
+                1.dp,
+                if (isAbnormal || isCrossingThreshold) AlertRed.copy(alpha = 0.6f) else CardBorder,
+                RoundedCornerShape(10.dp)
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 5.dp)) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 4.dp)) {
             val width = size.width
             val height = size.height
 
-            val gridColor = Color(0xFF00382B).copy(alpha = 0.4f)
-            val rows = 3
-            val cols = 6
-            for (i in 1 until rows) {
-                val y = height * (i.toFloat() / rows)
-                drawLine(
-                    color = gridColor,
-                    start = Offset(0f, y),
-                    end = Offset(width, y),
-                    strokeWidth = 1f
-                )
+            // 1. Lưới y tế phụ và chính
+            val minorRows = 15
+            val minorCols = 20
+            for (i in 1 until minorRows) {
+                val y = height * (i.toFloat() / minorRows)
+                drawLine(color = MinorGridColor, start = Offset(0f, y), end = Offset(width, y), strokeWidth = 0.5f)
             }
-            for (i in 1 until cols) {
-                val x = width * (i.toFloat() / cols)
-                drawLine(
-                    color = gridColor,
-                    start = Offset(x, 0f),
-                    end = Offset(x, height),
-                    strokeWidth = 1f
-                )
+            for (i in 1 until minorCols) {
+                val x = width * (i.toFloat() / minorCols)
+                drawLine(color = MinorGridColor, start = Offset(x, 0f), end = Offset(x, height), strokeWidth = 0.5f)
             }
 
-            if (points.size < 2) return@Canvas
+            val majorRows = 3
+            val majorCols = 5
+            for (i in 1 until majorRows) {
+                val y = height * (i.toFloat() / majorRows)
+                drawLine(color = MedicalGridColor, start = Offset(0f, y), end = Offset(width, y), strokeWidth = 1f)
+            }
+            for (i in 1 until majorCols) {
+                val x = width * (i.toFloat() / majorCols)
+                drawLine(color = MedicalGridColor, start = Offset(x, 0f), end = Offset(x, height), strokeWidth = 1f)
+            }
 
-            val stepX = width / (points.size - 1).coerceAtLeast(1)
-            val path = Path()
+            // 2. Đường ngưỡng cảnh báo nét đứt 0.82
+            val thresholdY = height * (1f - warningThreshold)
+            drawLine(
+                color = if (isCrossingThreshold || isAbnormal) AlertRed else WarningOrange.copy(alpha = 0.5f),
+                start = Offset(0f, thresholdY),
+                end = Offset(width, thresholdY),
+                strokeWidth = 1f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f)
+            )
 
-            points.forEachIndexed { index, value ->
+            if (safePoints.size < 2) return@Canvas
+
+            val stepX = width / (safePoints.size - 1).coerceAtLeast(1)
+            val wavePath = Path()
+            val areaPath = Path()
+
+            safePoints.forEachIndexed { index, value ->
                 val x = index * stepX
                 val y = height * (1f - value)
-
                 if (index == 0) {
-                    path.moveTo(x, y)
+                    wavePath.moveTo(x, y)
+                    areaPath.moveTo(x, height)
+                    areaPath.lineTo(x, y)
                 } else {
-                    path.lineTo(x, y)
+                    wavePath.lineTo(x, y)
+                    areaPath.lineTo(x, y)
                 }
             }
 
+            val lastX = (safePoints.size - 1) * stepX
+            val lastY = height * (1f - (safePoints.lastOrNull() ?: 0.5f))
+            areaPath.lineTo(lastX, height)
+            areaPath.close()
+
+            // 3. Đổ bóng diện tích Gradient
             drawPath(
-                path = path,
+                path = areaPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        themeColor.copy(alpha = if (isAbnormal) 0.28f else 0.18f),
+                        themeColor.copy(alpha = 0.04f),
+                        Color.Transparent
+                    ),
+                    startY = height * 0.1f,
+                    endY = height
+                )
+            )
+
+            // 4. Đường sóng chính
+            drawPath(
+                path = wavePath,
                 brush = Brush.horizontalGradient(
                     colors = listOf(
-                        Color(0xFF00E676).copy(alpha = 0.25f),
-                        Color(0xFF00E676),
-                        Color(0xFF00FFFF)
+                        themeColor.copy(alpha = 0.2f),
+                        themeColor.copy(alpha = 0.7f),
+                        themeColor
                     )
                 ),
                 style = Stroke(
-                    width = 2.5f,
+                    width = 2.4f,
                     cap = StrokeCap.Round,
                     join = StrokeJoin.Round
                 )
             )
 
-            val lastX = (points.size - 1) * stepX
-            val lastY = height * (1f - (points.lastOrNull() ?: 0.5f))
-            drawCircle(
-                color = Color(0xFF00FFFF),
-                radius = 3.5f,
-                center = Offset(lastX, lastY)
-            )
+            // 5. Con trỏ quét phát sáng ở đầu sóng
+            if (isMeasuring && !isOffBody && (isSimulated || isLeadContact)) {
+                drawCircle(
+                    color = themeColor.copy(alpha = 0.35f),
+                    radius = 6.5f * pulseGlowScale,
+                    center = Offset(lastX, lastY)
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 2.8f,
+                    center = Offset(lastX, lastY)
+                )
+            }
+        }
+
+        // Lớp phủ cảnh báo trực quan khi tháo đồng hồ hoặc chưa chạm phím
+        if (isOffBody) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xEA05080E)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "⚠️ ĐÃ THÁO KHỎI CỔ TAY",
+                        color = AlertRed,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Đeo lại để tiếp tục đo",
+                        color = TextMuted,
+                        fontSize = 8.sp
+                    )
+                }
+            }
+        } else if (isMeasuring && !isSimulated && !isLeadContact) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xD905080E)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "👆 CHẠM PHÍM TRÊN",
+                        color = WarningOrange,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Giữ ngón tay trên điện cực để đo",
+                        color = TextMuted,
+                        fontSize = 8.sp
+                    )
+                }
+            }
         }
     }
 }

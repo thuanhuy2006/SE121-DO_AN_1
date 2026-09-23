@@ -81,6 +81,7 @@ fun MainAppContainer() {
 
     val livePacket by receiver.livePacket.collectAsState()
     val arrhythmiaEvents by receiver.arrhythmiaEvents.collectAsState()
+    val sessionHistory by receiver.sessionHistory.collectAsState()
     val dailySummary by receiver.dailySummary.collectAsState()
 
     val connectionState by receiver.connectionState.collectAsState()
@@ -203,10 +204,20 @@ fun MainAppContainer() {
                             isSimulating = enable
                             receiver.toggleSimulation(enable)
                         },
+                        onToggleMeasurement = { shouldMeasure ->
+                            if (shouldMeasure) {
+                                receiver.startMeasurement()
+                            } else {
+                                receiver.stopMeasurement()
+                            }
+                        },
                         onOpenDevicePairing = {
                             isPairingSheetOpen = true
                             receiver.refreshBluetoothStatus()
                             receiver.scanDevices()
+                        },
+                        onRestartSession = {
+                            receiver.restartSession()
                         }
                     )
                 }
@@ -225,6 +236,7 @@ fun MainAppContainer() {
                         HistoryAnalyticsScreen(
                             summary = dailySummary,
                             events = arrhythmiaEvents,
+                            sessionHistory = sessionHistory,
                             onSelectEvent = { event ->
                                 selectedEventForInspection = event
                             }

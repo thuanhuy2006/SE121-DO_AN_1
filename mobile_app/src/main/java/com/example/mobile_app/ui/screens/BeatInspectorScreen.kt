@@ -168,10 +168,17 @@ fun BeatInspectorScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(text = "Nhịp tim lúc xảy ra:", color = TextMuted, fontSize = 12.sp)
+                    val aamiTag = when (event.classId) {
+                        1 -> "[S] Ngoại tâm thu trên thất"
+                        2 -> "[V] Ngoại tâm thu thất"
+                        3 -> "[F] Nhịp kết hợp"
+                        4 -> "[Q] Nhịp chưa phân loại"
+                        else -> "[N] Bình thường"
+                    }
+                    Text(text = "Nhóm phân loại AAMI:", color = TextMuted, fontSize = 12.sp)
                     Text(
-                        text = "${event.bpm} BPM",
-                        color = TextPrimary,
+                        text = aamiTag,
+                        color = VitalCyan,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )

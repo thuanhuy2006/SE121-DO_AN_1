@@ -31,12 +31,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.ArrhythmiaEvent
 import com.example.mobile_app.data.DailyHeartSummary
+import com.example.mobile_app.data.EcgSessionRecord
 import com.example.mobile_app.ui.theme.AlertRed
 import com.example.mobile_app.ui.theme.AlertRedLight
 import com.example.mobile_app.ui.theme.CardBorder
@@ -57,6 +62,7 @@ import com.example.mobile_app.ui.theme.WarningOrangeLight
 fun HistoryAnalyticsScreen(
     summary: DailyHeartSummary,
     events: List<ArrhythmiaEvent>,
+    sessionHistory: List<EcgSessionRecord> = emptyList(),
     onSelectEvent: (ArrhythmiaEvent) -> Unit
 ) {
     val context = LocalContext.current
@@ -84,22 +90,27 @@ fun HistoryAnalyticsScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 1. Thẻ tóm tắt chỉ số trong ngày
+        // 1. Danh sách các phiên đo 30 giây (Đồng bộ từ Galaxy Watch 7)
+        SessionHistorySection(sessions = sessionHistory)
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // 2. Thẻ tóm tắt chỉ số trong ngày
         DailySummaryCard(summary = summary)
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 2. Biểu đồ xu hướng nhịp tim 24h
+        // 3. Biểu đồ xu hướng nhịp tim 24h
         DailyTrendChartCard(summary = summary)
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 3. Phân bố các loại nhịp tim theo phân loại 1D-CNN
+        // 4. Phân bố các loại nhịp tim theo phân loại 1D-CNN
         ArrhythmiaBreakdownCard(summary = summary)
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 4. Danh sách sự kiện loạn nhịp phát hiện được
+        // 5. Danh sách sự kiện loạn nhịp phát hiện được
         ArrhythmiaEventLogsSection(
             events = events,
             onSelectEvent = onSelectEvent
@@ -480,8 +491,15 @@ fun ArrhythmiaEventItem(event: ArrhythmiaEvent, onClick: () -> Unit) {
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(2.dp))
+                    val aamiTag = when (event.classId) {
+                        1 -> "[S] SVEB"
+                        2 -> "[V] PVC"
+                        3 -> "[F] Fusion"
+                        4 -> "[Q] Unknown"
+                        else -> "[N] Normal"
+                    }
                     Text(
-                        text = "Thời điểm: ${event.timeFormatted} • Nhịp tim: ${event.bpm} BPM",
+                        text = "Thời điểm: ${event.timeFormatted} • Phân loại: $aamiTag",
                         color = TextMuted,
                         fontSize = 11.sp
                     )
@@ -553,5 +571,226 @@ fun ExportReportCard(onExport: () -> Unit) {
                 Text(text = "📄 Xuất PDF", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
+    }
+}
+
+@Composable
+fun SessionHistorySection(
+    sessions: List<EcgSessionRecord>
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "LỊCH SỬ CÁC PHIÊN ĐO ECG 30 GIÂY",
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+                Text(
+                    text = "Chẩn đoán 1D-CNN độc lập trên Galaxy Watch 7",
+                    color = TextMuted,
+                    fontSize = 10.sp
+                )
+            }
+            Text(
+                text = "${sessions.size} phiên",
+                color = VitalCyan,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (sessions.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CardSurface)
+                    .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                    .padding(20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Chưa có phiên đo 30 giây nào.\nHãy thực hiện đo liên tục 30s trên Galaxy Watch 7.",
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
+        } else {
+            sessions.forEach { record ->
+                SessionRecordCard(record = record)
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun SessionRecordCard(record: EcgSessionRecord) {
+    val badgeColor = when (record.aamiClass) {
+        "N" -> HealthyGreen
+        "V" -> AlertRed
+        "S" -> WarningOrange
+        "F" -> WarningOrange
+        else -> TextMuted
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(CardSurface)
+            .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+            .padding(14.dp)
+    ) {
+        Column {
+            // Dòng 1: Thời gian & Thời lượng 30s
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "🕒 ${record.timeFormatted} • ${record.dateFormatted}",
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(VitalCyan.copy(alpha = 0.12f))
+                        .border(1.dp, VitalCyan.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "⏱️ ${record.durationSeconds}s",
+                        color = VitalCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Dòng 2: Badge AAMI + Tên chẩn đoán + Độ tin cậy
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(badgeColor.copy(alpha = 0.2f))
+                            .border(1.dp, badgeColor, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "AAMI [${record.aamiClass}]",
+                            color = badgeColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Text(
+                        text = record.diagnosisLabel,
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Text(
+                    text = "${"%.1f".format(record.confidence)}%",
+                    color = badgeColor,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Dòng 3: Thống kê nhịp tim trong 30s
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Tổng nhịp: ${record.totalBeats} nhịp • TB: ${record.avgBpm} BPM",
+                    color = TextMuted,
+                    fontSize = 11.sp
+                )
+                if (record.classDistribution.isNotEmpty()) {
+                    val distStr = record.classDistribution.entries.joinToString(" | ") { "${it.key}:${it.value}" }
+                    Text(
+                        text = distStr,
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            // Dòng 4: Mini ECG Waveform Canvas (nếu có dữ liệu sóng mẫu)
+            if (record.sampleWaveformSnippet.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF070B11))
+                        .border(1.dp, CardBorder.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                ) {
+                    MiniWaveformCanvas(
+                        waveform = record.sampleWaveformSnippet,
+                        lineColor = badgeColor
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MiniWaveformCanvas(waveform: List<Float>, lineColor: Color) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (waveform.size < 2) return@Canvas
+
+        val path = Path()
+        val step = w / (waveform.size - 1).coerceAtLeast(1)
+
+        waveform.forEachIndexed { i, pt ->
+            val x = i * step
+            val y = (1.0f - pt.coerceIn(0f, 1f)) * (h - 8.dp.toPx()) + 4.dp.toPx()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+
+        drawPath(
+            path = path,
+            color = lineColor,
+            style = Stroke(
+                width = 1.8.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
     }
 }

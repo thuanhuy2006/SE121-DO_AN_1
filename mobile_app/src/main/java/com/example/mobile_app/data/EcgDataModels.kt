@@ -2,10 +2,13 @@ package com.example.mobile_app.data
 
 data class AiDiagnosticResult(
     val classId: Int = 0,
+    val aamiCategory: String = "N",
     val label: String = "Bình thường (Normal)",
     val confidence: Float = 0.0f,
     val latencyMs: Long = 0L,
-    val isNormal: Boolean = true
+    val isNormal: Boolean = true,
+    val probabilities: List<Float> = listOf(0.96f, 0.01f, 0.02f, 0.005f, 0.005f),
+    val totalBeatsAnalyzed: Int = 0
 )
 
 data class LiveEcgPacket(
@@ -18,7 +21,31 @@ data class LiveEcgPacket(
     val connectedDeviceName: String? = null,
     val statusMessage: String = "Đang chờ kết nối Galaxy Watch 7...",
     val aiResult: AiDiagnosticResult = AiDiagnosticResult(),
-    val waveform: List<Float> = List(187) { 0.5f }
+    val waveform: List<Float> = List(187) { 0.5f },
+    val isOffBody: Boolean = false,
+    val isEcgLeadContact: Boolean = false,
+    val isBioActive: Boolean = false,
+    val sessionElapsedSeconds: Int = 0,
+    val sessionTargetSeconds: Int = 30,
+    val isSessionActive: Boolean = false,
+    val isSessionCompleted: Boolean = false
+)
+
+data class EcgSessionRecord(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val timestamp: Long = System.currentTimeMillis(),
+    val timeFormatted: String = "14:30:15",
+    val dateFormatted: String = "22/09/2026",
+    val durationSeconds: Int = 30,
+    val totalBeats: Int = 36,
+    val avgBpm: Int = 72,
+    val diagnosisLabel: String = "Nhịp xoang bình thường (Normal)",
+    val aamiClass: String = "N",
+    val confidence: Float = 96.5f,
+    val isNormal: Boolean = true,
+    val probabilities: List<Float> = listOf(0.965f, 0.01f, 0.015f, 0.005f, 0.005f),
+    val classDistribution: Map<String, Int> = mapOf("N" to 35, "V" to 1),
+    val sampleWaveformSnippet: List<Float> = emptyList()
 )
 
 data class ArrhythmiaEvent(
