@@ -12,6 +12,7 @@ import com.example.mobile_app.data.ConnectionState
 import com.example.mobile_app.data.DailyHeartSummary
 import com.example.mobile_app.data.DiscoveredWatchDevice
 import com.example.mobile_app.data.EcgSessionRecord
+import com.example.mobile_app.data.EcgStorageManager
 import com.example.mobile_app.data.LiveEcgPacket
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.MessageEvent
@@ -78,6 +79,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
     val activeConnectedNodeId: StateFlow<String?> = _activeConnectedNodeId.asStateFlow()
 
     private val scope = CoroutineScope(Dispatchers.Default)
+    private val storageManager = EcgStorageManager(context)
     private var simulationJob: Job? = null
     private var nodePollingJob: Job? = null
 
@@ -115,68 +117,40 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
     }
 
     init {
-        // Sinh sẵn một vài sự kiện mẫu để người dùng xem trước giao diện lịch sử
-        val sampleEvents = listOf(
-            ArrhythmiaEvent(
-                timeFormatted = "14:32:10",
-                classId = 2,
-                label = "Ngoại tâm thu thất (PVC)",
-                confidence = 94.8f,
-                bpm = 88,
-                waveformSnippet = generateSampleBeat(classId = 2)
-            ),
-            ArrhythmiaEvent(
-                timeFormatted = "11:15:04",
-                classId = 1,
-                label = "Ngoại tâm thu trên thất (SVEB)",
-                confidence = 89.2f,
-                bpm = 104,
-                waveformSnippet = generateSampleBeat(classId = 1)
-            ),
-            ArrhythmiaEvent(
-                timeFormatted = "08:45:22",
-                classId = 2,
-                label = "Ngoại tâm thu thất (PVC)",
-                confidence = 96.1f,
-                bpm = 79,
-                waveformSnippet = generateSampleBeat(classId = 2)
-            )
-        )
-        _arrhythmiaEvents.value = sampleEvents
-
-        val sampleSessions = listOf(
-            EcgSessionRecord(
-                timeFormatted = "09:15:30",
-                dateFormatted = "22/09/2026",
-                durationSeconds = 30,
-                totalBeats = 37,
-                avgBpm = 74,
-                diagnosisLabel = "Nhịp xoang bình thường (Normal)",
-                aamiClass = "N",
-                confidence = 97.2f,
-                isNormal = true,
-                probabilities = listOf(0.972f, 0.01f, 0.012f, 0.003f, 0.003f),
-                classDistribution = mapOf("N" to 37),
-                sampleWaveformSnippet = generateSampleBeat(classId = 0)
-            ),
-            EcgSessionRecord(
-                timeFormatted = "08:30:12",
-                dateFormatted = "22/09/2026",
-                durationSeconds = 30,
-                totalBeats = 42,
-                avgBpm = 84,
-                diagnosisLabel = "Ngoại tâm thu thất (PVC)",
-                aamiClass = "V",
-                confidence = 93.8f,
-                isNormal = false,
-                probabilities = listOf(0.05f, 0.02f, 0.91f, 0.01f, 0.01f),
-                classDistribution = mapOf("N" to 38, "V" to 4),
-                sampleWaveformSnippet = generateSampleBeat(classId = 2)
-            )
-        )
-        _sessionHistory.value = sampleSessions
+        // Tự động khôi phục lịch sử các phiên đo 30s và sự kiện loạn nhịp từ bộ nhớ máy
+        scope.launch(Dispatchers.IO) {
+            val savedSessions = storageManager.loadSessions()
+            val savedEvents = storageManager.loadArrhythmiaEvents()
+            _sessionHistory.value = savedSessions
+            _arrhythmiaEvents.value = savedEvents
+            if (savedSessions.isNotEmpty() || savedEvents.isNotEmpty()) {
+                addLog("Đã nạp ${savedSessions.size} phiên đo và ${savedEvents.size} sự kiện loạn nhịp từ bộ nhớ máy.")
+            }
+        }
 
         addLog("Hệ thống đồng bộ ECG Wearable đã sẵn sàng.")
+    }
+
+    /**
+     * Xóa sạch danh sách sự kiện loạn nhịp khi người dùng yêu cầu (xóa cả trên RAM và bộ nhớ máy)
+     */
+    fun clearArrhythmiaEvents() {
+        _arrhythmiaEvents.value = emptyList()
+        scope.launch(Dispatchers.IO) {
+            storageManager.clearArrhythmiaEvents()
+        }
+        addLog("Đã xóa toàn bộ nhật ký sự kiện loạn nhịp.")
+    }
+
+    /**
+     * Xóa sạch danh sách lịch sử các phiên đo 30s khi người dùng yêu cầu (xóa cả trên RAM và bộ nhớ máy)
+     */
+    fun clearSessionHistory() {
+        _sessionHistory.value = emptyList()
+        scope.launch(Dispatchers.IO) {
+            storageManager.clearSessions()
+        }
+        addLog("Đã xóa toàn bộ lịch sử các phiên đo 30s.")
     }
 
     fun isBluetoothEnabled(): Boolean {
@@ -730,10 +704,14 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             sampleWaveformSnippet = if (snippet.isNotEmpty()) snippet else generateSampleBeat(classId)
         )
 
-        // Đưa vào đầu danh sách lịch sử đo 30s
+        // Đưa vào đầu danh sách lịch sử đo 30s và lưu bền vững vào bộ nhớ máy
         val currentSessions = _sessionHistory.value.toMutableList()
         currentSessions.add(0, sessionRecord)
-        _sessionHistory.value = currentSessions.take(50)
+        val updatedSessions = currentSessions.take(50)
+        _sessionHistory.value = updatedSessions
+        scope.launch(Dispatchers.IO) {
+            storageManager.saveSessions(updatedSessions)
+        }
 
         // Cập nhật live packet sang trạng thái hoàn tất phiên 30s
         _livePacket.value = _livePacket.value.copy(
@@ -1209,7 +1187,11 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     waveformSnippet = points.take(187)
                 )
                 currentList.add(0, newEvent)
-                _arrhythmiaEvents.value = currentList.take(50)
+                val updatedEvents = currentList.take(50)
+                _arrhythmiaEvents.value = updatedEvents
+                scope.launch(Dispatchers.IO) {
+                    storageManager.saveArrhythmiaEvents(updatedEvents)
+                }
             }
         }
     }

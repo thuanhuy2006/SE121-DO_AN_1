@@ -63,6 +63,8 @@ fun HistoryAnalyticsScreen(
     summary: DailyHeartSummary,
     events: List<ArrhythmiaEvent>,
     sessionHistory: List<EcgSessionRecord> = emptyList(),
+    onClearSessionHistory: (() -> Unit)? = null,
+    onClearArrhythmiaEvents: (() -> Unit)? = null,
     onSelectEvent: (ArrhythmiaEvent) -> Unit
 ) {
     val context = LocalContext.current
@@ -91,7 +93,10 @@ fun HistoryAnalyticsScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         // 1. Danh sách các phiên đo 30 giây (Đồng bộ từ Galaxy Watch 7)
-        SessionHistorySection(sessions = sessionHistory)
+        SessionHistorySection(
+            sessions = sessionHistory,
+            onClearHistory = onClearSessionHistory
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -113,6 +118,7 @@ fun HistoryAnalyticsScreen(
         // 5. Danh sách sự kiện loạn nhịp phát hiện được
         ArrhythmiaEventLogsSection(
             events = events,
+            onClearEvents = onClearArrhythmiaEvents,
             onSelectEvent = onSelectEvent
         )
 
@@ -399,6 +405,7 @@ fun ArrhythmiaBarItem(label: String, count: Int, percent: Float, color: Color) {
 @Composable
 fun ArrhythmiaEventLogsSection(
     events: List<ArrhythmiaEvent>,
+    onClearEvents: (() -> Unit)? = null,
     onSelectEvent: (ArrhythmiaEvent) -> Unit
 ) {
     Column {
@@ -413,18 +420,34 @@ fun ArrhythmiaEventLogsSection(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(VitalCyanLight)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = "${events.size} sự kiện",
-                    color = VitalCyan,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(VitalCyanLight)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "${events.size} sự kiện",
+                        color = VitalCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (events.isNotEmpty() && onClearEvents != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "🗑️ Xóa",
+                        color = AlertRed,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(AlertRedLight)
+                            .clickable { onClearEvents() }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
 
@@ -576,7 +599,8 @@ fun ExportReportCard(onExport: () -> Unit) {
 
 @Composable
 fun SessionHistorySection(
-    sessions: List<EcgSessionRecord>
+    sessions: List<EcgSessionRecord>,
+    onClearHistory: (() -> Unit)? = null
 ) {
     Column {
         Row(
@@ -598,12 +622,28 @@ fun SessionHistorySection(
                     fontSize = 10.sp
                 )
             }
-            Text(
-                text = "${sessions.size} phiên",
-                color = VitalCyan,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "${sessions.size} phiên",
+                    color = VitalCyan,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (sessions.isNotEmpty() && onClearHistory != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "🗑️ Xóa",
+                        color = AlertRed,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(AlertRedLight)
+                            .clickable { onClearHistory() }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))

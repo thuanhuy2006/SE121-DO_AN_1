@@ -237,6 +237,8 @@ fun MainAppContainer() {
                             summary = dailySummary,
                             events = arrhythmiaEvents,
                             sessionHistory = sessionHistory,
+                            onClearSessionHistory = { receiver.clearSessionHistory() },
+                            onClearArrhythmiaEvents = { receiver.clearArrhythmiaEvents() },
                             onSelectEvent = { event ->
                                 selectedEventForInspection = event
                             }
