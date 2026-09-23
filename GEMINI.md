@@ -7,7 +7,7 @@ Dự án phát triển ứng dụng chẩn đoán rối loạn nhịp tim từ t
 ## 2. Core Architectural Principles
 
 - **Model Constraints:** Mô hình 1D-CNN phải tối ưu cho vi xử lý Exynos W1000, sử dụng TFLite INT8/FP16 Quantization, kích thước model < 2 MB, latency < 15ms/inference.
-- **Data Flow:** Raw ECG Stream (BioActive Sensor via Privileged Health SDK) -> Butterworth Bandpass Filter (0.5 - 45 Hz) -> Peak Segmentation (187 points) -> TFLite Inference -> UI Alert/Logging.
+- **Data Flow:** Raw ECG Stream (BioActive Sensor 500 Hz) -> Fractional Resampler (360 Hz) -> Notch Filter 50 Hz & Butterworth Bandpass Filter (0.5 - 45 Hz) -> Peak Segmentation (200 points) -> TFLite Inference -> UI Alert/Logging.
 - **Safety & Disclaimers:** Không sử dụng nhãn chẩn đoán mang tính khẳng định y khoa tuyệt đối khi chưa có kiểm duyệt lâm sàng.
 
 ## 3. Tool Calling & Agent Capabilities

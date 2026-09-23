@@ -73,11 +73,11 @@ class TfliteEcgClassifier(private val context: Context, modelFileName: String = 
             probabilities = floatArrayOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f)
         )
 
-        // Chuẩn bị tensor đầu vào shape [1, 187, 1] dạng FLOAT32
-        val inputBuffer = ByteBuffer.allocateDirect(1 * 187 * 1 * 4).apply {
+        // Chuẩn bị tensor đầu vào shape [1, 200, 1] dạng FLOAT32
+        val inputBuffer = ByteBuffer.allocateDirect(1 * 200 * 1 * 4).apply {
             order(ByteOrder.nativeOrder())
             rewind()
-            for (i in 0 until 187) {
+            for (i in 0 until 200) {
                 val value = if (i < signalPoints.size) signalPoints[i] else 0.0f
                 putFloat(value)
             }
@@ -110,13 +110,13 @@ class TfliteEcgClassifier(private val context: Context, modelFileName: String = 
             }
         }
 
-        // 1. Áp dụng ngưỡng tin cậy phân loại (Confidence Margin)
-        // Nếu nhãn là bất thường nhưng độ tin cậy < 75% hoặc xác suất bình thường vẫn khá (>= 25%),
-        // thì không vội kết luận bệnh, ưu tiên giữ nhãn Normal
-        val effectiveIdx = if (rawIdx != 0 && (rawProb < 0.75f || normalProb >= 0.25f)) {
-            0
-        } else {
-            rawIdx
+        // 1. Áp dụng ngưỡng tin cậy phân loại (Confidence Margin):
+        // - Với ngoại tâm thu (SVEB/PVC/Fusion): Cần độ tin cậy >= 70% và xác suất Normal < 25%
+        // - Với nhãn Không phân loại (Class 4 - Q): Chỉ chấp nhận khi độ tin cậy cực cao >= 85% và Normal < 10%
+        val effectiveIdx = when {
+            rawIdx == 4 && (rawProb < 0.85f || normalProb >= 0.10f) -> 0
+            rawIdx != 0 && (rawProb < 0.70f || normalProb >= 0.25f) -> 0
+            else -> rawIdx
         }
 
         // 2. Thêm vào bộ đệm trượt 8 nhịp gần nhất

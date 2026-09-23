@@ -66,9 +66,7 @@ fun LiveMonitorScreen(
     packet: LiveEcgPacket,
     isSimulating: Boolean,
     onToggleSimulation: (Boolean) -> Unit,
-    onToggleMeasurement: (Boolean) -> Unit,
-    onOpenDevicePairing: () -> Unit,
-    onRestartSession: () -> Unit = {}
+    onOpenDevicePairing: () -> Unit
 ) {
     val scrollState = rememberScrollState()
 
@@ -90,18 +88,9 @@ fun LiveMonitorScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // 2. Thẻ điều khiển đo đồng bộ hai chiều (Bắt đầu / Tạm dừng)
-        MeasurementControlCard(
-            packet = packet,
-            onToggleMeasurement = onToggleMeasurement
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // 2.5. Thẻ đếm ngược và tiến trình phiên đo 30 giây (30-second continuous protocol)
+        // 2. Thẻ đếm ngược và tiến trình phiên đo 30 giây (30-second continuous protocol)
         SessionProgressCard(
-            packet = packet,
-            onRestartSession = onRestartSession
+            packet = packet
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -139,92 +128,8 @@ fun LiveMonitorScreen(
 }
 
 @Composable
-fun MeasurementControlCard(
-    packet: LiveEcgPacket,
-    onToggleMeasurement: (Boolean) -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(CardSurface)
-            .border(
-                1.dp,
-                if (packet.isMeasuring) HealthyGreen.copy(alpha = 0.5f) else CardBorder,
-                RoundedCornerShape(14.dp)
-            )
-            .padding(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(if (packet.isMeasuring) HealthyGreen else AlertRed)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = if (packet.isMeasuring) "ĐANG ĐO THỜI GIAN THỰC" else "ĐÃ TẠM DỪNG ĐO",
-                        color = if (packet.isMeasuring) HealthyGreen else AlertRed,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
-                    )
-                    Text(
-                        text = when {
-                            packet.isOffBody -> "⚠️ Đồng hồ đã tháo khỏi cổ tay"
-                            packet.isBioActive && packet.isEcgLeadContact -> "⚡ BioActive Lead I: Đang tiếp xúc tốt"
-                            packet.isBioActive -> "👆 Chạm ngón tay vào phím trên Watch"
-                            packet.isSimulated -> "🧪 Chế độ mô phỏng tín hiệu ECG"
-                            packet.isMeasuring -> "Đang nhận dữ liệu nhịp tim từ Watch"
-                            else -> "Nhấn Bắt đầu để kích hoạt đo trên Watch"
-                        },
-                        color = when {
-                            packet.isOffBody -> AlertRed
-                            packet.isBioActive && packet.isEcgLeadContact -> HealthyGreen
-                            packet.isBioActive -> WarningOrange
-                            else -> TextMuted
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = if (packet.isBioActive) FontWeight.SemiBold else FontWeight.Normal
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Button(
-                onClick = { onToggleMeasurement(!packet.isMeasuring) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (packet.isMeasuring) CardBorder else HealthyGreen,
-                    contentColor = if (packet.isMeasuring) Color.White else Color.Black
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.height(36.dp)
-            ) {
-                Text(
-                    text = if (packet.isMeasuring) "⏸️ Tạm dừng" else "▶️ Bắt đầu",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun SessionProgressCard(
-    packet: LiveEcgPacket,
-    onRestartSession: () -> Unit
+    packet: LiveEcgPacket
 ) {
     val isCompleted = packet.isSessionCompleted
     val isActive = packet.isMeasuring && (packet.isEcgLeadContact || packet.isSimulated)
@@ -292,54 +197,35 @@ fun SessionProgressCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             if (isCompleted) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Kết quả: [${packet.aiResult.aamiCategory}] ${packet.aiResult.label}",
-                            color = if (packet.aiResult.isNormal) HealthyGreen else AlertRed,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Độ tin cậy: ${"%.1f".format(packet.aiResult.confidence)}% • ${packet.aiResult.totalBeatsAnalyzed} nhịp đã phân tích",
-                            color = TextMuted,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Button(
-                        onClick = onRestartSession,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = VitalCyan,
-                            contentColor = Color.Black
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Text(
-                            text = "🔄 Đo lại",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Kết quả: [${packet.aiResult.aamiCategory}] ${packet.aiResult.label}",
+                        color = if (packet.aiResult.isNormal) HealthyGreen else AlertRed,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Độ tin cậy: ${"%.1f".format(packet.aiResult.confidence)}% • ${packet.aiResult.totalBeatsAnalyzed} nhịp đã phân tích",
+                        color = TextMuted,
+                        fontSize = 11.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "ℹ️ Để đo lại, vui lòng thao tác trực tiếp trên Galaxy Watch",
+                        color = VitalCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             } else {
                 Text(
                     text = when {
                         packet.isOffBody -> "⚠️ Đồng hồ đã tháo khỏi cổ tay - Phiên đo đã đặt lại 0s"
-                        !packet.isMeasuring -> "⏸️ Nhấn 'Bắt đầu' để kích hoạt cảm biến đo 30 giây."
-                        !packet.isEcgLeadContact && !packet.isSimulated -> "👆 Chạm và giữ ngón tay trên nút kim loại để bắt đầu đếm 30s (nếu thả tay bộ đếm sẽ về 0s)"
+                        !packet.isEcgLeadContact && !packet.isSimulated -> "👆 Ấn hoặc chạm ngón tay vào phím trên của đồng hồ để bắt đầu đo 30s"
                         else -> "⚡ Đang thu thập nhịp tim liên tục: $elapsed/30s. Giữ yên ngón tay để chẩn đoán chính xác."
                     },
                     color = when {
                         packet.isOffBody -> AlertRed
-                        !packet.isMeasuring -> TextMuted
                         !packet.isEcgLeadContact && !packet.isSimulated -> WarningOrange
                         else -> VitalCyan
                     },
@@ -395,11 +281,13 @@ fun WatchConnectionHeader(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = packet.statusMessage,
-                            color = TextMuted,
-                            fontSize = 11.sp
-                        )
+                        if (!packet.isWatchConnected && packet.statusMessage.isNotBlank()) {
+                            Text(
+                                text = packet.statusMessage,
+                                color = TextMuted,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
 
@@ -467,13 +355,16 @@ fun WatchConnectionHeader(
 fun AiDiagnosticCard(packet: LiveEcgPacket) {
     val ai = packet.aiResult
     val hasAiData = packet.isMeasuring || ai.confidence > 0f
+    val isInconclusive = ai.label.contains("Không thể kết luận")
     val badgeColor = when {
         !hasAiData -> TextMuted
+        isInconclusive -> WarningOrange
         ai.isNormal -> HealthyGreen
         else -> AlertRed
     }
     val badgeBg = when {
         packet.bpm <= 0 -> CardSurfaceSubtle
+        isInconclusive -> WarningOrangeLight
         ai.isNormal -> HealthyGreenLight
         else -> AlertRedLight
     }
@@ -647,7 +538,7 @@ fun AiDiagnosticCard(packet: LiveEcgPacket) {
             ) {
                 ModelSpecMiniCard("Mô hình", "1D-CNN INT8", "< 2.0 MB", Modifier.weight(1f))
                 Spacer(modifier = Modifier.width(8.dp))
-                ModelSpecMiniCard("Cửa sổ", "187 mẫu", "Đỉnh R chuẩn", Modifier.weight(1f))
+                ModelSpecMiniCard("Cửa sổ", "200 mẫu", "Đỉnh R chuẩn", Modifier.weight(1f))
                 Spacer(modifier = Modifier.width(8.dp))
                 ModelSpecMiniCard("Phần cứng", "Exynos W1000", "NPU/DSP On-Watch", Modifier.weight(1f))
             }
@@ -795,8 +686,8 @@ fun EcgSignalSpecsCard(packet: LiveEcgPacket) {
         )
         SignalSpecBox(
             title = "Lấy mẫu",
-            value = "125 Hz",
-            subtitle = "Decimation 4x",
+            value = "360 Hz",
+            subtitle = "Resampled 18/25",
             modifier = Modifier.weight(1f)
         )
         SignalSpecBox(

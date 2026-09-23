@@ -35,10 +35,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import android.util.Log
 import kotlin.math.sin
 
 class WearableDataReceiver(private val context: Context) : MessageClient.OnMessageReceivedListener {
 
+    private val TAG = "WearableReceiver"
     private val messageClient = Wearable.getMessageClient(context)
     private val nodeClient = Wearable.getNodeClient(context)
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -489,9 +491,14 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             while (isActive && socket.isConnected) {
                 try {
                     val line = reader.readLine() ?: break
-                    if (line.isNotBlank()) {
+                    val trimmed = line.trim()
+                    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
                         scope.launch(Dispatchers.Main) {
-                            handleIncomingJson(line)
+                            try {
+                                handleIncomingJson(trimmed)
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Lỗi xử lý frame JSON: ${e.message}")
+                            }
                         }
                     }
                 } catch (_: Exception) {
@@ -557,7 +564,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                         sessionTargetSeconds = sessionTarget,
                         isSessionActive = isSessionActive,
                         isSessionCompleted = isSessionCompleted,
-                        waveform = if (isOffBody || !isMeasuring || (!isSimulated && !isEcgLeadContact)) List(187) { 0.5f } else _livePacket.value.waveform
+                        waveform = if (isOffBody || !isMeasuring || (!isSimulated && !isEcgLeadContact)) List(360) { 0.5f } else _livePacket.value.waveform
                     )
                     addLog("Đã kết nối với $watchName (Bắt tay thành công!)")
                 }
@@ -577,10 +584,10 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     val statusMsg = when {
                         status.isNotBlank() -> status
                         isOffBody -> "Đồng hồ đã tháo khỏi cổ tay"
-                        !isMeasuring -> "Đã tạm dừng đo"
+                        isSessionCompleted -> "Hoàn tất phiên đo 30s"
                         isBioActive && isEcgLeadContact -> "BioActive đang đo: Giữ yên ngón tay..."
-                        isBioActive -> "Chạm ngón tay vào phím trên để đo ECG"
-                        else -> "Đang đo thời gian thực..."
+                        isBioActive -> "Ấn hoặc chạm phím trên của đồng hồ để bắt đầu đo"
+                        else -> "Sẵn sàng đo ECG"
                     }
                     _livePacket.value = _livePacket.value.copy(
                         isMeasuring = isMeasuring,
@@ -594,9 +601,9 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                         sessionTargetSeconds = sessionTarget,
                         isSessionActive = isSessionActive,
                         isSessionCompleted = isSessionCompleted,
-                        waveform = if (isOffBody || !isMeasuring || (!isSimulated && !isEcgLeadContact)) List(187) { 0.5f } else _livePacket.value.waveform
+                        waveform = if (isOffBody || !isMeasuring || (!isSimulated && !isEcgLeadContact)) List(360) { 0.5f } else _livePacket.value.waveform
                     )
-                    addLog("Đồng bộ trạng thái từ Watch: ${if (isMeasuring) "Đang đo ($bpm BPM)" else "Tạm dừng"}")
+                    addLog("Đồng bộ trạng thái từ Watch: ${if (isSessionActive) "Đang đo 30s ($bpm BPM)" else "Chờ đo"}")
                 }
                 path == "/watch_status" -> {
                     val status = json.optString("status", "")
@@ -633,7 +640,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                         sessionTargetSeconds = sessionTarget,
                         isSessionActive = isSessionActive,
                         isSessionCompleted = isSessionCompleted,
-                        waveform = if (isOffBody || !isMeasuring || (!isSimulated && !isEcgLeadContact)) List(187) { 0.5f } else _livePacket.value.waveform
+                        waveform = if (isOffBody || !isMeasuring || (!isSimulated && !isEcgLeadContact)) List(360) { 0.5f } else _livePacket.value.waveform
                     )
                 }
                 path == "/ecg_stream" || json.has("bpm") -> {
@@ -641,7 +648,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                 }
             }
         } catch (e: Exception) {
-            parseIncomingPacket(jsonStr)
+            Log.w(TAG, "Lỗi phân tích cú pháp JSON từ Watch: ${e.message}")
         }
     }
 
@@ -1048,7 +1055,8 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
     }
 
     private fun parseIncomingPacket(jsonString: String) {
-        val json = JSONObject(jsonString)
+        try {
+            val json = JSONObject(jsonString)
         val bpm = json.optInt("bpm", 0)
         val accuracy = json.optInt("accuracy", 3)
         val isMeasuring = json.optBoolean("isMeasuring", true)
@@ -1136,7 +1144,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         }
 
         val safeWaveform = if (isOffBody || !isMeasuring || (!isSimulated && !isEcgLeadContact)) {
-            List(187) { 0.5f }
+            List(360) { 0.5f }
         } else if (points.isNotEmpty()) {
             points
         } else {
@@ -1154,7 +1162,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
 
         _livePacket.value = _livePacket.value.copy(
             timestamp = System.currentTimeMillis(),
-            bpm = 0,
+            bpm = bpm,
             accuracy = accuracy,
             isMeasuring = isMeasuring,
             isSimulated = isSimulated,
@@ -1183,8 +1191,8 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     classId = classId,
                     label = label,
                     confidence = confidence,
-                    bpm = 0,
-                    waveformSnippet = points.take(187)
+                    bpm = bpm,
+                    waveformSnippet = points.take(200)
                 )
                 currentList.add(0, newEvent)
                 val updatedEvents = currentList.take(50)
@@ -1193,6 +1201,9 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     storageManager.saveArrhythmiaEvents(updatedEvents)
                 }
             }
+        }
+        } catch (e: Exception) {
+            Log.w(TAG, "parseIncomingPacket error: ${e.message}")
         }
     }
 
@@ -1360,8 +1371,8 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
     companion object {
         fun generateSampleBeat(classId: Int): List<Float> {
             val list = mutableListOf<Float>()
-            for (i in 0 until 187) {
-                val t = i / 187.0
+            for (i in 0 until 200) {
+                val t = i / 200.0
                 var y = 0.5 + 0.04 * sin(2 * Math.PI * t)
                 if (classId == 2) {
                     // Sóng PVC: QRS giãn rộng và đảo pha

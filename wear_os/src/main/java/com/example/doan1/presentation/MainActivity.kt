@@ -3,6 +3,7 @@ package com.example.doan1.presentation
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -79,6 +80,22 @@ class MainActivity : ComponentActivity() {
                 HeartRateApp(sensorManager)
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // Hỗ trợ phím vật lý phía trên của Galaxy Watch (Stem keys / Hardware button)
+        when (keyCode) {
+            KeyEvent.KEYCODE_STEM_1,
+            KeyEvent.KEYCODE_STEM_PRIMARY,
+            KeyEvent.KEYCODE_STEM_2,
+            KeyEvent.KEYCODE_STEM_3,
+            KeyEvent.KEYCODE_NAVIGATE_NEXT,
+            KeyEvent.KEYCODE_BUTTON_1 -> {
+                sensorManager.restartSession()
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onDestroy() {
@@ -229,7 +246,7 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
                         heartRateData.isOffBody -> "⚠️ Đã tháo đồng hồ khỏi cổ tay"
                         heartRateData.isSessionCompleted -> "✅ Hoàn thành 30s • Đã gửi về Mobile"
                         heartRateData.isSamsungBioActiveActive && heartRateData.isEcgLeadContact -> "⚡ Đang đo: ${heartRateData.sessionElapsedSeconds}/30s (Giữ yên ngón tay)"
-                        heartRateData.isSamsungBioActiveActive -> "👆 Chạm ngón tay vào phím trên để đo"
+                        heartRateData.isSamsungBioActiveActive -> "👆 Ấn hoặc chạm phím trên để bắt đầu đo"
                         heartRateData.isSimulated -> "🧪 Đang mô phỏng ECG: ${heartRateData.sessionElapsedSeconds}/30s"
                         else -> heartRateData.statusMessage
                     }
@@ -260,7 +277,7 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
                     }
                 }
 
-                // 6. Nút điều khiển (Bắt đầu / Tạm dừng / Đo lại 30s)
+                // 6. Nút điều khiển (Chỉ hiển thị khi cấp quyền hoặc khi cần đo lại)
                 item {
                     Spacer(modifier = Modifier.height(4.dp))
                     if (!hasSensorPermission) {
@@ -277,46 +294,6 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
                             Text(
                                 "Cấp quyền Cảm biến",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    } else if (heartRateData.isSessionCompleted) {
-                        Button(
-                            onClick = { currentSensorManager.restartSession() },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = HealthyGreen,
-                                contentColor = Color.Black
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth(0.88f)
-                                .height(36.dp)
-                        ) {
-                            Text(
-                                text = "▶️ Đo phiên 30s mới",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    } else {
-                        Button(
-                            onClick = {
-                                if (heartRateData.isMeasuring) {
-                                    currentSensorManager.stopListening()
-                                } else {
-                                    currentSensorManager.startListening()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (heartRateData.isMeasuring) CardSurface else HealthyGreen,
-                                contentColor = if (heartRateData.isMeasuring) AlertRed else Color.Black
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth(0.88f)
-                                .height(36.dp)
-                        ) {
-                            Text(
-                                text = if (heartRateData.isMeasuring) "⏸️ Tạm dừng đo" else "▶️ Tiếp tục đo",
-                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -380,8 +357,8 @@ fun WatchSessionProgressCard(
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = "ĐO ECG 30 GIÂY",
-                    color = Color.White,
+                    text = if (heartRateData.bpm > 0 && (heartRateData.isEcgLeadContact || heartRateData.isSimulated)) "❤️ ${heartRateData.bpm} BPM" else "ĐO ECG 30 GIÂY",
+                    color = if (heartRateData.bpm > 0 && (heartRateData.isEcgLeadContact || heartRateData.isSimulated)) Color(0xFFFA5A32) else Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -418,8 +395,8 @@ fun WatchSessionProgressCard(
             text = if (heartRateData.isEcgLeadContact || heartRateData.isSimulated)
                 "Giữ yên ngón tay trong 30 giây để AI phân tích"
             else
-                "Chạm ngón tay vào phím trên để bắt đầu đếm 30s",
-            color = if (heartRateData.isEcgLeadContact || heartRateData.isSimulated) HealthyGreen else WarningOrange,
+                "Sẵn sàng ghi nhận phiên 30s",
+            color = if (heartRateData.isEcgLeadContact || heartRateData.isSimulated) HealthyGreen else TextMuted,
             fontSize = 8.sp,
             textAlign = TextAlign.Center
         )
@@ -432,7 +409,12 @@ fun WatchPreliminaryResultCard(
     heartRateData: com.example.doan1.sensor.HeartRateData,
     onRestart: () -> Unit
 ) {
-    val badgeColor = if (result.isNormal) HealthyGreen else AlertRed
+    val isInconclusive = result.label.contains("Không thể kết luận")
+    val badgeColor = when {
+        isInconclusive -> WarningOrange
+        result.isNormal -> HealthyGreen
+        else -> AlertRed
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -449,14 +431,14 @@ fun WatchPreliminaryResultCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "✅ KẾT QUẢ SƠ BỘ (30s)",
+                text = "KẾT QUẢ ĐO ECG",
                 color = VitalCyan,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold
             )
             Text(
-                text = "${heartRateData.totalBeatsAnalyzed} nhịp",
-                color = Color.White,
+                text = if (heartRateData.bpm > 0) "❤️ ${heartRateData.bpm} BPM" else "${heartRateData.totalBeatsAnalyzed} nhịp",
+                color = Color(0xFFFA5A32),
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -494,6 +476,19 @@ fun WatchPreliminaryResultCard(
             )
         }
 
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = when {
+                isInconclusive -> "Bản ghi bị nhiễu hoặc ngón tay di chuyển. Vui lòng giữ yên và đo lại."
+                result.isNormal -> "Không có dấu hiệu loạn nhịp. Tim đập theo mô hình đồng nhất."
+                else -> "Phát hiện dấu hiệu loạn nhịp tim. Cần theo dõi thêm."
+            },
+            color = TextMuted,
+            fontSize = 8.sp,
+            textAlign = TextAlign.Center,
+            lineHeight = 10.sp
+        )
+
         Spacer(modifier = Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -530,27 +525,19 @@ fun WatchPreliminaryResultCard(
         }
 
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "📱 Đã đồng bộ chi tiết sang điện thoại",
-            color = HealthyGreen,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
         Button(
             onClick = onRestart,
             colors = ButtonDefaults.buttonColors(
-                containerColor = VitalCyan,
+                containerColor = HealthyGreen,
                 contentColor = Color.Black
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(30.dp)
+                .height(32.dp)
         ) {
             Text(
-                text = "🔄 Đo lại (30 giây)",
-                fontSize = 10.sp,
+                text = "🔄 Đo lại (30s)",
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -700,18 +687,16 @@ fun RealtimeEcgCanvas(
     )
 
     val safePoints = if (isOffBody || (!isSimulated && !isLeadContact)) {
-        List(points.size.coerceAtLeast(187)) { 0.5f }
+        List(points.size.coerceAtLeast(360)) { 0.5f }
     } else {
         points
     }
 
-    val warningThreshold = 0.82f
-    val isCrossingThreshold = if (isOffBody || (!isSimulated && !isLeadContact)) false else safePoints.takeLast(30).any { it >= warningThreshold }
     val themeColor = when {
         isOffBody -> TextMuted
         !isSimulated && !isLeadContact -> WarningOrange.copy(alpha = 0.6f)
-        isAbnormal || isCrossingThreshold -> AlertRed
-        else -> VitalCyan
+        isAbnormal -> AlertRed
+        else -> Color(0xFFFA5A32) // Màu cam san hô đặc trưng của Samsung Health ECG
     }
 
     Box(
@@ -720,7 +705,7 @@ fun RealtimeEcgCanvas(
             .background(Color(0xFF05080E))
             .border(
                 1.dp,
-                if (isAbnormal || isCrossingThreshold) AlertRed.copy(alpha = 0.6f) else CardBorder,
+                if (isAbnormal) AlertRed.copy(alpha = 0.6f) else CardBorder,
                 RoundedCornerShape(10.dp)
             ),
         contentAlignment = Alignment.Center
@@ -751,16 +736,6 @@ fun RealtimeEcgCanvas(
                 val x = width * (i.toFloat() / majorCols)
                 drawLine(color = MedicalGridColor, start = Offset(x, 0f), end = Offset(x, height), strokeWidth = 1f)
             }
-
-            // 2. Đường ngưỡng cảnh báo nét đứt 0.82
-            val thresholdY = height * (1f - warningThreshold)
-            drawLine(
-                color = if (isCrossingThreshold || isAbnormal) AlertRed else WarningOrange.copy(alpha = 0.5f),
-                start = Offset(0f, thresholdY),
-                end = Offset(width, thresholdY),
-                strokeWidth = 1f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f)
-            )
 
             if (safePoints.size < 2) return@Canvas
 
@@ -832,7 +807,7 @@ fun RealtimeEcgCanvas(
             }
         }
 
-        // Lớp phủ cảnh báo trực quan khi tháo đồng hồ hoặc chưa chạm phím
+        // Lớp phủ cảnh báo trực quan khi tháo đồng hồ
         if (isOffBody) {
             Box(
                 modifier = Modifier
@@ -849,27 +824,6 @@ fun RealtimeEcgCanvas(
                     )
                     Text(
                         text = "Đeo lại để tiếp tục đo",
-                        color = TextMuted,
-                        fontSize = 8.sp
-                    )
-                }
-            }
-        } else if (isMeasuring && !isSimulated && !isLeadContact) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xD905080E)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "👆 CHẠM PHÍM TRÊN",
-                        color = WarningOrange,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Giữ ngón tay trên điện cực để đo",
                         color = TextMuted,
                         fontSize = 8.sp
                     )

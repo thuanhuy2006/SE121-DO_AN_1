@@ -21,7 +21,7 @@ data class LiveEcgPacket(
     val connectedDeviceName: String? = null,
     val statusMessage: String = "Đang chờ kết nối Galaxy Watch 7...",
     val aiResult: AiDiagnosticResult = AiDiagnosticResult(),
-    val waveform: List<Float> = List(187) { 0.5f },
+    val waveform: List<Float> = List(360) { 0.5f },
     val isOffBody: Boolean = false,
     val isEcgLeadContact: Boolean = false,
     val isBioActive: Boolean = false,

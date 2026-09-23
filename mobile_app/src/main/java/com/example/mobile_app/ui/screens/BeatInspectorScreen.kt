@@ -188,7 +188,7 @@ fun BeatInspectorScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 2. Đồ thị phóng to 187 điểm dữ liệu (So sánh đối chiếu Baseline)
+        // 2. Đồ thị phóng to 200 điểm dữ liệu (So sánh đối chiếu Baseline)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -199,7 +199,7 @@ fun BeatInspectorScreen(
         ) {
             Column {
                 Text(
-                    text = "ĐỐI CHIẾU DẠNG SÓNG (187 ĐIỂM DỮ LIỆU)",
+                    text = "ĐỐI CHIẾU DẠNG SÓNG (200 ĐIỂM DỮ LIỆU)",
                     color = TextPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold

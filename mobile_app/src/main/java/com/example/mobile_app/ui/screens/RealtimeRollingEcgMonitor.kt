@@ -84,7 +84,7 @@ fun RealtimeRollingEcgMonitor(
         if (packet.isMeasuring && !isOffBody && isContactActive && packet.waveform.isNotEmpty()) {
             packet.waveform
         } else {
-            List(187) { 0.5f }
+            List(360) { 0.5f }
         }
     }
 
@@ -115,15 +115,14 @@ fun RealtimeRollingEcgMonitor(
 
     // Xác định trạng thái cảnh báo loạn nhịp
     val isAbnormal = !packet.aiResult.isNormal && packet.isMeasuring && !isOffBody && isContactActive
-    val warningThreshold = 0.82f
-    val isCrossingThreshold = if (isOffBody || !isContactActive) false else displayBuffer.takeLast(40).any { it >= warningThreshold }
+    val samsungEcgOrange = Color(0xFFFA5A32)
 
     val themeColor by animateColorAsState(
         targetValue = when {
             isOffBody -> TextMuted
             !isContactActive -> WarningOrange.copy(alpha = 0.7f)
-            isAbnormal || isCrossingThreshold -> AlertRed
-            else -> VitalCyan
+            isAbnormal -> AlertRed
+            else -> samsungEcgOrange
         },
         animationSpec = tween(durationMillis = 350),
         label = "ThemeColor"
@@ -135,7 +134,7 @@ fun RealtimeRollingEcgMonitor(
             .background(CardSurface)
             .border(
                 width = 1.2.dp,
-                color = if (isAbnormal || isCrossingThreshold) AlertRed.copy(alpha = 0.6f) else CardBorder,
+                color = if (isAbnormal) AlertRed.copy(alpha = 0.6f) else CardBorder,
                 shape = RoundedCornerShape(20.dp)
             )
             .padding(14.dp)
@@ -152,19 +151,24 @@ fun RealtimeRollingEcgMonitor(
                         modifier = Modifier
                             .size(9.dp)
                             .clip(CircleShape)
-                            .background(if (isAbnormal) AlertRed else HealthyGreen)
+                            .background(if (isAbnormal) AlertRed else samsungEcgOrange)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
+                        val headerTitle = if (packet.bpm > 0 && isContactActive) {
+                            "Nhịp xoang • ❤️ ${packet.bpm} bpm"
+                        } else {
+                            "ĐỒ THỊ ECG THỜI GIAN THỰC"
+                        }
                         Text(
-                            text = "ĐỒ THỊ ECG BIẾN THIÊN THỜI GIAN THỰC",
-                            color = TextPrimary,
-                            fontSize = 12.sp,
+                            text = headerTitle,
+                            color = if (packet.bpm > 0 && isContactActive) samsungEcgOrange else TextPrimary,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.4.sp
+                            letterSpacing = 0.3.sp
                         )
                         Text(
-                            text = if (isSimulating) "Dòng chảy mô phỏng (Demo 60 FPS)" else "Kênh trực tiếp từ BioActive Sensor",
+                            text = if (isSimulating) "Dòng chảy mô phỏng (Demo 60 FPS)" else "Kênh BioActive Lead I (Galaxy Watch 7)",
                             color = TextMuted,
                             fontSize = 10.sp
                         )
@@ -175,12 +179,12 @@ fun RealtimeRollingEcgMonitor(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(VitalCyanLight)
+                        .background(samsungEcgOrange.copy(alpha = 0.12f))
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "25 mm/s • 10 mm/mV",
-                        color = VitalCyan,
+                        color = samsungEcgOrange,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -229,17 +233,6 @@ fun RealtimeRollingEcgMonitor(
                         val x = w * (c.toFloat() / majorCols)
                         drawLine(color = gridColor, start = Offset(x, 0f), end = Offset(x, h), strokeWidth = 1.1f)
                     }
-
-                    // B. Đường Ngưỡng Cảnh Báo (Warning Threshold Line)
-                    val thresholdY = h * (1f - warningThreshold)
-                    val thresholdColor = if (isCrossingThreshold || isAbnormal) AlertRed else WarningOrange.copy(alpha = 0.6f)
-                    drawLine(
-                        color = thresholdColor,
-                        start = Offset(0f, thresholdY),
-                        end = Offset(w, thresholdY),
-                        strokeWidth = 1.4f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
-                    )
 
                     if (displayBuffer.size < 2) return@Canvas
 
@@ -314,42 +307,44 @@ fun RealtimeRollingEcgMonitor(
                     }
                 }
 
-                // Nhãn chỉ dẫn Ngưỡng Cảnh Báo góc trên phải bên trong Canvas
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 10.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+                // Nhãn nhịp tim góc trên phải
+                if (packet.bpm > 0 && isContactActive) {
+                    Row(
                         modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(if (isCrossingThreshold || isAbnormal) AlertRed else WarningOrange)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Ngưỡng Cảnh Báo (0.82)",
-                        color = if (isCrossingThreshold || isAbnormal) AlertRed else WarningOrange.copy(alpha = 0.85f),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                            .align(Alignment.TopEnd)
+                            .padding(top = 10.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(samsungEcgOrange)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "❤️ ${packet.bpm} BPM",
+                            color = samsungEcgOrange,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
-                // Thang đo biên độ điện áp Y-Axis (bên trái Canvas)
+                // Thang đo biên độ điện áp Y-Axis (Lead I chuẩn hóa)
                 Column(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .padding(start = 6.dp)
                 ) {
-                    Text(text = "+1.0 mV", color = Color(0xFF64748B), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                    Text(text = "+0.5 mV", color = Color(0xFF64748B), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
                     Spacer(modifier = Modifier.height(30.dp))
                     Text(text = " 0.0 mV", color = Color(0xFF64748B), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
                     Spacer(modifier = Modifier.height(30.dp))
-                    Text(text = "-0.5 mV", color = Color(0xFF64748B), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                    Text(text = "-0.2 mV", color = Color(0xFF64748B), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
                 }
 
-                // Lớp phủ cảnh báo trực quan khi tháo đồng hồ hoặc chưa chạm phím
+                // Lớp phủ cảnh báo trực quan khi tháo đồng hồ
                 if (isOffBody) {
                     Box(
                         modifier = Modifier
@@ -371,33 +366,6 @@ fun RealtimeRollingEcgMonitor(
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "Vui lòng đeo lại đồng hồ để tiếp tục theo dõi ECG thời gian thực",
-                                color = TextMuted,
-                                fontSize = 10.sp,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                } else if (packet.isMeasuring && !isContactActive) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color(0xD905080E)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        ) {
-                            Text(
-                                text = "👆 CHẠM NGÓN TAY VÀO PHÍM TRÊN",
-                                color = WarningOrange,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.5.sp
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Giữ ngón tay trên điện cực kim loại để ghi nhận đạo trình ECG Lead I",
                                 color = TextMuted,
                                 fontSize = 10.sp,
                                 textAlign = TextAlign.Center
@@ -457,7 +425,7 @@ fun RealtimeRollingEcgMonitor(
                     fontSize = 10.sp
                 )
                 Text(
-                    text = "Lấy mẫu: 125 Hz",
+                    text = "Lấy mẫu: 360 Hz",
                     color = TextSecondary,
                     fontSize = 10.sp
                 )

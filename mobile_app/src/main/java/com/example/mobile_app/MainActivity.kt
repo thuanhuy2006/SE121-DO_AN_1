@@ -204,20 +204,10 @@ fun MainAppContainer() {
                             isSimulating = enable
                             receiver.toggleSimulation(enable)
                         },
-                        onToggleMeasurement = { shouldMeasure ->
-                            if (shouldMeasure) {
-                                receiver.startMeasurement()
-                            } else {
-                                receiver.stopMeasurement()
-                            }
-                        },
                         onOpenDevicePairing = {
                             isPairingSheetOpen = true
                             receiver.refreshBluetoothStatus()
                             receiver.scanDevices()
-                        },
-                        onRestartSession = {
-                            receiver.restartSession()
                         }
                     )
                 }

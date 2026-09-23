@@ -1,21 +1,30 @@
 import numpy as np
-from scipy.signal import butter, filtfilt
+from scipy.signal import butter, filtfilt, iirnotch
 
-def butter_bandpass(lowcut=0.5, highcut=45.0, fs=360, order=3):
+def butter_bandpass(lowcut=0.5, highcut=45.0, fs=360, order=2):
     nyq = 0.5 * fs
     low = lowcut / nyq
     high = highcut / nyq
     b, a = butter(order, [low, high], btype='band')
     return b, a
 
+def notch_filter(freq=50.0, q=8.0, fs=360):
+    b, a = iirnotch(w0=freq, Q=q, fs=fs)
+    return b, a
+
 def filter_ecg(signal: np.ndarray, fs: int = 360) -> np.ndarray:
-    """Loại bỏ nhiễu trôi đường đẳng điện và nhiễu tần số cao."""
-    b, a = butter_bandpass(fs=fs)
-    default_padlen = 3 * max(len(a), len(b)) - 1
-    if len(signal) <= default_padlen:
-        padlen = max(0, len(signal) - 1)
-        return filtfilt(b, a, signal, padlen=padlen)
-    return filtfilt(b, a, signal)
+    """Loại bỏ nhiễu nguồn điện 50Hz và nhiễu dải thông 0.5 - 45 Hz."""
+    # Notch 50 Hz
+    b_notch, a_notch = notch_filter(freq=50.0, q=8.0, fs=fs)
+    s_notch = filtfilt(b_notch, a_notch, signal)
+    
+    # Bandpass 0.5 - 45 Hz
+    b_band, a_band = butter_bandpass(lowcut=0.5, highcut=45.0, fs=fs, order=2)
+    default_padlen = 3 * max(len(a_band), len(b_band)) - 1
+    if len(s_notch) <= default_padlen:
+        padlen = max(0, len(s_notch) - 1)
+        return filtfilt(b_band, a_band, s_notch, padlen=padlen)
+    return filtfilt(b_band, a_band, s_notch)
 
 def normalize_signal(signal: np.ndarray) -> np.ndarray:
     """Chuẩn hóa Min-Max về đoạn [0, 1]."""
@@ -23,3 +32,16 @@ def normalize_signal(signal: np.ndarray) -> np.ndarray:
     if max_v - min_v == 0:
         return signal
     return (signal - min_v) / (max_v - min_v)
+
+def resample_to_length(signal: np.ndarray, target_len: int = 200) -> np.ndarray:
+    """Nội suy tuyến tính độ dài mẫu (187 điểm -> target_len=200 điểm)."""
+    orig_len = signal.shape[-1]
+    if orig_len == target_len:
+        return signal
+    x_old = np.linspace(0.0, 1.0, orig_len)
+    x_new = np.linspace(0.0, 1.0, target_len)
+    if signal.ndim == 1:
+        return np.interp(x_new, x_old, signal).astype(np.float32)
+    else:
+        # Vector hóa cho ma trận 2D (N, orig_len)
+        return np.apply_along_axis(lambda r: np.interp(x_new, x_old, r), axis=1, arr=signal).astype(np.float32)

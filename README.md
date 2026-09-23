@@ -10,14 +10,15 @@ Dự án phát triển ứng dụng chẩn đoán rối loạn nhịp tim từ t
 
 - **Ứng dụng**: Thu thập tín hiệu ECG thô từ cảm biến BioActive trên Wear OS, lọc nhiễu, phân đoạn nhịp tim và đưa vào mô hình 1D-CNN để phát hiện bất thường nhịp tim.
 - **Quy trình xử lý dữ liệu (Data Pipeline)**:
-  $$\text{Raw ECG Stream} \xrightarrow{\text{BioActive Sensor}} \text{Butterworth Filter (0.5 - 45Hz)} \xrightarrow{\text{R-Peak Cut (187 points)}} \text{TFLite Inference} \rightarrow \text{UI Alert / Logging}$$
+  $$\text{Raw ECG Stream (500Hz)} \xrightarrow{\text{Resampler (360Hz)}} \text{Notch 50Hz \& Butterworth (0.5 - 45Hz)} \xrightarrow{\text{R-Peak Cut (200 points)}} \text{TFLite Inference} \rightarrow \text{UI Alert / Logging}$$
 
 ### ⚙️ Ràng buộc kỹ thuật & Phần cứng
 
 - **Phần cứng mục tiêu**: Samsung Galaxy Watch 7 (Wear OS) – Vi xử lý **Exynos W1000**.
-- **Dung lượng mô hình TFLite**: $< 2\text{ MB}$ (Mô hình hiện tại nén đạt **~56.4 KB**).
+- **Dung lượng mô hình TFLite**: $< 2\text{ MB}$ (Mô hình hiện tại nén đạt **~65 KB**).
 - **Độ trễ suy luận (Latency)**: $< 15\text{ ms / inference}$.
-- **Số điểm 1 nhịp tim (Window length)**: 187 điểm dữ liệu.
+- **Tần số xử lý mục tiêu**: 360 Hz.
+- **Số điểm 1 nhịp tim (Window length)**: 200 điểm dữ liệu.
 
 ---
 

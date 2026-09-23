@@ -681,6 +681,7 @@ fun SessionRecordCard(record: EcgSessionRecord) {
         "V" -> AlertRed
         "S" -> WarningOrange
         "F" -> WarningOrange
+        "I" -> WarningOrange
         else -> TextMuted
     }
 
