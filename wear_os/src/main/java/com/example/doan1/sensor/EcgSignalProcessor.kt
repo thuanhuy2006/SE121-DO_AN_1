@@ -173,18 +173,29 @@ class EcgSignalProcessor(
      * DC Blocker -> Notch 50 Hz -> Butterworth 0.5-45 Hz -> Pan-Tompkins -> Segmentation
      */
     private fun process360HzSample(sampleMv: Float, timestampMs: Long) {
-        // 1. Bộ triệt tiêu DC offset (DC Blocker): Khởi động nhanh trong 200 mẫu đầu, sau đó bám chậm
+        // 1. Bộ triệt tiêu DC offset (DC Blocker) thích nghi (Gear-Shifting):
+        // Bám cực nhanh khi có bước nhảy DC điện cực, bám chậm ổn định ở trạng thái bình thường
         if (!hasDcInitialized) {
             dcOffset = sampleMv
             hasDcInitialized = true
             startupSamples = 0
-        } else if (startupSamples < 200) {
-            dcOffset = dcOffset * 0.95f + sampleMv * 0.05f
-            startupSamples++
+            z1_notch = 0.0f
+            z2_notch = 0.0f
+            z1_0 = 0.0f
+            z2_0 = 0.0f
+            z1_1 = 0.0f
+            z2_1 = 0.0f
         } else {
-            dcOffset = dcOffset * 0.9985f + sampleMv * 0.0015f
+            val err = sampleMv - dcOffset
+            val adapt = if (kotlin.math.abs(err) > 2.0f) 0.08f else if (startupSamples < 200) 0.04f else 0.008f
+            dcOffset += err * adapt
+            if (startupSamples < 200) startupSamples++
         }
-        val acMv = sampleMv - dcOffset
+        val rawAcMv = sampleMv - dcOffset
+
+        // Giới hạn biên độ AC sinh lý của ECG [-2.5 mV, +2.5 mV]
+        // Ngăn chặn hoàn toàn hiện tượng sốc điện cực / phóng tĩnh điện làm bão hòa bộ lọc IIR!
+        val acMv = rawAcMv.coerceIn(-2.5f, 2.5f)
 
         // 2. Lọc bẫy Notch 50 Hz (Fs = 360 Hz, Q = 8.0)
         val yNotch = b0_notch * acMv + z1_notch
@@ -230,8 +241,10 @@ class EcgSignalProcessor(
         energyWindow.addLast(energy)
         val mwi = energyWindow.average().toFloat()
 
-        // 7. Phát hiện đỉnh QRS
-        detectRPeakPanTompkins(mwi, timestampMs)
+        // 7. Phát hiện đỉnh QRS (bỏ qua 120 mẫu đầu ~0.33s để bộ lọc ổn định sau khi tiếp xúc)
+        if (startupSamples >= 120) {
+            detectRPeakPanTompkins(mwi, timestampMs)
+        }
 
         // 8. Khi đã qua đỉnh QRS đủ 100 mẫu (~278 ms ở 360 Hz), trích xuất beat 200 điểm hoàn chỉnh
         if (samplesSinceLastPeak >= 0) {
@@ -263,8 +276,10 @@ class EcgSignalProcessor(
 
     /**
      * Phát hiện phức hợp QRS dựa trên thuật toán Pan-Tompkins với cơ chế chống nhận diện nhầm sóng T (Anti T-Wave Oversensing)
+     * và bảo vệ ngưỡng năng lượng chống nhiễm độc do sốc tín hiệu (Threshold Poisoning Protection).
      */
     private fun detectRPeakPanTompkins(mwi: Float, timestampMs: Long) {
+        val clampedMwi = mwi.coerceIn(0.0f, 0.06f)
         val energyThresh = max(0.0006f, runningNoiseEnergy + 0.28f * (runningPeakEnergy - runningNoiseEnergy))
         val timeSinceLast = timestampMs - lastPeakTimeMs
 
@@ -287,8 +302,8 @@ class EcgSignalProcessor(
                 }
             }
 
-            // Đảm bảo biên độ lệch tối thiểu của đỉnh QRS
-            if (maxDeviation >= 0.05f) {
+            // Đảm bảo biên độ lệch tối thiểu của đỉnh QRS (ngưỡng 0.035 mV phù hợp Lead I)
+            if (maxDeviation >= 0.035f) {
                 // Nếu đang có 1 đỉnh R trước đó chờ xuất nhịp, xuất ngay lập tức trước khi nhận đỉnh mới
                 if (pendingPeakHistoryIndex >= 0 && samplesSinceLastPeak >= 50) {
                     segmentBeatAroundPendingPeak()
@@ -315,14 +330,14 @@ class EcgSignalProcessor(
                     }
                 }
 
-                runningPeakEnergy = runningPeakEnergy * 0.80f + mwi * 0.20f
+                runningPeakEnergy = (runningPeakEnergy * 0.85f + clampedMwi * 0.15f).coerceIn(0.008f, 0.06f)
                 lastPeakTimeMs = timestampMs
                 pendingPeakHistoryIndex = bestIdx
                 samplesSinceLastPeak = 0
             }
         } else {
-            // Cập nhật nền năng lượng nhiễu / sóng T chậm rãi
-            runningNoiseEnergy = runningNoiseEnergy * 0.995f + mwi * 0.005f
+            // Cập nhật nền năng lượng nhiễu / sóng T chậm rãi với giá trị clampedMwi an toàn
+            runningNoiseEnergy = (runningNoiseEnergy * 0.995f + clampedMwi * 0.005f).coerceIn(0.0005f, 0.015f)
             if (timeSinceLast > 2500L) {
                 // Nếu quá 2.5s không thấy đỉnh, hạ dần ngưỡng peak để nhạy hơn
                 runningPeakEnergy = max(0.005f, runningPeakEnergy * 0.98f)
@@ -419,16 +434,16 @@ class EcgSignalProcessor(
 
     /**
      * Lấy danh sách 360 điểm sóng chuẩn hóa về [0.0, 1.0] để vẽ đồ thị UI
-     * Sử dụng thang đo điện áp cố định 1.2 mV (Lead I chuẩn Samsung Health ECG)
+     * Sử dụng thang đo điện áp cố định 0.90 mV (tối ưu biên độ Lead I trên Galaxy Watch)
      * Đường cơ sở (0.0 mV) luôn đứng yên tuyệt đối tại 0.5f (tâm màn hình).
      */
     @Synchronized
     fun getDisplayPoints(): List<Float> {
-        val fixedVoltageSpan = 1.2f
+        val fixedVoltageSpan = 0.90f
 
         val n = displayBuffer.size
         if (n < 3) {
-            return displayBuffer.map { v -> (0.5f + v / fixedVoltageSpan).coerceIn(0.05f, 0.95f) }
+            return displayBuffer.map { v -> (0.5f + v / fixedVoltageSpan).coerceIn(0.06f, 0.94f) }
         }
 
         // Áp dụng bộ lọc làm mịn 3 điểm nhẹ nhàng [0.2, 0.6, 0.2] CHỈ CHO HIỂN THỊ UI
@@ -438,7 +453,7 @@ class EcgSignalProcessor(
             val vCurr = displayBuffer[i]
             val vNext = if (i < n - 1) displayBuffer[i + 1] else displayBuffer[i]
             val vSmooth = 0.2f * vPrev + 0.6f * vCurr + 0.2f * vNext
-            val norm = (0.5f + vSmooth / fixedVoltageSpan).coerceIn(0.05f, 0.95f)
+            val norm = (0.5f + vSmooth / fixedVoltageSpan).coerceIn(0.06f, 0.94f)
             smoothed.add(norm)
         }
         return smoothed

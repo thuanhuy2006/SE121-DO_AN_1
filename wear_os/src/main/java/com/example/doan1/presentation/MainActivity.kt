@@ -740,8 +740,10 @@ fun RealtimeEcgCanvas(
         label = "PulseGlowScale"
     )
 
-    val safePoints = if (isOffBody || (!isSimulated && !isLeadContact)) {
+    val safePoints = if (isOffBody || !isMeasuring) {
         List(points.size.coerceAtLeast(360)) { 0.5f }
+    } else if (points.isEmpty()) {
+        List(360) { 0.5f }
     } else {
         points
     }

@@ -207,7 +207,7 @@ class HeartRateSensorManager(private val context: Context) :
                 if (lastKnownLeadOff == 0) {
                     contactDetected = true
                     val ecgMv: Float? = point.getValue(ValueKey.EcgSet.ECG_MV)
-                    if (ecgMv != null) {
+                    if (ecgMv != null && !ecgMv.isNaN() && !ecgMv.isInfinite()) {
                         signalProcessor.processSample(ecgMv, currentTime)
                     }
                 }
@@ -220,12 +220,24 @@ class HeartRateSensorManager(private val context: Context) :
                 lastLeadContactTimeMs = currentTime
                 lastEventTimeMs = currentTime
 
-                // TỰ ĐỘNG BẮT ĐẦU ĐO MỚI KHI CHẠM NÚT HOME:
-                // 1. Nếu ngón tay vừa chạm vào (trước đó chưa tiếp xúc).
-                // 2. Hoặc phiên trước đã đo xong (người dùng chạm để đo lại).
-                // 3. Hoặc chưa hoàn tất nhưng session timer chưa chạy.
-                if (!wasLeadContact || (wasCompleted && !wasLeadContact) || (!wasCompleted && !_heartRateData.value.isSessionActive && sessionJob?.isActive != true)) {
-                    startFreshMeasurementSession()
+                val hr = _heartRateData.value
+                // TỰ ĐỘNG BẮT ĐẦU ĐO MỚI HOẶC PHỤC HỒI KHI TIẾP XÚC LẠI NÚT HOME:
+                if (!wasLeadContact || (wasCompleted && !wasLeadContact) || (!wasCompleted && !hr.isSessionActive && sessionJob?.isActive != true)) {
+                    if (hr.isSessionActive && hr.sessionElapsedSeconds > 0 && !wasCompleted) {
+                        // Người dùng chạm lại trong thời gian ân hạn (< 2.5s): Tiếp tục phiên đo hiện tại mà không reset về 0s!
+                        _heartRateData.value = hr.copy(
+                            isMeasuring = true,
+                            isOffBody = false,
+                            isSimulated = false,
+                            isEcgLeadContact = true,
+                            isSamsungBioActiveActive = true,
+                            statusMessage = "Đang đo: ${hr.sessionElapsedSeconds}/${hr.sessionTargetSeconds}s"
+                        )
+                        broadcastMeasurementState()
+                    } else {
+                        // Bắt đầu phiên đo mới hoàn toàn
+                        startFreshMeasurementSession()
+                    }
                 } else if (!wasCompleted) {
                     // Đang giữ tay liên tục trong phiên đo 30s
                     val estBpm = signalProcessor.getEstimatedBpm()
@@ -245,23 +257,28 @@ class HeartRateSensorManager(private val context: Context) :
                     _waveformPoints.value = signalProcessor.getDisplayPoints()
                 }
             } else {
-                // contactDetected == false (Ngón tay không tiếp xúc điện cực)
-                // Cơ chế tự động reset khi nhấc tay ra:
+                // contactDetected == false (Ngón tay tạm thời không tiếp xúc điện cực)
                 val timeSinceContact = currentTime - lastLeadContactTimeMs
-                if (timeSinceContact >= 250L) {
-                    if (wasCompleted) {
-                        // Phiên trước đã hoàn tất 30s, người dùng nhấc tay ra:
-                        // Giữ kết quả để người dùng xem, cập nhật isEcgLeadContact = false để lần chạm kế tiếp kích hoạt phiên đo mới
-                        if (_heartRateData.value.isEcgLeadContact) {
-                            _heartRateData.value = _heartRateData.value.copy(isEcgLeadContact = false)
-                            broadcastMeasurementState()
-                        }
-                    } else {
-                        // Đang đo dở (< 30s) mà người dùng nhấc tay ra:
-                        // TỰ ĐỘNG HỦY PHIÊN ĐO HIỆN TẠI VÀ RESET VỀ 0s NGAY LẬP TỨC
-                        // Đảm bảo phải có 30s liên tục không ngắt quãng mới ghi nhận kết quả.
-                        if (_heartRateData.value.isEcgLeadContact || _heartRateData.value.isSessionActive || _heartRateData.value.sessionElapsedSeconds > 0) {
-                            resetSessionTimer("Mất tiếp xúc điện cực - Đặt lại bộ đếm về 0s")
+                if (wasCompleted) {
+                    // Phiên trước đã hoàn tất 30s, người dùng nhấc tay ra:
+                    // Giữ kết quả để người dùng xem, cập nhật isEcgLeadContact = false để lần chạm kế tiếp kích hoạt phiên đo mới
+                    if (_heartRateData.value.isEcgLeadContact) {
+                        _heartRateData.value = _heartRateData.value.copy(isEcgLeadContact = false)
+                        broadcastMeasurementState()
+                    }
+                } else {
+                    // Đang đo dở: Áp dụng thời gian ân hạn 2.5 giây chống rung tay / da khô
+                    if (_heartRateData.value.isEcgLeadContact) {
+                        _heartRateData.value = _heartRateData.value.copy(
+                            isEcgLeadContact = false,
+                            statusMessage = "Giữ yên ngón tay trên nút Home"
+                        )
+                        broadcastMeasurementState()
+                    }
+                    if (timeSinceContact >= 2500L) {
+                        // Người dùng thực sự đã nhấc tay ra khỏi đồng hồ quá 2.5s:
+                        if (_heartRateData.value.isSessionActive || _heartRateData.value.sessionElapsedSeconds > 0) {
+                            resetSessionTimer("Mất tiếp xúc điện cực quá 2.5s - Đặt lại bộ đếm")
                         }
                     }
                 }
@@ -277,7 +294,6 @@ class HeartRateSensorManager(private val context: Context) :
                     "Chưa bật Developer Mode trong Health Sensor Service!"
                 HealthTracker.TrackerError.PERMISSION_ERROR -> 
                     "Thiếu quyền cảm biến BioActive!"
-                else -> "Lỗi cảm biến BioActive: ${trackerError.name}"
             }
             _heartRateData.value = _heartRateData.value.copy(
                 isSamsungBioActiveActive = false,
@@ -646,9 +662,9 @@ class HeartRateSensorManager(private val context: Context) :
                 val isBioActive = _heartRateData.value.isSamsungBioActiveActive
                 if (!_heartRateData.value.isSimulated && _heartRateData.value.isMeasuring && isBioActive) {
                     val timeSinceContact = System.currentTimeMillis() - lastLeadContactTimeMs
-                    if (lastLeadContactTimeMs > 0L && timeSinceContact > 1500L && _heartRateData.value.isEcgLeadContact) {
+                    if (lastLeadContactTimeMs > 0L && timeSinceContact > 2500L && _heartRateData.value.isEcgLeadContact) {
                         if (!_heartRateData.value.isSessionCompleted && (_heartRateData.value.isSessionActive || _heartRateData.value.sessionElapsedSeconds > 0)) {
-                            resetSessionTimer("Mất tiếp xúc điện cực - Đặt lại bộ đếm về 0s")
+                            resetSessionTimer("Mất tiếp xúc điện cực quá 2.5s - Đặt lại bộ đếm")
                         } else {
                             _heartRateData.value = _heartRateData.value.copy(
                                 isEcgLeadContact = false,
@@ -1073,10 +1089,20 @@ class HeartRateSensorManager(private val context: Context) :
             while (isActive) {
                 delay(1000)
                 val current = _heartRateData.value
-                // Nếu người dùng ngưng đo, tháo đồng hồ, hoặc nhấc tay khỏi điện cực
-                if (!current.isMeasuring || current.isOffBody || (!current.isSimulated && !current.isEcgLeadContact)) {
+                // Nếu người dùng ngưng đo hoặc tháo đồng hồ
+                if (!current.isMeasuring || current.isOffBody) {
                     resetSessionTimer("Đã ngắt tiếp xúc - Đặt lại bộ đếm về 0s")
                     break
+                }
+                // Nếu tạm thời mất tiếp xúc điện cực: kiểm tra thời gian ân hạn (grace period 2.5s)
+                if (!current.isSimulated && !current.isEcgLeadContact) {
+                    val timeSince = System.currentTimeMillis() - lastLeadContactTimeMs
+                    if (timeSince >= 2500L) {
+                        resetSessionTimer("Mất tiếp xúc điện cực quá 2.5s - Đặt lại bộ đếm về 0s")
+                        break
+                    }
+                    // Tạm dừng tăng giây trong thời gian mất tiếp xúc thoáng qua, không hủy phiên đo
+                    continue
                 }
 
                 val nextElapsed = current.sessionElapsedSeconds + 1
