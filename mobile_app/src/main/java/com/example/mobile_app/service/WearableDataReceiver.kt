@@ -203,7 +203,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         val newLog = "[$time] $message"
         val list = _connectionLogs.value.toMutableList()
         list.add(0, newLog)
-        _connectionLogs.value = list.take(40)
+        _connectionLogs.value = list.take(10)
     }
 
     fun start() {
@@ -328,16 +328,11 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                 _connectionState.value = ConnectionState.CONNECTED
             } else {
                 _connectionState.value = ConnectionState.DISCONNECTED
-                // Ưu tiên kết nối node Wear OS trước để tránh nghẽn socket RFCOMM trên Galaxy Watch
-                val watchDevice = deviceList.firstOrNull { it.isWearOsNode }
-                    ?: deviceList.firstOrNull { 
-                        it.isBonded && (it.name.contains("Watch", ignoreCase = true) || 
-                                        it.name.contains("Galaxy", ignoreCase = true) || 
-                                        it.name.contains("SM-", ignoreCase = true))
-                    }
-                if (watchDevice != null && _connectionState.value == ConnectionState.DISCONNECTED) {
-                    addLog("Tự động kết nối tới ${watchDevice.name} (${watchDevice.id})...")
-                    connectToDevice(watchDevice)
+                // Chỉ tự động bắt tay nếu tìm thấy node Wear OS chính thức
+                val wearNode = deviceList.firstOrNull { it.isWearOsNode }
+                if (wearNode != null && _connectionState.value == ConnectionState.DISCONNECTED) {
+                    addLog("Đang kết nối tới ${wearNode.name} qua Wearable API...")
+                    connectToDevice(wearNode)
                 }
             }
         }
@@ -472,14 +467,10 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                 _livePacket.value = _livePacket.value.copy(
                     isWatchConnected = false,
                     connectedDeviceName = null,
-                    statusMessage = "Chưa thể kết nối tới ${device.name} • Đang thử lại..."
+                    statusMessage = "Chưa thể kết nối tới ${device.name}"
                 )
                 _discoveredDevices.value = _discoveredDevices.value.map { it.copy(isConnected = false) }
-                addLog("Kết nối Bluetooth với ${device.name} thất bại: ${e.localizedMessage}. Sẽ thử lại sau 3s...")
-                delay(3000)
-                if (isActive && isBluetoothEnabled() && _connectionState.value == ConnectionState.DISCONNECTED) {
-                    scanDevices()
-                }
+                addLog("Kết nối với ${device.name} không thành công. Bấm 'Kết nối' để thử lại.")
             }
         }
     }
@@ -515,14 +506,10 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                 _livePacket.value = _livePacket.value.copy(
                     isWatchConnected = false,
                     connectedDeviceName = null,
-                    statusMessage = "Mất kết nối với $deviceName • Đang tự động kết nối lại..."
+                    statusMessage = "Đã ngắt kết nối với $deviceName"
                 )
                 _discoveredDevices.value = _discoveredDevices.value.map { it.copy(isConnected = false) }
-                addLog("Mất kết nối Bluetooth với $deviceName. Sẽ thử kết nối lại sau 3s...")
-                delay(3000)
-                if (isActive && isBluetoothEnabled() && _connectionState.value == ConnectionState.DISCONNECTED) {
-                    scanDevices()
-                }
+                addLog("Đã ngắt kết nối Bluetooth với $deviceName.")
             }
         }
     }
@@ -576,10 +563,10 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     val isEcgLeadContact = json.optBoolean("isEcgLeadContact", false)
                     val isBioActive = json.optBoolean("isBioActive", false)
                     val isSimulated = json.optBoolean("isSimulated", false)
-                    val sessionElapsed = json.optInt("sessionElapsedSeconds", _livePacket.value.sessionElapsedSeconds)
+                    val isSessionActive = json.optBoolean("isSessionActive", false)
+                    val isSessionCompleted = json.optBoolean("isSessionCompleted", false)
+                    val sessionElapsed = if (!isSessionActive && !isSessionCompleted) 0 else json.optInt("sessionElapsedSeconds", 0)
                     val sessionTarget = json.optInt("sessionTargetSeconds", 30)
-                    val isSessionActive = json.optBoolean("isSessionActive", _livePacket.value.isSessionActive)
-                    val isSessionCompleted = json.optBoolean("isSessionCompleted", _livePacket.value.isSessionCompleted)
 
                     val statusMsg = when {
                         status.isNotBlank() -> status
@@ -613,10 +600,10 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     val isBioActive = json.optBoolean("isBioActive", _livePacket.value.isBioActive)
                     val isEcgLeadContact = json.optBoolean("isEcgLeadContact", _livePacket.value.isEcgLeadContact)
                     val isSimulated = json.optBoolean("isSimulated", _livePacket.value.isSimulated)
-                    val sessionElapsed = json.optInt("sessionElapsedSeconds", _livePacket.value.sessionElapsedSeconds)
+                    val isSessionActive = json.optBoolean("isSessionActive", false)
+                    val isSessionCompleted = json.optBoolean("isSessionCompleted", false)
+                    val sessionElapsed = if (!isSessionActive && !isSessionCompleted) 0 else json.optInt("sessionElapsedSeconds", 0)
                     val sessionTarget = json.optInt("sessionTargetSeconds", 30)
-                    val isSessionActive = json.optBoolean("isSessionActive", _livePacket.value.isSessionActive)
-                    val isSessionCompleted = json.optBoolean("isSessionCompleted", _livePacket.value.isSessionCompleted)
 
                     val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
                     val msg = when {
@@ -1017,7 +1004,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                         }
                     }
                 } catch (_: Exception) {}
-                delay(5000)
+                delay(15000)
             }
         }
     }
@@ -1064,10 +1051,10 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         val isBioActive = json.optBoolean("isBioActive", false)
         val isEcgLeadContact = json.optBoolean("isEcgLeadContact", false)
         val isOffBody = json.optBoolean("isOffBody", false)
-        val sessionElapsed = json.optInt("sessionElapsedSeconds", _livePacket.value.sessionElapsedSeconds)
+        val isSessionActive = json.optBoolean("isSessionActive", false)
+        val isSessionCompleted = json.optBoolean("isSessionCompleted", false)
+        val sessionElapsed = if (!isSessionActive && !isSessionCompleted) 0 else json.optInt("sessionElapsedSeconds", 0)
         val sessionTarget = json.optInt("sessionTargetSeconds", 30)
-        val isSessionActive = json.optBoolean("isSessionActive", _livePacket.value.isSessionActive)
-        val isSessionCompleted = json.optBoolean("isSessionCompleted", _livePacket.value.isSessionCompleted)
 
         val aiObj = json.optJSONObject("aiResult")
         val classId = aiObj?.optInt("classId", 0) ?: 0
@@ -1132,7 +1119,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             AiDiagnosticResult(
                 classId = 0,
                 aamiCategory = "N",
-                label = "Chờ tiếp xúc điện cực...",
+                label = "Nhịp tim bình thường",
                 confidence = 0f,
                 latencyMs = 0L,
                 isNormal = true,
@@ -1208,164 +1195,11 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
     }
 
     /**
-     * Chế độ mô phỏng trực quan phục vụ demo/kiểm thử giao diện khi không có Watch kế bên
+     * Chế độ mô phỏng trực quan (đã tắt theo yêu cầu tối giản)
      */
-    fun toggleSimulation(enable: Boolean) {
-        if (_connectionState.value == ConnectionState.CONNECTED) {
-            setWatchSimulationMode(enable)
-            if (!enable) {
-                simulationJob?.cancel()
-                simulationJob = null
-            }
-            return
-        }
-
-        if (!enable) {
-            simulationJob?.cancel()
-            simulationJob = null
-            _livePacket.value = LiveEcgPacket()
-            return
-        }
-
+    fun toggleSimulation(enable: Boolean = false) {
         simulationJob?.cancel()
-        simulationJob = scope.launch {
-            var phase = 0f
-            var bpm = 74
-            val maxPoints = 200
-            val buffer = ArrayDeque<Float>(maxPoints)
-            repeat(maxPoints) { buffer.add(0.5f) }
-            var tickCount = 0
-            var isPvcActive = false
-            var sessionSeconds = 0
-            var tickSinceSec = 0
-            var sessionCompletedTriggered = false
-
-            while (isActive) {
-                tickCount++
-                tickSinceSec++
-                if (tickSinceSec >= 62) {
-                    tickSinceSec = 0
-                    if (sessionSeconds < 30) {
-                        sessionSeconds++
-                        if (sessionSeconds >= 30 && !sessionCompletedTriggered) {
-                            sessionCompletedTriggered = true
-                            // Kích hoạt hoàn tất phiên mô phỏng 30s
-                            val now = System.currentTimeMillis()
-                            val completedJson = JSONObject().apply {
-                                put("path", "/ecg_session_completed")
-                                put("timestamp", now)
-                                put("durationSeconds", 30)
-                                put("totalBeats", 38)
-                                put("avgBpm", 76)
-                                put("diagnosisLabel", "Ngoại tâm thu thất (PVC)")
-                                put("aamiClass", "V")
-                                put("classId", 2)
-                                put("confidence", 94.6)
-                                put("latencyMs", 8L)
-                                put("isNormal", false)
-                                put("probabilities", JSONArray(listOf(0.04, 0.02, 0.93, 0.005, 0.005)))
-                                put("classDistribution", JSONObject().apply {
-                                    put("N", 34)
-                                    put("V", 4)
-                                })
-                                put("sampleSnippet", JSONArray(generateSampleBeat(classId = 2)))
-                            }
-                            parseCompletedSession(completedJson)
-                        }
-                    }
-                }
-
-                // Mỗi ~9 giây (khoảng 550 ticks x 16ms), mô phỏng 1 nhịp ngoại tâm thu thất (PVC)
-                if (tickCount % 550 in 1..75) {
-                    isPvcActive = true
-                } else {
-                    isPvcActive = false
-                }
-
-                // Biến thiên BPM nhẹ
-                if ((0..12).random() == 0) {
-                    bpm = (bpm + (-1..1).random()).coerceIn(68, 86)
-                }
-
-                // Sinh điểm sóng ECG
-                val freq = bpm / 60f
-                phase += 0.055f
-                val p = (phase * freq * 2 * Math.PI) % (2 * Math.PI)
-                var y = 0.5f + 0.04f * sin(p).toFloat()
-
-                if (isPvcActive) {
-                    // Hình thái sóng PVC: QRS rộng, vọt cao qua ngưỡng 0.82 và có sóng T âm sâu
-                    if (p in 1.1..1.6) {
-                        y += 0.44f * sin((p - 1.1) / 0.5 * Math.PI).toFloat() // Đạt ~0.89f (vượt ngưỡng 0.82)
-                    } else if (p in 1.6..2.0) {
-                        y -= 0.18f * sin((p - 1.6) / 0.4 * Math.PI).toFloat()
-                    }
-                } else {
-                    // Phức hợp QRS bình thường
-                    if (p in 1.2..1.5) {
-                        y += 0.35f * sin((p - 1.2) / 0.3 * Math.PI).toFloat() // Đạt ~0.78f
-                    } else if (p in 1.1..1.2) {
-                        y -= 0.09f
-                    } else if (p in 1.5..1.6) {
-                        y -= 0.11f
-                    }
-                }
-
-                val normalizedY = y.coerceIn(0.05f, 0.98f)
-                buffer.removeFirst()
-                buffer.addLast(normalizedY)
-
-                val simName = "Galaxy Watch 7 (Mô phỏng)"
-                val currentAi = if (sessionCompletedTriggered) {
-                    _livePacket.value.aiResult
-                } else if (isPvcActive) {
-                    AiDiagnosticResult(
-                        classId = 2,
-                        aamiCategory = "V",
-                        label = "Ngoại tâm thu thất (PVC)",
-                        confidence = 94.2f,
-                        latencyMs = 7L,
-                        isNormal = false,
-                        probabilities = listOf(0.03f, 0.02f, 0.942f, 0.005f, 0.003f),
-                        totalBeatsAnalyzed = (tickCount / 50) + 1
-                    )
-                } else {
-                    AiDiagnosticResult(
-                        classId = 0,
-                        aamiCategory = "N",
-                        label = "Bình thường (Normal)",
-                        confidence = 98.7f,
-                        latencyMs = 8L,
-                        isNormal = true,
-                        probabilities = listOf(0.987f, 0.005f, 0.004f, 0.002f, 0.002f),
-                        totalBeatsAnalyzed = (tickCount / 50) + 1
-                    )
-                }
-
-                val simStatus = when {
-                    sessionCompletedTriggered -> "Hoàn tất phiên đo 30s • Đã lưu vào lịch sử"
-                    isPvcActive -> "CẢNH BÁO: Phát hiện sóng ngoại tâm thu PVC!"
-                    else -> "Mô phỏng phiên đo 30s: ${sessionSeconds}/30s"
-                }
-
-                _livePacket.value = _livePacket.value.copy(
-                    bpm = 0,
-                    accuracy = 3,
-                    isMeasuring = true,
-                    isSimulated = true,
-                    isWatchConnected = true,
-                    connectedDeviceName = simName,
-                    statusMessage = simStatus,
-                    aiResult = currentAi,
-                    waveform = buffer.toList(),
-                    sessionElapsedSeconds = sessionSeconds,
-                    sessionTargetSeconds = 30,
-                    isSessionActive = !sessionCompletedTriggered,
-                    isSessionCompleted = sessionCompletedTriggered
-                )
-                delay(16)
-            }
-        }
+        simulationJob = null
     }
 
     companion object {

@@ -75,11 +75,10 @@ import java.util.Locale
 @Composable
 fun RealtimeRollingEcgMonitor(
     packet: LiveEcgPacket,
-    isSimulating: Boolean,
     modifier: Modifier = Modifier
 ) {
     val isOffBody = packet.isOffBody
-    val isContactActive = packet.isEcgLeadContact || isSimulating || packet.isSimulated
+    val isContactActive = packet.isEcgLeadContact || packet.isSimulated
     val displayBuffer = remember(packet.waveform, packet.isMeasuring, isOffBody, isContactActive) {
         if (packet.isMeasuring && !isOffBody && isContactActive && packet.waveform.isNotEmpty()) {
             packet.waveform
@@ -143,52 +142,22 @@ fun RealtimeRollingEcgMonitor(
             // 1. Tiêu đề & Badges trạng thái
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(if (isAbnormal) AlertRed else samsungEcgOrange)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        val headerTitle = if (packet.bpm > 0 && isContactActive) {
-                            "Nhịp xoang • ❤️ ${packet.bpm} bpm"
-                        } else {
-                            "ĐỒ THỊ ECG THỜI GIAN THỰC"
-                        }
-                        Text(
-                            text = headerTitle,
-                            color = if (packet.bpm > 0 && isContactActive) samsungEcgOrange else TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.3.sp
-                        )
-                        Text(
-                            text = if (isSimulating) "Dòng chảy mô phỏng (Demo 60 FPS)" else "Kênh BioActive Lead I (Galaxy Watch 7)",
-                            color = TextMuted,
-                            fontSize = 10.sp
-                        )
-                    }
-                }
-
-                // Badge tốc độ quét chuẩn y tế
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(samsungEcgOrange.copy(alpha = 0.12f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "25 mm/s • 10 mm/mV",
-                        color = samsungEcgOrange,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (isAbnormal) AlertRed else samsungEcgOrange)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "ĐỒ THỊ SÓNG ECG (LEAD I)",
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.3.sp
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -197,7 +166,7 @@ fun RealtimeRollingEcgMonitor(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(165.dp)
+                    .height(240.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0xFF0A0F1D))
                     .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
@@ -292,7 +261,7 @@ fun RealtimeRollingEcgMonitor(
                     )
 
                     // F. Con trỏ quét phát sáng ở đầu sóng (Leading Pulse Glow Point)
-                    if ((packet.isMeasuring || isSimulating) && !isOffBody && isContactActive) {
+                    if (packet.isMeasuring && !isOffBody && isContactActive) {
                         // Vòng hào quang nhấp nháy theo nhịp tim
                         drawCircle(
                             color = themeColor.copy(alpha = 0.4f),
@@ -404,46 +373,6 @@ fun RealtimeRollingEcgMonitor(
                         fontFamily = FontFamily.Monospace
                     )
                 }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 4. Thanh ghi chú thông số kỹ thuật y khoa
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(CardSurfaceSubtle)
-                    .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Lọc: Butterworth (0.5 - 45 Hz)",
-                    color = TextSecondary,
-                    fontSize = 10.sp
-                )
-                Text(
-                    text = "Lấy mẫu: 360 Hz",
-                    color = TextSecondary,
-                    fontSize = 10.sp
-                )
-                Text(
-                    text = when {
-                        isAbnormal -> "⚠️ LOẠN NHỊP"
-                        isOffBody -> "⚠️ ĐÃ THÁO ĐỒNG HỒ"
-                        !isContactActive -> "Chờ điện cực"
-                        else -> "Đẳng điện ổn định"
-                    },
-                    color = when {
-                        isAbnormal || isOffBody -> AlertRed
-                        !isContactActive -> WarningOrange
-                        else -> HealthyGreen
-                    },
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold
-                )
             }
         }
     }

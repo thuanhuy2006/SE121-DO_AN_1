@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.ArrhythmiaEvent
+import com.example.mobile_app.data.getFriendlyDiagnosis
 import com.example.mobile_app.service.WearableDataReceiver
 import com.example.mobile_app.ui.theme.AlertRed
 import com.example.mobile_app.ui.theme.AlertRedLight
@@ -66,6 +67,14 @@ fun BeatInspectorScreen(
     val normalBaseline = WearableDataReceiver.generateSampleBeat(classId = 0)
     val accentColor = if (event.classId == 2) AlertRed else WarningOrange
     val accentBg = if (event.classId == 2) AlertRedLight else WarningOrangeLight
+    val aamiClass = when (event.classId) {
+        1 -> "S"
+        2 -> "V"
+        3 -> "F"
+        4 -> "Q"
+        else -> "N"
+    }
+    val (friendlyTitle, friendlyDesc) = getFriendlyDiagnosis(aamiClass, event.label)
 
     Column(
         modifier = Modifier
@@ -125,7 +134,7 @@ fun BeatInspectorScreen(
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "Class ID: ${event.classId}",
+                            text = if (event.classId == 0) "Ổn định" else "Cần chú ý",
                             color = VitalCyan,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
@@ -142,7 +151,7 @@ fun BeatInspectorScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = event.label,
+                        text = friendlyTitle,
                         color = accentColor,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -155,7 +164,7 @@ fun BeatInspectorScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(text = "Độ tin cậy mô hình 1D-CNN:", color = TextMuted, fontSize = 12.sp)
+                    Text(text = "Độ tin cậy nhận diện:", color = TextMuted, fontSize = 12.sp)
                     Text(
                         text = "${"%.1f".format(event.confidence)}%",
                         color = TextPrimary,
@@ -168,16 +177,9 @@ fun BeatInspectorScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    val aamiTag = when (event.classId) {
-                        1 -> "[S] Ngoại tâm thu trên thất"
-                        2 -> "[V] Ngoại tâm thu thất"
-                        3 -> "[F] Nhịp kết hợp"
-                        4 -> "[Q] Nhịp chưa phân loại"
-                        else -> "[N] Bình thường"
-                    }
-                    Text(text = "Nhóm phân loại AAMI:", color = TextMuted, fontSize = 12.sp)
+                    Text(text = "Tình trạng nhịp:", color = TextMuted, fontSize = 12.sp)
                     Text(
-                        text = aamiTag,
+                        text = friendlyTitle,
                         color = VitalCyan,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -294,18 +296,14 @@ fun BeatInspectorScreen(
         ) {
             Column {
                 Text(
-                    text = "GHI CHÚ CHUYÊN MÔN Y TẾ",
+                    text = "HƯỚNG DẪN SỨC KHỎE",
                     color = VitalCyan,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (event.classId == 2) {
-                        "Ngoại tâm thu thất (PVC) là nhịp tim phụ phát sinh bất thường từ tâm thất trước khi nhịp xoang thông thường diễn ra. Dạng sóng thể hiện phức hợp QRS giãn rộng và sóng T đảo chiều so với đường cơ sở."
-                    } else {
-                        "Ngoại tâm thu trên thất (SVEB) xuất phát từ tâm nhĩ hoặc nút nhĩ thất trước chu kỳ tim bình thường. Sóng QRS thường giữ được hình dạng hẹp nhưng xuất hiện sớm hơn chu kỳ thông thường."
-                    },
+                    text = friendlyDesc,
                     color = TextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 17.sp

@@ -3,7 +3,7 @@ package com.example.mobile_app.data
 data class AiDiagnosticResult(
     val classId: Int = 0,
     val aamiCategory: String = "N",
-    val label: String = "Bình thường (Normal)",
+    val label: String = "Nhịp tim bình thường",
     val confidence: Float = 0.0f,
     val latencyMs: Long = 0L,
     val isNormal: Boolean = true,
@@ -19,7 +19,7 @@ data class LiveEcgPacket(
     val isSimulated: Boolean = false,
     val isWatchConnected: Boolean = false,
     val connectedDeviceName: String? = null,
-    val statusMessage: String = "Đang chờ kết nối Galaxy Watch 7...",
+    val statusMessage: String = "Đang chờ kết nối đồng hồ...",
     val aiResult: AiDiagnosticResult = AiDiagnosticResult(),
     val waveform: List<Float> = List(360) { 0.5f },
     val isOffBody: Boolean = false,
@@ -39,7 +39,7 @@ data class EcgSessionRecord(
     val durationSeconds: Int = 30,
     val totalBeats: Int = 36,
     val avgBpm: Int = 72,
-    val diagnosisLabel: String = "Nhịp xoang bình thường (Normal)",
+    val diagnosisLabel: String = "Nhịp tim bình thường",
     val aamiClass: String = "N",
     val confidence: Float = 96.5f,
     val isNormal: Boolean = true,
@@ -53,11 +53,42 @@ data class ArrhythmiaEvent(
     val timestamp: Long = System.currentTimeMillis(),
     val timeFormatted: String = "14:32:10",
     val classId: Int = 2,
-    val label: String = "Ngoại tâm thu thất (PVC)",
+    val label: String = "Nhịp tim đập sớm (Lỡ nhịp)",
     val confidence: Float = 94.5f,
     val bpm: Int = 88,
     val waveformSnippet: List<Float> = emptyList()
 )
+
+fun getFriendlyDiagnosis(aamiClass: String, rawLabel: String = ""): Pair<String, String> {
+    return when (aamiClass) {
+        "N" -> {
+            when {
+                rawLabel.contains("chậm", ignoreCase = true) ->
+                    "Nhịp tim chậm" to "Nhịp tim dưới 50 lần/phút. Thường gặp khi đang nghỉ ngơi sâu hoặc ở người có rèn luyện thể thao."
+                rawLabel.contains("nhanh", ignoreCase = true) ->
+                    "Nhịp tim nhanh" to "Nhịp tim trên 100 lần/phút. Bạn hãy ngồi nghỉ ngơi, uống nước và thở đều."
+                rawLabel.contains("đơn lẻ", ignoreCase = true) ->
+                    "Nhịp tim bình thường" to "Tim đập đều đặn, chỉ có 1-2 nhịp phụ nhỏ không đáng kể."
+                else ->
+                    "Nhịp tim bình thường" to "Tim đập đều đặn, không phát hiện dấu hiệu bất thường."
+            }
+        }
+        "V" -> "Nhịp tim đập sớm (Lỡ nhịp)" to "Phát hiện nhịp tim co bóp sớm hơn bình thường (cảm giác hẫng một nhịp). Hãy ngồi nghỉ ngơi thư giãn và hít thở sâu."
+        "S" -> "Nhịp tim nhanh bất thường" to "Phát hiện nhịp tim đập nhanh xuất phát sớm từ tâm nhĩ. Hãy ngồi nghỉ ngơi thư giãn."
+        "F" -> "Nhịp tim hỗn hợp" to "Phát hiện nhịp tim phối hợp bất thường giữa các buồng tim."
+        "Q" -> "Chưa xác định được nhịp" to "Tín hiệu tim chưa rõ ràng để xác định loại nhịp tim."
+        "I" -> "Tín hiệu bị nhiễu" to "Tay bị rung hoặc mất tiếp xúc. Vui lòng giữ yên ngón tay và đo lại."
+        else -> {
+            if (rawLabel.contains("bình thường", ignoreCase = true) || rawLabel.contains("xoang", ignoreCase = true)) {
+                "Nhịp tim bình thường" to "Tim đập đều đặn, khỏe mạnh."
+            } else if (rawLabel.contains("ngoại tâm thu", ignoreCase = true)) {
+                "Nhịp tim đập sớm (Lỡ nhịp)" to "Phát hiện nhịp tim co bóp sớm. Hãy ngồi nghỉ ngơi thư giãn."
+            } else {
+                "Cần theo dõi thêm" to "Phát hiện nhịp tim có dấu hiệu bất thường, hãy theo dõi thêm."
+            }
+        }
+    }
+}
 
 data class DailyHeartSummary(
     val minBpm: Int = 58,

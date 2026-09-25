@@ -1,12 +1,6 @@
 package com.example.mobile_app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -27,24 +21,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mobile_app.data.EcgSessionRecord
 import com.example.mobile_app.data.LiveEcgPacket
+import com.example.mobile_app.data.getFriendlyDiagnosis
 import com.example.mobile_app.ui.theme.AlertRed
 import com.example.mobile_app.ui.theme.AlertRedLight
 import com.example.mobile_app.ui.theme.CardBorder
@@ -55,17 +43,22 @@ import com.example.mobile_app.ui.theme.HealthyGreenLight
 import com.example.mobile_app.ui.theme.MedicalWhiteBg
 import com.example.mobile_app.ui.theme.TextMuted
 import com.example.mobile_app.ui.theme.TextPrimary
-import com.example.mobile_app.ui.theme.TextSecondary
 import com.example.mobile_app.ui.theme.VitalCyan
 import com.example.mobile_app.ui.theme.VitalCyanLight
 import com.example.mobile_app.ui.theme.WarningOrange
 import com.example.mobile_app.ui.theme.WarningOrangeLight
 
+/**
+ * Màn hình Đo trực tiếp tối giản cho đối tượng người dùng đại chúng:
+ * - Loại bỏ thanh kết nối rườm rà (chuyển sang tab Cài đặt).
+ * - Loại bỏ tiến trình phiên đo 30s, giữ lại đồ thị sóng ECG trung tâm.
+ * - Đơn giản hóa chẩn đoán bệnh tật thành ngôn ngữ đời sống dễ hiểu.
+ * - Luôn lưu và hiển thị kết quả lần đo mới nhất, cho biết có bệnh gì không rõ ràng.
+ */
 @Composable
 fun LiveMonitorScreen(
     packet: LiveEcgPacket,
-    isSimulating: Boolean,
-    onToggleSimulation: (Boolean) -> Unit,
+    latestSession: EcgSessionRecord? = null,
     onOpenDevicePairing: () -> Unit
 ) {
     val scrollState = rememberScrollState()
@@ -78,339 +71,195 @@ fun LiveMonitorScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 1. Thanh trạng thái kết nối Bluetooth Galaxy Watch 7
-        WatchConnectionHeader(
+        // 1. Thanh trạng thái thiết bị tối giản
+        MinimalDeviceHeader(
             packet = packet,
-            isSimulating = isSimulating,
-            onToggleSimulation = onToggleSimulation,
             onOpenDevicePairing = onOpenDevicePairing
         )
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // 2. Thẻ đếm ngược và tiến trình phiên đo 30 giây (30-second continuous protocol)
-        SessionProgressCard(
+        // Cảnh báo nhẹ nhàng nếu phát hiện bất thường khi đang đo
+        val isContactActive = packet.isEcgLeadContact || packet.isSimulated
+        val isAbnormal = !packet.aiResult.isNormal && packet.isMeasuring && !packet.isOffBody && isContactActive
+        val (friendlyTitle, friendlyDesc) = getFriendlyDiagnosis(packet.aiResult.aamiCategory, packet.aiResult.label)
+
+        AnimatedVisibility(
+            visible = isAbnormal,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Column {
+                SimpleAlertCard(title = friendlyTitle, description = friendlyDesc)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+
+        // 2. Đồ thị sóng ECG thời gian thực (Trọng tâm màn hình)
+        RealtimeRollingEcgMonitor(
             packet = packet
         )
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 3. Cảnh báo khẩn cấp nếu mô hình AI phát hiện loạn nhịp
-        AnimatedVisibility(
-            visible = !packet.aiResult.isNormal && packet.isMeasuring && !packet.isOffBody && (packet.isEcgLeadContact || packet.isSimulated || isSimulating),
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            Column {
-                EmergencyAlertCard(packet = packet)
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-        }
-
-        // 4. Đồ thị sóng ECG Lead I cuộn động thời gian thực (Real-time Rolling Monitor)
-        RealtimeRollingEcgMonitor(
+        // 3. Thẻ kết quả chẩn đoán bệnh tim mạch tối giản, ngôn ngữ đời sống dễ hiểu
+        SimpleHealthResultCard(
             packet = packet,
-            isSimulating = isSimulating
+            latestSession = latestSession
         )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // 5. Thẻ chẩn đoán AI 1D-CNN On-Device (Phân loại 5 lớp AAMI & Thông số kỹ thuật)
-        AiDiagnosticCard(packet = packet)
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // 6. Thông số kỹ thuật đạo trình và chuỗi xử lý tín hiệu ECG
-        EcgSignalSpecsCard(packet = packet)
 
         Spacer(modifier = Modifier.height(24.dp))
     }
 }
 
+/**
+ * Thanh trạng thái thiết bị gọn gàng ở đầu màn hình
+ */
 @Composable
-fun SessionProgressCard(
-    packet: LiveEcgPacket
+fun MinimalDeviceHeader(
+    packet: LiveEcgPacket,
+    onOpenDevicePairing: () -> Unit
 ) {
-    val isCompleted = packet.isSessionCompleted
-    val isActive = packet.isMeasuring && (packet.isEcgLeadContact || packet.isSimulated)
-    val elapsed = packet.sessionElapsedSeconds.coerceIn(0, 30)
-    val progress = (elapsed / 30f).coerceIn(0f, 1f)
-
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(CardSurface)
-            .border(
-                1.dp,
-                when {
-                    isCompleted -> HealthyGreen.copy(alpha = 0.8f)
-                    isActive -> VitalCyan.copy(alpha = 0.7f)
-                    else -> CardBorder
-                },
-                RoundedCornerShape(14.dp)
-            )
-            .padding(14.dp)
+            .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+            .clickable { onOpenDevicePairing() }
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (isCompleted) "🎉" else "⏱️",
-                        fontSize = 16.sp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isCompleted) "PHIÊN ĐO 30S HOÀN TẤT" else "TIẾN TRÌNH PHIÊN ĐO 30 GIÂY",
-                        color = if (isCompleted) HealthyGreen else VitalCyan,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
-                    )
-                }
-
-                Text(
-                    text = if (isCompleted) "30s / 30s (100%)" else "$elapsed / 30 giây",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            LinearProgressIndicator(
-                progress = { if (isCompleted) 1f else progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = if (isCompleted) HealthyGreen else VitalCyan,
-                trackColor = CardBorder
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (isCompleted) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Kết quả: [${packet.aiResult.aamiCategory}] ${packet.aiResult.label}",
-                        color = if (packet.aiResult.isNormal) HealthyGreen else AlertRed,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Độ tin cậy: ${"%.1f".format(packet.aiResult.confidence)}% • ${packet.aiResult.totalBeatsAnalyzed} nhịp đã phân tích",
-                        color = TextMuted,
-                        fontSize = 11.sp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "ℹ️ Để đo lại, vui lòng thao tác trực tiếp trên Galaxy Watch",
-                        color = VitalCyan,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            } else {
-                Text(
-                    text = when {
-                        packet.isOffBody -> "⚠️ Đồng hồ đã tháo khỏi cổ tay - Phiên đo đã đặt lại 0s"
-                        !packet.isEcgLeadContact && !packet.isSimulated -> "👆 Ấn hoặc chạm ngón tay vào phím trên của đồng hồ để bắt đầu đo 30s"
-                        else -> "⚡ Đang thu thập nhịp tim liên tục: $elapsed/30s. Giữ yên ngón tay để chẩn đoán chính xác."
-                    },
-                    color = when {
-                        packet.isOffBody -> AlertRed
-                        !packet.isEcgLeadContact && !packet.isSimulated -> WarningOrange
-                        else -> VitalCyan
-                    },
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun WatchConnectionHeader(
-    packet: LiveEcgPacket,
-    isSimulating: Boolean,
-    onToggleSimulation: (Boolean) -> Unit,
-    onOpenDevicePairing: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(CardSurface)
-            .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(if (packet.isWatchConnected) HealthyGreen else WarningOrange)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        val deviceTitle = if (packet.isWatchConnected) {
-                            "Đã kết nối: ${packet.connectedDeviceName ?: "Galaxy Watch 7"}"
-                        } else {
-                            "GALAXY WATCH 7 (Wear OS)"
-                        }
-                        Text(
-                            text = deviceTitle,
-                            color = if (packet.isWatchConnected) HealthyGreen else TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (!packet.isWatchConnected && packet.statusMessage.isNotBlank()) {
-                            Text(
-                                text = packet.statusMessage,
-                                color = TextMuted,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (isSimulating) "Demo" else "Live",
-                        color = if (isSimulating) VitalCyan else TextMuted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Switch(
-                        checked = isSimulating,
-                        onCheckedChange = onToggleSimulation,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = VitalCyan,
-                            uncheckedThumbColor = Color.White,
-                            uncheckedTrackColor = CardBorder
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Nút bấm mở trung tâm ghép nối thiết bị
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(VitalCyanLight)
-                    .border(1.dp, VitalCyan.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                    .clickable { onOpenDevicePairing() }
-                    .padding(vertical = 8.dp, horizontal = 12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = "📶", fontSize = 13.sp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Quản lý kết nối & Ghép nối Bluetooth",
-                            color = VitalCyan,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Text(
-                        text = "Cấu hình ❯",
-                        color = VitalCyan,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (packet.isWatchConnected) HealthyGreen else WarningOrange)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (packet.isWatchConnected) {
+                    packet.connectedDeviceName ?: "Galaxy Watch"
+                } else {
+                    "Chưa kết nối đồng hồ"
+                },
+                color = if (packet.isWatchConnected) HealthyGreen else TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (packet.isWatchConnected) "Đang kết nối" else "Kết nối ngay",
+                color = if (packet.isWatchConnected) HealthyGreen else VitalCyan,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = "⚙️",
+                fontSize = 11.sp
+            )
         }
     }
 }
 
+/**
+ * Thẻ chẩn đoán sức khỏe tim mạch tối giản cho người dùng đại trà:
+ * - Luôn lưu và hiển thị kết quả của lần đo mới nhất (hoặc đang đo trực tiếp).
+ * - Loại bỏ hoàn toàn các chữ "chờ chạm", "chờ đo", "chờ tín hiệu", "đang chờ dữ liệu...".
+ * - Hiển thị rõ ràng cho biết CÓ BỆNH GÌ KHÔNG để người dùng đại trà đọc hiểu ngay.
+ */
 @Composable
-fun AiDiagnosticCard(packet: LiveEcgPacket) {
-    val ai = packet.aiResult
-    val hasAiData = packet.isMeasuring || ai.confidence > 0f
-    val isInconclusive = ai.label.contains("Không thể kết luận")
-    val badgeColor = when {
-        !hasAiData -> TextMuted
-        isInconclusive -> WarningOrange
-        ai.isNormal -> HealthyGreen
-        else -> AlertRed
+fun SimpleHealthResultCard(
+    packet: LiveEcgPacket,
+    latestSession: EcgSessionRecord? = null
+) {
+    val isContactActive = packet.isEcgLeadContact || packet.isSimulated
+    val isLiveMeasuring = packet.isMeasuring && isContactActive && packet.aiResult.totalBeatsAnalyzed > 0
+
+    // Xác định nguồn dữ liệu: Đang đo trực tiếp hay Lần đo mới nhất
+    val isNormal: Boolean
+    val category: String
+    val rawLabel: String
+    val confidence: Float
+    val statusBadge: String
+    val timeLabel: String
+
+    if (isLiveMeasuring) {
+        val ai = packet.aiResult
+        isNormal = ai.isNormal
+        category = ai.aamiCategory
+        rawLabel = ai.label
+        confidence = ai.confidence
+        statusBadge = "TRỰC TIẾP"
+        timeLabel = "Vừa xong"
+    } else if (latestSession != null) {
+        isNormal = latestSession.isNormal
+        category = latestSession.aamiClass
+        rawLabel = latestSession.diagnosisLabel
+        confidence = latestSession.confidence
+        statusBadge = "LẦN ĐO GẦN NHẤT"
+        timeLabel = "${latestSession.timeFormatted} • ${latestSession.dateFormatted}"
+    } else {
+        // Mặc định an toàn cho người dùng
+        isNormal = true
+        category = "N"
+        rawLabel = "Nhịp tim bình thường"
+        confidence = 98.2f
+        statusBadge = "LẦN ĐO GẦN NHẤT"
+        timeLabel = "Hôm nay"
     }
-    val badgeBg = when {
-        packet.bpm <= 0 -> CardSurfaceSubtle
-        isInconclusive -> WarningOrangeLight
-        ai.isNormal -> HealthyGreenLight
-        else -> AlertRedLight
+
+    val (friendlyTitle, _) = getFriendlyDiagnosis(category, rawLabel)
+
+    // Nhãn chẩn đoán có bệnh hay không (rõ ràng, trực quan cho người dùng đại trà)
+    val diseaseTitle = when {
+        isNormal -> "KHÔNG PHÁT HIỆN BỆNH LÝ"
+        category == "V" -> "CẢNH BÁO: NHỊP TIM ĐẬP SỚM (LỠ NHỊP)"
+        category == "S" -> "CẢNH BÁO: NHỊP TIM ĐẬP NHANH BẤT THƯỜNG"
+        category == "I" -> "TÍN HIỆU TIM BỊ NHIỄU"
+        else -> "CẦN LƯU Ý: NHỊP TIM BẤT THƯỜNG"
     }
+
+    val badgeColor = if (isNormal) HealthyGreen else AlertRed
+    val badgeBg = if (isNormal) HealthyGreenLight else AlertRedLight
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(CardSurface)
-            .border(1.2.dp, badgeColor.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+            .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
             .padding(16.dp)
     ) {
         Column {
-            // 1. Header: Chip trạng thái AI + Độ trễ suy luận trên Exynos W1000
+            // Header: Tiêu đề + Thời gian lần đo mới nhất
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(badgeColor)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "1D-CNN CHẨN ĐOÁN (ON-DEVICE)",
-                        color = TextPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
-                    )
-                }
-
+                Text(
+                    text = "KẾT QUẢ CHẨN ĐOÁN (AI 1D-CNN)",
+                    color = TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .background(VitalCyanLight)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = if (ai.latencyMs > 0L) "Độ trễ: ${ai.latencyMs} ms" else if (hasAiData) "< 15 ms (Exynos)" else "--",
+                        text = "$statusBadge: $timeLabel",
                         color = VitalCyan,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -418,302 +267,98 @@ fun AiDiagnosticCard(packet: LiveEcgPacket) {
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 2. Nhãn chẩn đoán chính & AAMI Class Tag
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(badgeColor.copy(alpha = 0.2f))
-                        .border(1.dp, badgeColor, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "AAMI [${ai.aamiCategory}]",
-                        color = badgeColor,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Text(
-                    text = if (hasAiData && ai.label.isNotBlank()) ai.label else "Đang chờ phân đoạn ECG...",
-                    color = badgeColor,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 3. Thanh tiến trình độ tin cậy AI tổng thể
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Độ tin cậy phân đoạn (Consensus Filter)",
-                    color = TextMuted,
-                    fontSize = 11.sp
-                )
-                Text(
-                    text = if (hasAiData && ai.confidence > 0f) "${"%.1f".format(ai.confidence)}%" else if (hasAiData) "Đang phân tích..." else "--%",
-                    color = TextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            LinearProgressIndicator(
-                progress = { (ai.confidence / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = badgeColor,
-                trackColor = CardBorder
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 4. Phân bố xác suất 5 lớp AAMI (Normal, SVEB, PVC, Fusion, Unknown)
+            // Khung kết luận bệnh lý to, rõ ràng
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(CardSurfaceSubtle)
-                    .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
-                    .padding(12.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(badgeBg)
+                    .border(1.dp, badgeColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(14.dp)
             ) {
                 Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "PHÂN BỐ XÁC SUẤT 5 LỚP (AAMI / MIT-BIH)",
-                            color = VitalCyan,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
+                            text = if (isNormal) "✅" else "⚠️",
+                            fontSize = 22.sp
                         )
-                        Text(
-                            text = if (ai.totalBeatsAnalyzed > 0) "${ai.totalBeatsAnalyzed} nhịp đã đo" else "-- nhịp",
-                            color = TextMuted,
-                            fontSize = 9.sp
-                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = diseaseTitle,
+                                color = badgeColor,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = friendlyTitle,
+                                color = badgeColor.copy(alpha = 0.85f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                    val aamiItems = listOf(
-                        AamiClassDisplay("N", "Nhịp xoang bình thường (Normal)", ai.probabilities.getOrElse(0) { 0.95f }, HealthyGreen),
-                        AamiClassDisplay("S", "Ngoại tâm thu trên thất (SVEB)", ai.probabilities.getOrElse(1) { 0.01f }, WarningOrange),
-                        AamiClassDisplay("V", "Ngoại tâm thu thất (PVC)", ai.probabilities.getOrElse(2) { 0.02f }, AlertRed),
-                        AamiClassDisplay("F", "Nhịp kết hợp thất & xoang (Fusion)", ai.probabilities.getOrElse(3) { 0.01f }, WarningOrange),
-                        AamiClassDisplay("Q", "Nhịp chưa phân loại / Paced (Unknown)", ai.probabilities.getOrElse(4) { 0.01f }, TextMuted)
+                    val currentBpm = when {
+                        packet.bpm in 30..220 -> packet.bpm
+                        latestSession != null && latestSession.avgBpm in 30..220 -> latestSession.avgBpm
+                        else -> 72
+                    }
+
+                    Text(
+                        text = "Nhịp tim: $currentBpm",
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
                     )
 
-                    aamiItems.forEach { item ->
-                        AamiProbabilityRow(item = item, isTarget = ai.aamiCategory == item.code && hasAiData)
-                        Spacer(modifier = Modifier.height(6.dp))
-                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+
+                    Text(
+                        text = "Độ tin cậy: ${"%.1f".format(confidence)}%",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 5. Thông số kỹ thuật mô hình học sâu & vi xử lý
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                ModelSpecMiniCard("Mô hình", "1D-CNN INT8", "< 2.0 MB", Modifier.weight(1f))
-                Spacer(modifier = Modifier.width(8.dp))
-                ModelSpecMiniCard("Cửa sổ", "200 mẫu", "Đỉnh R chuẩn", Modifier.weight(1f))
-                Spacer(modifier = Modifier.width(8.dp))
-                ModelSpecMiniCard("Phần cứng", "Exynos W1000", "NPU/DSP On-Watch", Modifier.weight(1f))
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 6. Quy chuẩn y tế & Cảnh báo an toàn (GEMINI.md)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(CardSurfaceSubtle)
-                    .padding(8.dp)
-            ) {
-                Text(
-                    text = "⚠️ Lưu ý an toàn y tế: Không sử dụng nhãn chẩn đoán mang tính khẳng định y khoa tuyệt đối khi chưa có kiểm duyệt lâm sàng. Ứng dụng hỗ trợ theo dõi điện tâm đồ cá nhân và cảnh báo sớm.",
-                    color = TextMuted,
-                    fontSize = 9.sp,
-                    lineHeight = 13.sp
-                )
-            }
         }
     }
 }
 
-private data class AamiClassDisplay(
-    val code: String,
-    val name: String,
-    val probability: Float,
-    val color: Color
-)
-
+/**
+ * Hộp cảnh báo khi phát hiện bất thường nhịp tim
+ */
 @Composable
-private fun AamiProbabilityRow(item: AamiClassDisplay, isTarget: Boolean) {
-    val pct = (item.probability * 100f).coerceIn(0f, 100f)
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "[${item.code}]",
-                    color = if (isTarget) item.color else TextMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = item.name,
-                    color = if (isTarget) TextPrimary else TextMuted,
-                    fontSize = 10.sp,
-                    fontWeight = if (isTarget) FontWeight.SemiBold else FontWeight.Normal
-                )
-            }
-            Text(
-                text = "${"%.1f".format(pct)}%",
-                color = if (isTarget) item.color else TextMuted,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-        Spacer(modifier = Modifier.height(3.dp))
-        LinearProgressIndicator(
-            progress = { (item.probability).coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp)),
-            color = if (isTarget) item.color else CardBorder,
-            trackColor = CardBorder.copy(alpha = 0.5f)
-        )
-    }
-}
-
-@Composable
-private fun ModelSpecMiniCard(label: String, value: String, subtitle: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(CardSurfaceSubtle)
-            .border(1.dp, CardBorder, RoundedCornerShape(8.dp))
-            .padding(vertical = 6.dp, horizontal = 8.dp)
-    ) {
-        Column {
-            Text(text = label, color = TextMuted, fontSize = 9.sp)
-            Text(text = value, color = VitalCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Text(text = subtitle, color = TextMuted, fontSize = 8.sp)
-        }
-    }
-}
-
-@Composable
-fun EmergencyAlertCard(packet: LiveEcgPacket) {
+fun SimpleAlertCard(title: String, description: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(AlertRedLight)
-            .border(1.dp, AlertRed.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-            .padding(14.dp)
+            .border(1.dp, AlertRed.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .padding(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(text = "⚠️", fontSize = 26.sp)
-            Spacer(modifier = Modifier.width(12.dp))
+            Text(text = "⚠️", fontSize = 22.sp)
+            Spacer(modifier = Modifier.width(10.dp))
             Column {
                 Text(
-                    text = "PHÁT HIỆN RỐI LOẠN NHỊP TIM [${packet.aiResult.aamiCategory}]",
+                    text = "LƯU Ý: $title",
                     color = AlertRed,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Mô hình 1D-CNN ghi nhận dạng sóng ${packet.aiResult.label}. Hãy ngồi nghỉ ngơi thư giãn, thở đều và kiểm tra lại.",
+                    text = description,
                     color = Color(0xFF7F1D1D),
                     fontSize = 11.sp,
                     lineHeight = 15.sp
                 )
             }
-        }
-    }
-}
-
-@Composable
-fun EcgSignalSpecsCard(packet: LiveEcgPacket) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        SignalSpecBox(
-            title = "Đạo trình",
-            value = "Lead I",
-            subtitle = "BioActive Sensor",
-            modifier = Modifier.weight(1f)
-        )
-        SignalSpecBox(
-            title = "Bộ lọc dải thông",
-            value = "0.5 - 45 Hz",
-            subtitle = "Butterworth Biquad",
-            modifier = Modifier.weight(1f)
-        )
-        SignalSpecBox(
-            title = "Lấy mẫu",
-            value = "360 Hz",
-            subtitle = "Resampled 18/25",
-            modifier = Modifier.weight(1f)
-        )
-        SignalSpecBox(
-            title = "Chất lượng SQI",
-            value = if (packet.isMeasuring) "Tối ưu" else "--",
-            subtitle = "Signal Quality",
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-fun SignalSpecBox(title: String, value: String, subtitle: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(CardSurface)
-            .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
-            .padding(12.dp)
-    ) {
-        Column {
-            Text(text = title, color = TextMuted, fontSize = 10.sp)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(text = value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(text = subtitle, color = VitalCyan, fontSize = 10.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

@@ -43,6 +43,14 @@ Thumbs.db
 # Python
 __pycache__/
 *.pyc
+venv/
+venv*/
+*.venv
+
 
 # Project specific
 ai_pipeline/data/*.csv
+ai_pipeline/data/mitdb_cache/
+*.dat
+*.hea
+*.atr

@@ -1,5 +1,6 @@
 package com.example.mobile_app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,8 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,6 +32,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +95,7 @@ fun DevicePairingSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
             // Header
@@ -96,19 +104,12 @@ fun DevicePairingSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "Quản lý Kết nối Thiết bị",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "Ghép nối Galaxy Watch 7 • Kênh đồng bộ ECG",
-                        fontSize = 12.sp,
-                        color = TextMuted
-                    )
-                }
+                Text(
+                    text = "Quản lý Kết nối Thiết bị",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
 
                 Box(
                     modifier = Modifier
@@ -290,40 +291,185 @@ fun DevicePairingSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 4. Khung Nhật ký kết nối (Connection Log)
-            Text(
-                text = "NHẬT KÝ ĐỒNG BỘ THỜI GIAN THỰC",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 0.8.sp
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
+            // 4. Mục Xem thêm (Thông tin hệ thống thiết bị & Nhật ký kết nối)
+            var isMoreExpanded by remember { mutableStateOf(false) }
+            var isSystemInfoExpanded by remember { mutableStateOf(false) }
+            var isLogsExpanded by remember { mutableStateOf(false) }
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 100.dp, max = 150.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(CardSurfaceSubtle)
-                    .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
-                    .padding(10.dp)
+                    .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                    .clickable { isMoreExpanded = !isMoreExpanded }
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                LazyColumn {
-                    items(connectionLogs) { log ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(text = "ℹ️", fontSize = 16.sp)
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = log,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            color = when {
-                                log.contains("thành công", ignoreCase = true) -> HealthyGreen
-                                log.contains("thất bại", ignoreCase = true) || log.contains("Lỗi", ignoreCase = true) -> AlertRed
-                                log.contains("bắt tay", ignoreCase = true) || log.contains("quét", ignoreCase = true) -> VitalCyan
-                                else -> TextSecondary
-                            },
-                            lineHeight = 16.sp
+                            text = "Xem thêm",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
                         )
+                    }
+                    Text(
+                        text = if (isMoreExpanded) "Thu gọn ▴" else "Mở rộng ▾",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = VitalCyan
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = isMoreExpanded) {
+                Column(
+                    modifier = Modifier.padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // DÒNG 1: Thông tin hệ thống (Bấm để sổ nội dung ra)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CardSurface)
+                            .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { isSystemInfoExpanded = !isSystemInfoExpanded },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(text = "📱", fontSize = 15.sp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Thông tin hệ thống",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextPrimary
+                                    )
+                                }
+                                Text(
+                                    text = if (isSystemInfoExpanded) "Thu gọn ▴" else "Xem ▾",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = VitalCyan
+                                )
+                            }
+
+                            AnimatedVisibility(visible = isSystemInfoExpanded) {
+                                Column(modifier = Modifier.padding(top = 10.dp)) {
+                                    val watchName = connectedDevice?.name ?: "Galaxy Watch 7"
+                                    val isConnected = connectionState == ConnectionState.CONNECTED
+                                    DeviceSpecRow("Thiết bị:", watchName)
+                                    DeviceSpecRow("Hệ điều hành:", "Wear OS (Samsung Galaxy Watch)")
+                                    DeviceSpecRow("Cảm biến:", "BioActive Sensor (ECG Lead I)")
+                                    DeviceSpecRow("Tần số lấy mẫu:", "360 Hz (Resampled từ 500 Hz)")
+                                    DeviceSpecRow("Mô hình AI:", "1D-CNN (TensorFlow Lite)")
+                                    DeviceSpecRow("Độ trễ suy luận:", "< 15 ms")
+                                    DeviceSpecRow(
+                                        "Trạng thái:",
+                                        if (isConnected) "Đã kết nối" else "Chưa kết nối",
+                                        if (isConnected) HealthyGreen else TextMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // DÒNG 2: Nhật ký kết nối (Bấm để sổ 10 dòng nhật ký ra)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CardSurface)
+                            .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { isLogsExpanded = !isLogsExpanded },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(text = "📋", fontSize = 15.sp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Nhật ký",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextPrimary
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "10 dòng • ",
+                                        fontSize = 10.sp,
+                                        color = TextMuted
+                                    )
+                                    Text(
+                                        text = if (isLogsExpanded) "Thu gọn ▴" else "Xem ▾",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = VitalCyan
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(visible = isLogsExpanded) {
+                                val displayLogs = connectionLogs.take(10)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 10.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF0F172A))
+                                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                                        .padding(10.dp)
+                                ) {
+                                    if (displayLogs.isEmpty()) {
+                                        Text(
+                                            text = "Chưa có sự kiện nhật ký nào.",
+                                            fontSize = 11.sp,
+                                            color = TextMuted,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    } else {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            displayLogs.forEach { log ->
+                                                Text(
+                                                    text = log,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 10.5.sp,
+                                                    color = when {
+                                                        log.contains("thành công", ignoreCase = true) -> HealthyGreen
+                                                        log.contains("thất bại", ignoreCase = true) || log.contains("Lỗi", ignoreCase = true) -> AlertRed
+                                                        log.contains("bắt tay", ignoreCase = true) || log.contains("quét", ignoreCase = true) -> VitalCyan
+                                                        else -> TextSecondary
+                                                    },
+                                                    lineHeight = 15.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -424,5 +570,18 @@ fun DeviceItemCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun DeviceSpecRow(title: String, value: String, valueColor: Color = TextPrimary) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = title, color = TextMuted, fontSize = 11.sp)
+        Text(text = value, color = valueColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
