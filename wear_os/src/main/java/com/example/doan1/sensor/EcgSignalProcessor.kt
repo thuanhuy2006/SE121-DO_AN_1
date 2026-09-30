@@ -283,8 +283,8 @@ class EcgSignalProcessor(
         val energyThresh = max(0.0006f, runningNoiseEnergy + 0.28f * (runningPeakEnergy - runningNoiseEnergy))
         val timeSinceLast = timestampMs - lastPeakTimeMs
 
-        // Thời kỳ trơ sinh lý khi đo ECG tĩnh: >= 440 ms (chặn hoàn toàn sóng T xảy ra ở 250-380 ms)
-        if (mwi > energyThresh && timeSinceLast >= 440L) {
+        // Thời kỳ trơ sinh lý khi đo ECG: >= 300 ms (hỗ trợ phát hiện nhịp tim lên tới 200 BPM)
+        if (mwi > energyThresh && timeSinceLast >= 300L) {
             // Cửa sổ tìm đỉnh cực đại: 36 mẫu (~100 ms tại 360 Hz)
             val searchStart = max(0, sampleHistory.size - 36)
             val searchEnd = sampleHistory.size - 1
@@ -312,7 +312,7 @@ class EcgSignalProcessor(
                 // Cập nhật nhịp tim BPM tức thời từ khoảng R-R
                 if (lastPeakTimeMs > 0L) {
                     val interval = timeSinceLast
-                    if (interval in 380..1600) {
+                    if (interval in 300..2000) {
                         if (rrIntervals.size >= 8) rrIntervals.removeFirst()
                         rrIntervals.addLast(interval)
 
@@ -320,11 +320,11 @@ class EcgSignalProcessor(
                         val sorted = rrIntervals.sorted()
                         val medianInterval = sorted[sorted.size / 2]
                         if (medianInterval > 0) {
-                            val instantBpm = (60000.0 / medianInterval).toInt().coerceIn(50, 130)
+                            val instantBpm = (60000.0 / medianInterval).toInt().coerceIn(30, 200)
                             currentBpm = if (currentBpm <= 0) {
                                 instantBpm
                             } else {
-                                (0.75f * currentBpm + 0.25f * instantBpm).toInt().coerceIn(50, 130)
+                                (0.75f * currentBpm + 0.25f * instantBpm).toInt().coerceIn(30, 200)
                             }
                         }
                     }

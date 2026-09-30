@@ -1,11 +1,18 @@
 package com.example.doan1.sensor
 
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.example.doan1.presentation.MainActivity
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -195,6 +202,11 @@ class HeartRateSensorManager(private val context: Context) :
 
     private val samsungEcgListener = object : HealthTracker.TrackerEventListener {
         override fun onDataReceived(dataPoints: List<DataPoint>) {
+            // Khi người dùng đã đo xong (đang ở màn hình kết quả): NGẮT NGƯNG ĐO TIẾP!
+            if (_heartRateData.value.isSessionCompleted) {
+                return
+            }
+
             var contactDetected = false
             val currentTime = System.currentTimeMillis()
 
@@ -221,8 +233,8 @@ class HeartRateSensorManager(private val context: Context) :
                 lastEventTimeMs = currentTime
 
                 val hr = _heartRateData.value
-                // TỰ ĐỘNG BẮT ĐẦU ĐO MỚI HOẶC PHỤC HỒI KHI TIẾP XÚC LẠI NÚT HOME:
-                if (!wasLeadContact || (wasCompleted && !wasLeadContact) || (!wasCompleted && !hr.isSessionActive && sessionJob?.isActive != true)) {
+                // Chỉ bắt đầu phiên đo mới nếu chưa hoàn tất đo trước đó
+                if (!wasLeadContact || (!wasCompleted && !hr.isSessionActive && sessionJob?.isActive != true)) {
                     if (hr.isSessionActive && hr.sessionElapsedSeconds > 0 && !wasCompleted) {
                         // Người dùng chạm lại trong thời gian ân hạn (< 2.5s): Tiếp tục phiên đo hiện tại mà không reset về 0s!
                         _heartRateData.value = hr.copy(
@@ -302,6 +314,24 @@ class HeartRateSensorManager(private val context: Context) :
         }
     }
 
+    var isCharging: Boolean = false
+        private set
+
+    private val powerReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, intent: android.content.Intent?) {
+            when (intent?.action) {
+                android.content.Intent.ACTION_POWER_CONNECTED -> {
+                    Log.i(TAG, "Đồng hồ cắm sạc pin -> Kích hoạt chế độ tiết kiệm năng lượng tối đa")
+                    enterChargingMode()
+                }
+                android.content.Intent.ACTION_POWER_DISCONNECTED -> {
+                    Log.i(TAG, "Đồng hồ đã ngắt sạc pin")
+                    exitChargingMode()
+                }
+            }
+        }
+    }
+
     init {
         repeat(maxPoints) { fallbackBuffer.add(0.5f) }
         signalProcessor.onBeatSegmented = { beat200 ->
@@ -318,12 +348,191 @@ class HeartRateSensorManager(private val context: Context) :
             }
         }
         messageClient.addListener(this)
-        refreshConnectedNodes()
-        startBluetoothServer()
-        startHeartbeatSender()
+        try {
+            val filter = android.content.IntentFilter().apply {
+                addAction(android.content.Intent.ACTION_POWER_CONNECTED)
+                addAction(android.content.Intent.ACTION_POWER_DISCONNECTED)
+            }
+            context.registerReceiver(powerReceiver, filter)
+        } catch (_: Exception) {}
+
+        isCharging = isDeviceCharging()
+        if (isCharging) {
+            enterChargingMode()
+        }
+    }
+
+    fun isDeviceCharging(): Boolean {
+        return try {
+            val ifilter = android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)
+            val batteryStatus = context.registerReceiver(null, ifilter)
+            val status = batteryStatus?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+            status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                   status == android.os.BatteryManager.BATTERY_STATUS_FULL
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun enterChargingMode() {
+        isCharging = true
+        stopSamsungEcgTracker()
+        pauseBackgroundJobs()
+        _heartRateData.value = _heartRateData.value.copy(
+            bpm = 0,
+            isMeasuring = false,
+            isOffBody = true,
+            isEcgLeadContact = false,
+            isSessionActive = false,
+            statusMessage = "Đang sạc pin • Tạm dừng cảm biến"
+        )
+        broadcastMeasurementState()
+    }
+
+    fun exitChargingMode() {
+        isCharging = false
+        if (!_heartRateData.value.isOffBody) {
+            startListening()
+        } else {
+            _heartRateData.value = _heartRateData.value.copy(
+                statusMessage = "Đã ngắt sạc • Đeo vào tay để đo ECG"
+            )
+            broadcastMeasurementState()
+        }
+    }
+
+    fun pauseBackgroundJobs() {
+        streamJob?.cancel()
+        streamJob = null
+        inferenceJob?.cancel()
+        inferenceJob = null
+        waveformJob?.cancel()
+        waveformJob = null
+        watchdogJob?.cancel()
+        watchdogJob = null
+    }
+
+    fun onResume() {
+        isCharging = isDeviceCharging()
+        if (!isCharging) {
+            refreshConnectedNodes()
+            startBluetoothServer()
+            startHeartbeatSender()
+            if (!_heartRateData.value.isOffBody && !_heartRateData.value.isSessionCompleted) {
+                startListening()
+            }
+        }
+    }
+
+    fun onPause() {
+        pauseBackgroundJobs()
+    }
+
+    fun onStop() {
+        stopSamsungEcgTracker()
+        stopListening()
+        pauseBackgroundJobs()
+        stopBluetoothServer()
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+    }
+
+    fun dismissSessionResult() {
+        signalProcessor.reset()
+        synchronized(sessionBeats) {
+            sessionBeats.clear()
+            sessionSampleBeat = null
+        }
+        synchronized(fallbackBuffer) {
+            fallbackBuffer.clear()
+            repeat(maxPoints) { fallbackBuffer.add(0.5f) }
+            _waveformPoints.value = fallbackBuffer.toList()
+        }
+        _heartRateData.value = _heartRateData.value.copy(
+            isSessionCompleted = false,
+            isSessionActive = false,
+            isMeasuring = false,
+            sessionElapsedSeconds = 0,
+            bpm = 0,
+            totalBeatsAnalyzed = 0,
+            isEcgLeadContact = false,
+            statusMessage = "Sẵn sàng đo ECG"
+        )
+        // Khi người dùng ấn ĐO LẠI: Khởi động lại lắng nghe cảm biến để sẵn sàng cho lần chạm nút Home tiếp theo
+        if (!isCharging && !_heartRateData.value.isOffBody) {
+            startListening(forceSimulation = false)
+        }
+        broadcastMeasurementState()
+    }
+
+    fun mockCompleteSession(isNormal: Boolean = true, bpm: Int = 72) {
+        val result = EcgClassificationResult(
+            classId = if (isNormal) 0 else 1,
+            aamiClass = if (isNormal) "N" else "V",
+            label = if (isNormal) "Nhịp tim bình thường" else "Ngoại tâm thu thất",
+            confidence = 0.98f,
+            latencyMs = 12L,
+            isNormal = isNormal,
+            probabilities = floatArrayOf(0.98f, 0.01f, 0.01f, 0f, 0f),
+            simpleDescription = if (isNormal) "Không phát hiện dấu hiệu loạn nhịp" else "Phát hiện nhịp co bóp sớm thất",
+            adviceText = "Tham khảo ý kiến bác sĩ chuyên khoa nếu có triệu chứng mệt mỏi, khó thở hoặc đánh trống ngực."
+        )
+        _classificationResult.value = result
+        _heartRateData.value = _heartRateData.value.copy(
+            bpm = bpm,
+            totalBeatsAnalyzed = 34,
+            isSessionActive = false,
+            isSessionCompleted = true,
+            statusMessage = "Đã hoàn tất phân tích 1D-CNN"
+        )
+        vibrateDouble()
+    }
+
+    fun postSessionNotification(finalResult: EcgClassificationResult, avgBpm: Int) {
+        try {
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channelId = "ecg_results_channel"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    channelId,
+                    "Kết quả đo ECG",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Thông báo kết quả sau khi hoàn thành đo ECG"
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 160, 100, 160)
+                }
+                notificationManager.createNotificationChannel(channel)
+            }
+
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                0,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(android.R.drawable.stat_notify_more)
+                .setContentTitle("ECG: ${finalResult.label}")
+                .setContentText("$avgBpm BPM • ${finalResult.simpleDescription}")
+                .setStyle(NotificationCompat.BigTextStyle().bigText(
+                    "Nhịp tim: $avgBpm BPM (30s)\nKết luận: ${finalResult.label}\n${finalResult.simpleDescription}\n${finalResult.adviceText}"
+                ))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+
+            notificationManager.notify(1001, notification)
+        } catch (_: Exception) {}
     }
 
     private fun refreshConnectedNodes() {
+        if (cachedTargetNodeId != null && _isPhoneConnected.value) return
         try {
             nodeClient.connectedNodes.addOnSuccessListener { nodes ->
                 val first = nodes.firstOrNull()
@@ -336,6 +545,9 @@ class HeartRateSensorManager(private val context: Context) :
     }
 
     fun release() {
+        try {
+            context.unregisterReceiver(powerReceiver)
+        } catch (_: Exception) {}
         messageClient.removeListener(this)
         stopListening()
         heartbeatJob?.cancel()
@@ -346,6 +558,14 @@ class HeartRateSensorManager(private val context: Context) :
     fun startListening(forceSimulation: Boolean = false) {
         if (forceSimulation) {
             startSimulation()
+            return
+        }
+        if (isDeviceCharging()) {
+            enterChargingMode()
+            return
+        }
+        if (_heartRateData.value.isOffBody) {
+            resetToOffWristState("Chưa đeo vào cổ tay")
             return
         }
 
@@ -369,7 +589,6 @@ class HeartRateSensorManager(private val context: Context) :
 
         // Đồng thời đăng ký cảm biến chuẩn làm lớp bảo vệ dự phòng
         startStandardSensors()
-        startFallbackWaveform()
         startWatchdog()
         startInferenceLoop()
         startRealtimeStreaming()
@@ -398,9 +617,13 @@ class HeartRateSensorManager(private val context: Context) :
         watchdogJob?.cancel()
         watchdogJob = null
 
-        resetSessionTimer("Đã dừng đo")
-        signalProcessor.reset()
-        resetToOffWristState("Đã dừng đo")
+        // Giữ lại kết quả hoàn thành nếu người dùng vừa hoàn tất phiên đo
+        val wasCompleted = _heartRateData.value.isSessionCompleted
+        if (!wasCompleted) {
+            resetSessionTimer("Đã dừng đo")
+            signalProcessor.reset()
+            resetToOffWristState("Đã dừng đo")
+        }
         broadcastMeasurementState()
     }
 
@@ -487,18 +710,26 @@ class HeartRateSensorManager(private val context: Context) :
         if (event.sensor.type == Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT) {
             val isOff = event.values.firstOrNull() == 0.0f
             if (isOff) {
+                // ĐỒNG HỒ ĐÃ THÁO KHỎI TAY HOẶC ĐANG TRÊN ĐẾ SẠC:
+                stopSamsungEcgTracker()
+                pauseBackgroundJobs()
                 resetToOffWristState("Đồng hồ đã tháo khỏi cổ tay")
                 broadcastMeasurementState()
             } else {
                 if (_heartRateData.value.isOffBody) {
-                    _heartRateData.value = _heartRateData.value.copy(
-                        isOffBody = false,
-                        statusMessage = if (_heartRateData.value.isSamsungBioActiveActive)
-                            "Chạm ngón tay vào phím trên để đo ECG"
-                        else
-                            "Đã đeo vào cổ tay"
-                    )
-                    broadcastMeasurementState()
+                    if (isDeviceCharging()) {
+                        enterChargingMode()
+                    } else {
+                        _heartRateData.value = _heartRateData.value.copy(
+                            isOffBody = false,
+                            statusMessage = if (_heartRateData.value.isSamsungBioActiveActive)
+                                "Chạm ngón tay vào phím trên để đo ECG"
+                            else
+                                "Đã đeo vào cổ tay"
+                        )
+                        connectSamsungHealthService()
+                        broadcastMeasurementState()
+                    }
                 }
             }
         }
@@ -563,7 +794,7 @@ class HeartRateSensorManager(private val context: Context) :
                     put("status", hr.statusMessage)
                     put("isMeasuring", hr.isMeasuring)
                     put("isOffBody", hr.isOffBody)
-                    put("bpm", 0)
+                    put("bpm", hr.bpm)
                     put("isBioActive", hr.isSamsungBioActiveActive)
                     put("isEcgLeadContact", hr.isEcgLeadContact)
                     put("isSimulated", hr.isSimulated)
@@ -608,6 +839,10 @@ class HeartRateSensorManager(private val context: Context) :
         heartbeatJob?.cancel()
         heartbeatJob = scope.launch {
             while (isActive) {
+                if (isCharging) {
+                    delay(5000)
+                    continue
+                }
                 refreshConnectedNodes()
                 val hr = _heartRateData.value
                 val json = JSONObject().apply {
@@ -615,7 +850,7 @@ class HeartRateSensorManager(private val context: Context) :
                     put("status", hr.statusMessage)
                     put("isOffBody", hr.isOffBody)
                     put("isMeasuring", hr.isMeasuring)
-                    put("bpm", 0)
+                    put("bpm", hr.bpm)
                     put("isBioActive", hr.isSamsungBioActiveActive)
                     put("isEcgLeadContact", hr.isEcgLeadContact)
                     put("isSimulated", hr.isSimulated)
@@ -649,7 +884,8 @@ class HeartRateSensorManager(private val context: Context) :
 
                 sendToClientSocket(jsonString)
 
-                delay(1200)
+                val heartbeatDelay = if (hr.isMeasuring) 1500L else 3500L
+                delay(heartbeatDelay)
             }
         }
     }
@@ -710,6 +946,10 @@ class HeartRateSensorManager(private val context: Context) :
 
     private fun startSimulation() {
         simulationJob?.cancel()
+        _heartRateData.value = _heartRateData.value.copy(
+            isOffBody = false,
+            isSimulated = true
+        )
         resetSessionTimer("Khởi động mô phỏng")
         simulationJob = scope.launch {
             _heartRateData.value = _heartRateData.value.copy(
@@ -717,7 +957,7 @@ class HeartRateSensorManager(private val context: Context) :
                 isSimulated = true,
                 isOffBody = false,
                 isEcgLeadContact = true,
-                bpm = 0,
+                bpm = 72,
                 statusMessage = "Mô phỏng ECG"
             )
             broadcastMeasurementState()
@@ -739,11 +979,23 @@ class HeartRateSensorManager(private val context: Context) :
             while (isActive) {
                 val hrData = _heartRateData.value
 
+                if (isCharging || (!hrData.isSimulated && hrData.isOffBody) || !hrData.isMeasuring) {
+                    synchronized(fallbackBuffer) {
+                        if (fallbackBuffer.size != maxPoints || fallbackBuffer.any { it != 0.5f }) {
+                            fallbackBuffer.clear()
+                            repeat(maxPoints) { fallbackBuffer.add(0.5f) }
+                            _waveformPoints.value = fallbackBuffer.toList()
+                        }
+                    }
+                    delay(1000)
+                    continue
+                }
+
                 // 1. Khi KHÔNG ở chế độ mô phỏng chủ động:
                 // Tuyệt đối không sinh sóng giả lập (sin/QRS).
                 // Luôn duy trì đường đẳng điện phẳng 0.5f khi mất tiếp xúc điện cực hoặc tháo đồng hồ.
                 if (!hrData.isSimulated) {
-                    if (!hrData.isSamsungBioActiveActive || !hrData.isEcgLeadContact || hrData.isOffBody || !hrData.isMeasuring) {
+                    if (!hrData.isSamsungBioActiveActive || !hrData.isEcgLeadContact) {
                         synchronized(fallbackBuffer) {
                             if (fallbackBuffer.size != maxPoints || fallbackBuffer.any { it != 0.5f }) {
                                 fallbackBuffer.clear()
@@ -752,24 +1004,11 @@ class HeartRateSensorManager(private val context: Context) :
                             }
                         }
                     }
-                    delay(80)
+                    delay(300)
                     continue
                 }
 
                 // 2. Chế độ mô phỏng kiểm thử giao diện (chỉ chạy khi isSimulated = true)
-                val isMeasuring = hrData.isMeasuring
-                val isOff = hrData.isOffBody
-
-                if (!isMeasuring || isOff) {
-                    synchronized(fallbackBuffer) {
-                        fallbackBuffer.clear()
-                        repeat(maxPoints) { fallbackBuffer.add(0.5f) }
-                        _waveformPoints.value = fallbackBuffer.toList()
-                    }
-                    delay(50)
-                    continue
-                }
-
                 val freq = 1.25f // ~75 nhịp/phút chuẩn sinh lý y tế
                 t += 0.05f
 
@@ -827,69 +1066,72 @@ class HeartRateSensorManager(private val context: Context) :
                 val isOff = hrData.isOffBody
                 val isBioActive = hrData.isSamsungBioActiveActive && hrData.isEcgLeadContact
 
-                if (hrData.isMeasuring && !isOff) {
-                    if (isBioActive) {
-                        val currentBeatCount = synchronized(sessionBeats) { sessionBeats.size }
-                        if (hrData.isSessionActive && !hrData.isSessionCompleted) {
-                            val statusText = if (currentBeatCount > 0) {
-                                "Đang thu thập: ${hrData.sessionElapsedSeconds}/30s ($currentBeatCount nhịp)"
-                            } else {
-                                "Đang ổn định tín hiệu (${hrData.sessionElapsedSeconds}/30s)..."
-                            }
-                            _classificationResult.value = EcgClassificationResult(
-                                classId = 0,
-                                aamiClass = "N",
-                                label = statusText,
-                                confidence = 0f,
-                                latencyMs = 0L,
-                                isNormal = true
-                            )
-                        }
-                    } else if (hrData.isSimulated) {
-                        if (hrData.isSessionActive && !hrData.isSessionCompleted) {
-                            simBeatCounter++
-                            val isPvc = (simBeatCounter % 14 == 0) // Định kỳ tạo nhịp ngoại tâm thu để kiểm thử AI
-                            val beatWindow = generateAlignedBeatWindow(forcePvc = isPvc)
-                            synchronized(sessionBeats) {
-                                sessionBeats.add(beatWindow.clone())
-                                if (sessionSampleBeat == null) {
-                                    sessionSampleBeat = beatWindow.clone()
-                                }
-                            }
-                            val nextCount = _heartRateData.value.totalBeatsAnalyzed + 1
-                            _heartRateData.value = _heartRateData.value.copy(totalBeatsAnalyzed = nextCount)
-                            _classificationResult.value = EcgClassificationResult(
-                                classId = 0,
-                                aamiClass = "N",
-                                label = "Mô phỏng ECG (${hrData.sessionElapsedSeconds}/30s)...",
-                                confidence = 0f,
-                                latencyMs = 0L,
-                                isNormal = true
-                            )
-                        }
-                    } else {
-                        // Đồng hồ trên tay nhưng chưa chạm nút kim loại
-                        if (!hrData.isSessionCompleted) {
-                            _classificationResult.value = EcgClassificationResult(
-                                classId = 0,
-                                aamiClass = "N",
-                                label = "Chờ tiếp xúc điện cực...",
-                                confidence = 0f,
-                                latencyMs = 0L,
-                                isNormal = true
-                            )
-                        }
+                if (isCharging || !hrData.isMeasuring || isOff) {
+                    if (isOff) {
+                        _classificationResult.value = EcgClassificationResult(
+                            classId = 0,
+                            aamiClass = "N",
+                            label = "Đã tháo khỏi cổ tay",
+                            confidence = 0f,
+                            latencyMs = 0L,
+                            isNormal = true
+                        )
                     }
-                } else if (isOff) {
-                    // Đồng hồ đã tháo khỏi cổ tay
-                    _classificationResult.value = EcgClassificationResult(
-                        classId = 0,
-                        aamiClass = "N",
-                        label = "Đã tháo khỏi cổ tay",
-                        confidence = 0f,
-                        latencyMs = 0L,
-                        isNormal = true
-                    )
+                    delay(1000)
+                    continue
+                }
+
+                if (isBioActive) {
+                    val currentBeatCount = synchronized(sessionBeats) { sessionBeats.size }
+                    if (hrData.isSessionActive && !hrData.isSessionCompleted) {
+                        val statusText = if (currentBeatCount > 0) {
+                            "Đang thu thập: ${hrData.sessionElapsedSeconds}/30s ($currentBeatCount nhịp)"
+                        } else {
+                            "Đang ổn định tín hiệu (${hrData.sessionElapsedSeconds}/30s)..."
+                        }
+                        _classificationResult.value = EcgClassificationResult(
+                            classId = 0,
+                            aamiClass = "N",
+                            label = statusText,
+                            confidence = 0f,
+                            latencyMs = 0L,
+                            isNormal = true
+                        )
+                    }
+                } else if (hrData.isSimulated) {
+                    if (hrData.isSessionActive && !hrData.isSessionCompleted) {
+                        simBeatCounter++
+                        val isPvc = (simBeatCounter % 14 == 0) // Định kỳ tạo nhịp ngoại tâm thu để kiểm thử AI
+                        val beatWindow = generateAlignedBeatWindow(forcePvc = isPvc)
+                        synchronized(sessionBeats) {
+                            sessionBeats.add(beatWindow.clone())
+                            if (sessionSampleBeat == null) {
+                                sessionSampleBeat = beatWindow.clone()
+                            }
+                        }
+                        val nextCount = _heartRateData.value.totalBeatsAnalyzed + 1
+                        _heartRateData.value = _heartRateData.value.copy(totalBeatsAnalyzed = nextCount)
+                        _classificationResult.value = EcgClassificationResult(
+                            classId = 0,
+                            aamiClass = "N",
+                            label = "Mô phỏng ECG (${hrData.sessionElapsedSeconds}/30s)...",
+                            confidence = 0f,
+                            latencyMs = 0L,
+                            isNormal = true
+                        )
+                    }
+                } else {
+                    // Đồng hồ trên tay nhưng chưa chạm nút kim loại
+                    if (!hrData.isSessionCompleted) {
+                        _classificationResult.value = EcgClassificationResult(
+                            classId = 0,
+                            aamiClass = "N",
+                            label = "Chờ tiếp xúc điện cực...",
+                            confidence = 0f,
+                            latencyMs = 0L,
+                            isNormal = true
+                        )
+                    }
                 }
                 delay(350)
             }
@@ -901,18 +1143,21 @@ class HeartRateSensorManager(private val context: Context) :
         streamJob = scope.launch(Dispatchers.Default) {
             while (isActive) {
                 val hrData = _heartRateData.value
-                if (hrData.isMeasuring) {
+                if (hrData.isMeasuring && !hrData.isOffBody && !isCharging) {
                     val isBioActive = hrData.isSamsungBioActiveActive && hrData.isEcgLeadContact
-                    val displayPoints = when {
-                        hrData.isOffBody -> List(maxPoints) { 0.5f }
-                        isBioActive -> signalProcessor.getDisplayPoints()
-                        hrData.isSimulated -> synchronized(fallbackBuffer) { fallbackBuffer.toList() }
-                        else -> List(maxPoints) { 0.5f }
+                    if (isBioActive || hrData.isSimulated) {
+                        val displayPoints = if (isBioActive) {
+                            signalProcessor.getDisplayPoints()
+                        } else {
+                            synchronized(fallbackBuffer) { fallbackBuffer.toList() }
+                        }
+                        val aiRes = _classificationResult.value
+                        sendEcgStreamToPhone(hrData.bpm, aiRes, displayPoints)
+                        delay(90) // ~11 FPS truyền dữ liệu mượt mà, tối ưu băng thông Bluetooth SPP & RFCOMM
+                        continue
                     }
-                    val aiRes = _classificationResult.value
-                    sendEcgStreamToPhone(hrData.bpm, aiRes, displayPoints)
                 }
-                delay(90) // ~11 FPS truyền dữ liệu mượt mà, tối ưu băng thông Bluetooth SPP & RFCOMM
+                delay(800)
             }
         }
     }
@@ -1089,8 +1334,8 @@ class HeartRateSensorManager(private val context: Context) :
             while (isActive) {
                 delay(1000)
                 val current = _heartRateData.value
-                // Nếu người dùng ngưng đo hoặc tháo đồng hồ
-                if (!current.isMeasuring || current.isOffBody) {
+                // Nếu người dùng ngưng đo hoặc tháo đồng hồ (nếu không phải chế độ mô phỏng)
+                if (!current.isMeasuring || (!current.isSimulated && current.isOffBody)) {
                     resetSessionTimer("Đã ngắt tiếp xúc - Đặt lại bộ đếm về 0s")
                     break
                 }
@@ -1248,45 +1493,62 @@ class HeartRateSensorManager(private val context: Context) :
         val avgBpm = if (currentBpm in 40..160) currentBpm else if (evaluatedCount >= 10) (evaluatedCount * 2).coerceIn(45, 140) else 72
 
         // Quy chuẩn phân loại y tế tương đồng Samsung Health Monitor trên Galaxy Watch:
+        val simpleDesc: String
+        val advice: String
+
         if (evaluatedCount < 5) {
             // Không đủ số nhịp hợp lệ trong 30s (< 5 nhịp do mất tiếp xúc kéo dài)
             finalClassId = 0
             finalAami = "I"
-            finalLabel = "Không thể kết luận (Inconclusive)"
+            finalLabel = "Không thể kết luận"
+            simpleDesc = "Tín hiệu bị nhiễu do cử động hoặc điện cực tiếp xúc kém."
+            advice = "Hãy tựa cẳng tay lên bàn phẳng, giữ ngón tay yên trên nút Home và thử đo lại."
             isNormalSession = true
         } else if (pvcCount >= 3 || (evaluatedCount >= 10 && pvcCount.toFloat() / evaluatedCount >= 0.10f)) {
             // Ngoại tâm thu thất đáng kể
             finalClassId = 2
             finalAami = "V"
             finalLabel = "Ngoại tâm thu thất (PVC)"
+            simpleDesc = "Phát hiện $pvcCount nhịp co bóp thất sớm bất thường trong phiên đo."
+            advice = "Hãy ngồi nghỉ ngơi thư giãn, tránh căng thẳng, trà/cà phê và đo lại khi nhịp thở đều."
             isNormalSession = false
         } else if (svebCount >= 3 || (evaluatedCount >= 10 && svebCount.toFloat() / evaluatedCount >= 0.10f)) {
             // Ngoại tâm thu trên thất
             finalClassId = 1
             finalAami = "S"
             finalLabel = "Ngoại tâm thu trên thất (SVEB)"
+            simpleDesc = "Phát hiện $svebCount nhịp co bóp nhĩ sớm bất thường trong phiên đo."
+            advice = "Hãy giữ tinh thần thư giãn, nghỉ ngơi tại chỗ và thử đo lại sau vài phút."
             isNormalSession = false
         } else if (fusionCount >= 3) {
             finalClassId = 3
             finalAami = "F"
             finalLabel = "Nhịp tim kết hợp (Fusion)"
+            simpleDesc = "Phát hiện dạng sóng kết hợp giữa nhịp bình thường và ngoại tâm thu."
+            advice = "Hãy giữ yên tư thế và thực hiện lại phép đo để kiểm tra thêm."
             isNormalSession = false
         } else if (unknownCount.toFloat() / evaluatedCount >= 0.50f) {
             // Nếu > 50% nhịp bị biến dạng không xác định được hình thái -> Không thể kết luận
             finalClassId = 0
             finalAami = "I"
-            finalLabel = "Không thể kết luận (Inconclusive)"
+            finalLabel = "Không thể kết luận"
+            simpleDesc = "Hơn 50% số nhịp bị méo hoặc không rõ hình thái QRS chuẩn."
+            advice = "Vui lòng làm sạch ngón tay, tựa tay lên đùi hoặc bàn và thử đo lại."
             isNormalSession = true
         } else if (pvcCount in 1..2) {
             finalClassId = 0
             finalAami = "N"
-            finalLabel = "Nhịp xoang (Có $pvcCount ngoại tâm thu đơn lẻ)"
+            finalLabel = "Nhịp xoang (Sinus Rhythm)"
+            simpleDesc = "Không có dấu hiệu rung nhĩ. Phát hiện $pvcCount nhịp ngoại tâm thu đơn lẻ lành tính."
+            advice = "Nhịp tim cơ bản ổn định và đều đặn. Tiếp tục duy trì lối sống lành mạnh."
             isNormalSession = true
         } else {
             // Nhịp tim bình thường
             finalClassId = 0
             finalAami = "N"
-            finalLabel = "Nhịp tim bình thường"
+            finalLabel = "Nhịp xoang (Sinus Rhythm)"
+            simpleDesc = "Không phát hiện dấu hiệu rung nhĩ. Trái tim đập với nhịp điệu đều đặn bình thường."
+            advice = "Biểu hiện nhịp tim bình thường trong suốt 30 giây đo."
             isNormalSession = true
         }
 
@@ -1300,16 +1562,35 @@ class HeartRateSensorManager(private val context: Context) :
             confidence = avgConf,
             latencyMs = avgLatency,
             isNormal = isNormalSession,
-            probabilities = avgProbs
+            probabilities = avgProbs,
+            simpleDescription = simpleDesc,
+            adviceText = advice
         )
 
         _classificationResult.value = finalResult
         _heartRateData.value = _heartRateData.value.copy(
+            bpm = avgBpm,
             totalBeatsAnalyzed = evaluatedCount,
+            isMeasuring = false,
             isSessionActive = false,
             isSessionCompleted = true,
+            isEcgLeadContact = false,
             statusMessage = "Đã hoàn tất phân tích 1D-CNN"
         )
+
+        // Ngắt ngưng đo tiếp triệt để khi hoàn tất 30s. Chỉ đo lại khi bấm nút "ĐO LẠI"!
+        stopSamsungEcgTracker()
+        inferenceJob?.cancel()
+        inferenceJob = null
+        streamJob?.cancel()
+        streamJob = null
+        sessionJob?.cancel()
+        sessionJob = null
+        simulationJob?.cancel()
+        simulationJob = null
+
+        vibrateDouble()
+        // Không phát thông báo notification lên Watch theo yêu cầu, chỉ hiển thị trực tiếp trên app
 
         val sampleSnippet = synchronized(sessionBeats) {
             sessionSampleBeat?.toList() ?: _waveformPoints.value.take(200)
@@ -1546,7 +1827,7 @@ class HeartRateSensorManager(private val context: Context) :
                 put("status", hr.statusMessage)
                 put("isMeasuring", hr.isMeasuring)
                 put("isOffBody", hr.isOffBody)
-                put("bpm", 0)
+                put("bpm", hr.bpm)
                 put("isBioActive", hr.isSamsungBioActiveActive)
                 put("isEcgLeadContact", hr.isEcgLeadContact)
                 put("isSimulated", hr.isSimulated)

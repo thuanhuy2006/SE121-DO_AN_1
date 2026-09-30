@@ -213,11 +213,10 @@ fun SessionRecordCard(record: EcgSessionRecord) {
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Dòng 3: Nhịp tim & Thời lượng phiên đo
-            val bpmVal = if (record.avgBpm in 40..200) record.avgBpm else (record.totalBeats * 2).coerceIn(60, 100)
+            // Dòng 3: Thời lượng phiên đo
             val dur = if (record.durationSeconds > 0) record.durationSeconds else 30
             Text(
-                text = "Nhịp tim: $bpmVal - ${dur}s",
+                text = "Thời lượng đo: ${dur}s",
                 color = TextMuted,
                 fontSize = 11.sp
             )

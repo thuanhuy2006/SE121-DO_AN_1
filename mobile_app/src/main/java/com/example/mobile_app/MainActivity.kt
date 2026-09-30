@@ -29,6 +29,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -122,6 +123,39 @@ fun MainAppContainer() {
         }
     }
 
+    fun checkPermissionsAndScan() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val connectGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            val scanGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+            if (!connectGranted || !scanGranted) {
+                requestPermissionsLauncher.launch(
+                    arrayOf(
+                        android.Manifest.permission.BLUETOOTH_CONNECT,
+                        android.Manifest.permission.BLUETOOTH_SCAN
+                    )
+                )
+                return
+            }
+        }
+        receiver.refreshBluetoothStatus()
+        receiver.scanDevices()
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val connectGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            val scanGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+            if (!connectGranted || !scanGranted) {
+                requestPermissionsLauncher.launch(
+                    arrayOf(
+                        android.Manifest.permission.BLUETOOTH_CONNECT,
+                        android.Manifest.permission.BLUETOOTH_SCAN
+                    )
+                )
+            }
+        }
+    }
+
     fun handleToggleBluetooth() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val connectGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -187,8 +221,7 @@ fun MainAppContainer() {
                             latestSession = sessionHistory.firstOrNull(),
                             onOpenDevicePairing = {
                                 isPairingSheetOpen = true
-                                receiver.refreshBluetoothStatus()
-                                receiver.scanDevices()
+                                checkPermissionsAndScan()
                             }
                         )
                     }
@@ -208,8 +241,7 @@ fun MainAppContainer() {
                             isBluetoothOn = isBluetoothOn,
                             onOpenBluetoothConfig = {
                                 isPairingSheetOpen = true
-                                receiver.refreshBluetoothStatus()
-                                receiver.scanDevices()
+                                checkPermissionsAndScan()
                             }
                         )
                     }
@@ -225,7 +257,7 @@ fun MainAppContainer() {
                 discoveredDevices = discoveredDevices,
                 connectionLogs = connectionLogs,
                 onToggleBluetooth = { handleToggleBluetooth() },
-                onScanDevices = { receiver.scanDevices() },
+                onScanDevices = { checkPermissionsAndScan() },
                 onConnectDevice = { device -> receiver.connectToDevice(device) },
                 onDisconnectDevice = { receiver.disconnectDevice() },
                 onSendPingTest = { receiver.sendPingTest() }

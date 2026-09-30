@@ -299,22 +299,7 @@ fun SimpleHealthResultCard(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    val currentBpm = when {
-                        packet.bpm in 30..220 -> packet.bpm
-                        latestSession != null && latestSession.avgBpm in 30..220 -> latestSession.avgBpm
-                        else -> 72
-                    }
-
-                    Text(
-                        text = "Nhịp tim: $currentBpm",
-                        color = TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
                         text = "Độ tin cậy: ${"%.1f".format(confidence)}%",

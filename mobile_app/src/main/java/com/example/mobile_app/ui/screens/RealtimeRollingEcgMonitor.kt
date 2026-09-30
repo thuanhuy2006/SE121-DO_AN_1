@@ -276,29 +276,7 @@ fun RealtimeRollingEcgMonitor(
                     }
                 }
 
-                // Nhãn nhịp tim góc trên phải
-                if (packet.bpm > 0 && isContactActive) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 10.dp, end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(samsungEcgOrange)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "❤️ ${packet.bpm} BPM",
-                            color = samsungEcgOrange,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
+
 
                 // Thang đo biên độ điện áp Y-Axis (Lead I chuẩn hóa)
                 Column(
