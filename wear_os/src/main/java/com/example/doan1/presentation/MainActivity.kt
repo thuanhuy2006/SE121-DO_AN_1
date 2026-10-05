@@ -717,6 +717,40 @@ fun EcgSessionResultScreen(
                     .padding(horizontal = 2.dp)
             )
 
+            // 4.5. Thẻ hiển thị chỉ số HRV & Stress
+            heartRateData.hrvResult?.let { hrv ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(CardSurface)
+                        .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceAround,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(text = "HRV", color = TextMuted, fontSize = 8.5.sp)
+                        Text(text = "${hrv.rmssdMs} ms", color = VitalCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(modifier = Modifier.width(1.dp).height(18.dp).background(CardBorder))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(text = "STRESS", color = TextMuted, fontSize = 8.5.sp)
+                        Text(
+                            text = "${hrv.stressScore} (${hrv.stressLevel})",
+                            color = when {
+                                hrv.stressScore <= 35 -> HealthyGreen
+                                hrv.stressScore <= 65 -> VitalCyan
+                                else -> WarningOrange
+                            },
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
 
             // 5. Nút "ĐO LẠI" để quay lại giao diện đo ban đầu

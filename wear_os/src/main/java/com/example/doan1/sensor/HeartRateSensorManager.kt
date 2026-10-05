@@ -67,7 +67,8 @@ data class HeartRateData(
     val sessionTargetSeconds: Int = 30,
     val isSessionActive: Boolean = false,
     val isSessionCompleted: Boolean = false,
-    val isPoorFitOrFlatline: Boolean = false
+    val isPoorFitOrFlatline: Boolean = false,
+    val hrvResult: HrvResult? = null
 )
 
 class HeartRateSensorManager(private val context: Context) : 
@@ -492,7 +493,8 @@ class HeartRateSensorManager(private val context: Context) :
             bpm = 0,
             totalBeatsAnalyzed = 0,
             isEcgLeadContact = false,
-            statusMessage = "Sẵn sàng đo ECG"
+            statusMessage = "Sẵn sàng đo ECG",
+            hrvResult = null
         )
         // Khi người dùng ấn ĐO LẠI: Khởi động lại lắng nghe cảm biến để sẵn sàng cho lần chạm nút Home tiếp theo
         if (!isCharging && !_heartRateData.value.isOffBody) {
@@ -520,7 +522,8 @@ class HeartRateSensorManager(private val context: Context) :
             bpm = 0,
             totalBeatsAnalyzed = 0,
             isEcgLeadContact = false,
-            statusMessage = "Sẵn sàng đo ECG"
+            statusMessage = "Sẵn sàng đo ECG",
+            hrvResult = null
         )
         if (!isCharging && !_heartRateData.value.isOffBody) {
             startListening(forceSimulation = false)
@@ -565,7 +568,8 @@ class HeartRateSensorManager(private val context: Context) :
             totalBeatsAnalyzed = 34,
             isSessionActive = false,
             isSessionCompleted = true,
-            statusMessage = "Đã hoàn tất phân tích 1D-CNN"
+            statusMessage = "Đã hoàn tất phân tích 1D-CNN",
+            hrvResult = signalProcessor.getHrvResult()
         )
         vibrateDouble()
     }
@@ -1661,6 +1665,7 @@ class HeartRateSensorManager(private val context: Context) :
         )
 
         _classificationResult.value = finalResult
+        val hrv = signalProcessor.getHrvResult()
         _heartRateData.value = _heartRateData.value.copy(
             bpm = avgBpm,
             totalBeatsAnalyzed = evaluatedCount,
@@ -1668,7 +1673,8 @@ class HeartRateSensorManager(private val context: Context) :
             isSessionActive = false,
             isSessionCompleted = true,
             isEcgLeadContact = false,
-            statusMessage = "Đã hoàn tất phân tích 1D-CNN"
+            statusMessage = "Đã hoàn tất phân tích 1D-CNN",
+            hrvResult = hrv
         )
 
         // Ngắt ngưng đo tiếp triệt để khi hoàn tất 30s. Chỉ đo lại khi bấm nút "ĐO LẠI"!

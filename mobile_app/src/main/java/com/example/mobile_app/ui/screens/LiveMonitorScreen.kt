@@ -301,12 +301,51 @@ fun SimpleHealthResultCard(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Text(
-                        text = "Độ tin cậy: ${"%.1f".format(confidence)}%",
-                        color = TextMuted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Độ tin cậy: ${"%.1f".format(confidence)}%",
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        if (latestSession != null) {
+                            Text(
+                                text = "HRV: ${latestSession.rmssdMs}ms",
+                                color = VitalCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (latestSession != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(CardSurfaceSubtle)
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Mức độ căng thẳng (Stress):",
+                                color = TextMuted,
+                                fontSize = 10.5.sp
+                            )
+                            Text(
+                                text = "${latestSession.stressLevel} (${latestSession.stressScore}/100)",
+                                color = if (latestSession.stressScore <= 50) HealthyGreen else WarningOrange,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }
