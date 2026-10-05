@@ -66,7 +66,8 @@ data class HeartRateData(
     val sessionElapsedSeconds: Int = 0,
     val sessionTargetSeconds: Int = 30,
     val isSessionActive: Boolean = false,
-    val isSessionCompleted: Boolean = false
+    val isSessionCompleted: Boolean = false,
+    val isPoorFitOrFlatline: Boolean = false
 )
 
 class HeartRateSensorManager(private val context: Context) : 
@@ -168,6 +169,10 @@ class HeartRateSensorManager(private val context: Context) :
     // Bộ đệm dự phòng khi chạy fallback / simulation
     private val fallbackBuffer = ArrayDeque<Float>(maxPoints)
 
+    private val offlinePrefs by lazy { context.getSharedPreferences("ecg_watch_offline_cache", Context.MODE_PRIVATE) }
+    @Volatile
+    private var lastMotionVibrateTimeMs = 0L
+
     private val samsungConnectionListener = object : ConnectionListener {
         override fun onConnectionSuccess() {
             Log.i(TAG, "Samsung HealthTrackingService kết nối THÀNH CÔNG!")
@@ -252,14 +257,44 @@ class HeartRateSensorManager(private val context: Context) :
                     }
                 } else if (!wasCompleted) {
                     // Đang giữ tay liên tục trong phiên đo 30s
+                    // Kiểm tra hiện tượng ĐỒ THỊ PHẲNG (Flatline) sau ít nhất 3 giây đo:
+                    if (hr.isSessionActive && hr.sessionElapsedSeconds >= 3 && signalProcessor.isFlatlineDetected()) {
+                        Log.w(TAG, "Phát hiện đồ thị thẳng tắp liên tục -> Ngưng đo và hiển thị hướng dẫn cách đeo đồng hồ!")
+                        resetSessionTimer("Đồ thị phẳng")
+                        stopSamsungEcgTracker()
+                        _heartRateData.value = _heartRateData.value.copy(
+                            isMeasuring = false,
+                            isSessionActive = false,
+                            isSessionCompleted = false,
+                            isPoorFitOrFlatline = true,
+                            isEcgLeadContact = false,
+                            bpm = 0,
+                            statusMessage = "Cần điều chỉnh cách đeo đồng hồ"
+                        )
+                        vibrateDouble()
+                        broadcastMeasurementState()
+                        return
+                    }
+
                     val estBpm = signalProcessor.getEstimatedBpm()
+                    val isMotionNoise = signalProcessor.isMotionArtifactPresent()
+                    if (isMotionNoise && currentTime - lastMotionVibrateTimeMs >= 4500L) {
+                        lastMotionVibrateTimeMs = currentTime
+                        vibrateShort()
+                    }
+                    val currentStatus = if (isMotionNoise) {
+                        "Giữ yên ngón tay • Thả lỏng cánh tay"
+                    } else {
+                        "Đang đo: ${_heartRateData.value.sessionElapsedSeconds}/${_heartRateData.value.sessionTargetSeconds}s"
+                    }
                     _heartRateData.value = _heartRateData.value.copy(
                         bpm = estBpm,
                         isMeasuring = true,
                         isOffBody = false,
                         isSimulated = false,
                         isEcgLeadContact = true,
-                        isSamsungBioActiveActive = true
+                        isSamsungBioActiveActive = true,
+                        statusMessage = currentStatus
                     )
                 }
 
@@ -450,6 +485,7 @@ class HeartRateSensorManager(private val context: Context) :
         }
         _heartRateData.value = _heartRateData.value.copy(
             isSessionCompleted = false,
+            isPoorFitOrFlatline = false,
             isSessionActive = false,
             isMeasuring = false,
             sessionElapsedSeconds = 0,
@@ -462,6 +498,52 @@ class HeartRateSensorManager(private val context: Context) :
         if (!isCharging && !_heartRateData.value.isOffBody) {
             startListening(forceSimulation = false)
         }
+        broadcastMeasurementState()
+    }
+
+    /**
+     * Đóng màn hình hướng dẫn cách đeo đồng hồ và đặt lại trạng thái đo sẵn sàng
+     */
+    fun dismissFitGuide() {
+        signalProcessor.reset()
+        signalProcessor.resetFlatline()
+        synchronized(sessionBeats) {
+            sessionBeats.clear()
+            sessionSampleBeat = null
+        }
+        _heartRateData.value = _heartRateData.value.copy(
+            isPoorFitOrFlatline = false,
+            isSessionCompleted = false,
+            isSessionActive = false,
+            isMeasuring = false,
+            sessionElapsedSeconds = 0,
+            bpm = 0,
+            totalBeatsAnalyzed = 0,
+            isEcgLeadContact = false,
+            statusMessage = "Sẵn sàng đo ECG"
+        )
+        if (!isCharging && !_heartRateData.value.isOffBody) {
+            startListening(forceSimulation = false)
+        }
+        broadcastMeasurementState()
+    }
+
+    /**
+     * Phương thức giả lập kích hoạt cảnh báo đồ thị phẳng (phục vụ test và demo)
+     */
+    fun mockTriggerFlatlineGuide() {
+        resetSessionTimer("Đồ thị phẳng (Giả lập)")
+        stopSamsungEcgTracker()
+        _heartRateData.value = _heartRateData.value.copy(
+            isMeasuring = false,
+            isSessionActive = false,
+            isSessionCompleted = false,
+            isPoorFitOrFlatline = true,
+            isEcgLeadContact = false,
+            bpm = 0,
+            statusMessage = "Đồ thị phẳng: Điều chỉnh cách đeo đồng hồ"
+        )
+        vibrateDouble()
         broadcastMeasurementState()
     }
 
@@ -532,13 +614,17 @@ class HeartRateSensorManager(private val context: Context) :
     }
 
     private fun refreshConnectedNodes() {
-        if (cachedTargetNodeId != null && _isPhoneConnected.value) return
+        if (cachedTargetNodeId != null && _isPhoneConnected.value) {
+            flushPendingOfflineSessions()
+            return
+        }
         try {
             nodeClient.connectedNodes.addOnSuccessListener { nodes ->
                 val first = nodes.firstOrNull()
                 if (first != null) {
                     cachedTargetNodeId = first.id
                     _isPhoneConnected.value = true
+                    flushPendingOfflineSessions()
                 }
             }
         } catch (_: Exception) {}
@@ -747,11 +833,13 @@ class HeartRateSensorManager(private val context: Context) :
                 _isPhoneConnected.value = true
                 vibrateShort()
                 sendHandshakeAck(event.sourceNodeId)
+                flushPendingOfflineSessions()
             }
             "/ping_test" -> {
                 _isPhoneConnected.value = true
                 vibrateDouble()
                 sendHandshakeAck(event.sourceNodeId)
+                flushPendingOfflineSessions()
             }
             "/disconnect" -> {
                 _isPhoneConnected.value = false
@@ -1496,12 +1584,17 @@ class HeartRateSensorManager(private val context: Context) :
         val simpleDesc: String
         val advice: String
 
-        if (evaluatedCount < 5) {
-            // Không đủ số nhịp hợp lệ trong 30s (< 5 nhịp do mất tiếp xúc kéo dài)
+        val noiseRatio = signalProcessor.getNoiseRatioInSession()
+
+        if (evaluatedCount < 5 || noiseRatio >= 0.35f) {
+            // Không đủ số nhịp hợp lệ trong 30s (< 5 nhịp) hoặc > 35% thời gian bị nhiễu cử động
             finalClassId = 0
             finalAami = "I"
             finalLabel = "Không thể kết luận"
-            simpleDesc = "Tín hiệu bị nhiễu do cử động hoặc điện cực tiếp xúc kém."
+            simpleDesc = if (noiseRatio >= 0.35f)
+                "Tín hiệu bị nhiễu do cử động hoặc rung tay trong quá trình đo."
+            else
+                "Tín hiệu bị nhiễu do cử động hoặc điện cực tiếp xúc kém."
             advice = "Hãy tựa cẳng tay lên bàn phẳng, giữ ngón tay yên trên nút Home và thử đo lại."
             isNormalSession = true
         } else if (pvcCount >= 3 || (evaluatedCount >= 10 && pvcCount.toFloat() / evaluatedCount >= 0.10f)) {
@@ -1653,27 +1746,107 @@ class HeartRateSensorManager(private val context: Context) :
                     snippetArray.put((kotlin.math.round(p * 1000f) / 1000f).toDouble())
                 }
                 put("sampleSnippet", snippetArray)
+
+                // Hạng mục 3: Tính toán & đính kèm chỉ số biến thiên nhịp tim HRV (RMSSD, SDNN, Mức độ Stress)
+                val hrv = signalProcessor.getHrvResult()
+                put("rmssdMs", hrv.rmssdMs)
+                put("sdnnMs", hrv.sdnnMs)
+                put("stressLevel", hrv.stressLevel)
+                put("stressScore", hrv.stressScore)
+                // Hạng mục 5: Đính kèm chỉ số chất lượng tín hiệu SQI
+                put("sqiScore", signalProcessor.getSignalQualityScore())
             }
 
             val jsonString = json.toString()
             val payload = jsonString.toByteArray(Charsets.UTF_8)
 
+            // Hạng mục 4: Bộ đệm Offline trên Watch - Lưu phiên đo vào cache phòng khi mất kết nối Bluetooth
+            savePendingOfflineSession(jsonString)
+
+            var sentViaWearable = false
             val targetId = cachedTargetNodeId
             if (targetId != null) {
                 try {
                     messageClient.sendMessage(targetId, "/ecg_session_completed", payload)
+                        .addOnSuccessListener {
+                            removePendingOfflineSession(jsonString)
+                        }
+                    sentViaWearable = true
                 } catch (_: Exception) {}
             } else {
                 try {
                     nodeClient.connectedNodes.addOnSuccessListener { nodes ->
                         for (node in nodes) {
                             messageClient.sendMessage(node.id, "/ecg_session_completed", payload)
+                                .addOnSuccessListener {
+                                    removePendingOfflineSession(jsonString)
+                                }
                         }
                     }
                 } catch (_: Exception) {}
             }
 
             sendToClientSocket(jsonString)
+            flushPendingOfflineSessions()
+        }
+    }
+
+    @Synchronized
+    private fun savePendingOfflineSession(sessionJson: String) {
+        try {
+            val existing = offlinePrefs.getStringSet("pending_sessions", mutableSetOf())?.toMutableSet() ?: mutableSetOf()
+            existing.add(sessionJson)
+            val trimmed = if (existing.size > 10) existing.toList().takeLast(10).toSet() else existing
+            offlinePrefs.edit().putStringSet("pending_sessions", trimmed).apply()
+            Log.d(TAG, "Đã lưu phiên đo vào bộ nhớ đệm offline Watch. Tổng: ${trimmed.size} phiên chờ đồng bộ.")
+        } catch (_: Exception) {}
+    }
+
+    @Synchronized
+    private fun removePendingOfflineSession(sessionJson: String) {
+        try {
+            val existing = offlinePrefs.getStringSet("pending_sessions", mutableSetOf())?.toMutableSet() ?: mutableSetOf()
+            existing.remove(sessionJson)
+            offlinePrefs.edit().putStringSet("pending_sessions", existing).apply()
+        } catch (_: Exception) {}
+    }
+
+    @Synchronized
+    private fun flushPendingOfflineSessions() {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val pending = offlinePrefs.getStringSet("pending_sessions", emptySet()) ?: emptySet()
+                if (pending.isEmpty()) return@launch
+                Log.i(TAG, "Bắt đầu tự động đồng bộ ${pending.size} phiên đo offline sang điện thoại...")
+
+                val remaining = mutableSetOf<String>()
+                val targetId = cachedTargetNodeId
+                val isBtSocketReady = connectedClientSocket?.isConnected == true
+
+                for (sessionJson in pending) {
+                    var sentOk = false
+                    val payload = sessionJson.toByteArray(Charsets.UTF_8)
+                    if (targetId != null) {
+                        try {
+                            messageClient.sendMessage(targetId, "/ecg_session_completed", payload)
+                            sentOk = true
+                        } catch (_: Exception) {}
+                    }
+                    if (!sentOk && isBtSocketReady) {
+                        sendToClientSocket(sessionJson)
+                        sentOk = true
+                    }
+                    if (!sentOk) {
+                        remaining.add(sessionJson)
+                    }
+                }
+                offlinePrefs.edit().putStringSet("pending_sessions", remaining).apply()
+                if (remaining.isEmpty()) {
+                    Log.i(TAG, "Đã đồng bộ toàn bộ các phiên offline sang điện thoại thành công!")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Lỗi khi đồng bộ offline sessions: ${e.message}")
+            }
         }
     }
 

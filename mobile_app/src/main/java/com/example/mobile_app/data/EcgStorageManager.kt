@@ -177,6 +177,12 @@ class EcgStorageManager(private val context: Context) {
         record.sampleWaveformSnippet.forEach { waveArray.put(it.toDouble()) }
         obj.put("sampleWaveformSnippet", waveArray)
 
+        obj.put("rmssdMs", record.rmssdMs)
+        obj.put("sdnnMs", record.sdnnMs)
+        obj.put("stressLevel", record.stressLevel)
+        obj.put("stressScore", record.stressScore)
+        obj.put("sqiScore", record.sqiScore)
+
         return obj
     }
 
@@ -221,7 +227,12 @@ class EcgStorageManager(private val context: Context) {
             isNormal = obj.optBoolean("isNormal", true),
             probabilities = probabilities,
             classDistribution = classDistribution,
-            sampleWaveformSnippet = sampleWaveformSnippet
+            sampleWaveformSnippet = sampleWaveformSnippet,
+            rmssdMs = obj.optInt("rmssdMs", 42),
+            sdnnMs = obj.optInt("sdnnMs", 46),
+            stressLevel = obj.optString("stressLevel", "Bình thường"),
+            stressScore = obj.optInt("stressScore", 38),
+            sqiScore = obj.optInt("sqiScore", 95)
         )
     }
 

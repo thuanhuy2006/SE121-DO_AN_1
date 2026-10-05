@@ -45,7 +45,12 @@ data class EcgSessionRecord(
     val isNormal: Boolean = true,
     val probabilities: List<Float> = listOf(0.965f, 0.01f, 0.015f, 0.005f, 0.005f),
     val classDistribution: Map<String, Int> = mapOf("N" to 35, "V" to 1),
-    val sampleWaveformSnippet: List<Float> = emptyList()
+    val sampleWaveformSnippet: List<Float> = emptyList(),
+    val rmssdMs: Int = 42,
+    val sdnnMs: Int = 46,
+    val stressLevel: String = "Bình thường",
+    val stressScore: Int = 38,
+    val sqiScore: Int = 95
 )
 
 data class ArrhythmiaEvent(

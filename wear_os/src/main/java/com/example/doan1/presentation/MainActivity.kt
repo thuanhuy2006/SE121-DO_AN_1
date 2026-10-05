@@ -88,6 +88,10 @@ class MainActivity : ComponentActivity() {
                 sensorManager.mockCompleteSession(isNormal, bpm)
                 return
             }
+            if (intent.hasExtra("mock_flatline")) {
+                sensorManager.mockTriggerFlatlineGuide()
+                return
+            }
             val enable = intent.getBooleanExtra("enable", true)
             sensorManager.startListening(forceSimulation = enable)
         }
@@ -100,11 +104,17 @@ class MainActivity : ComponentActivity() {
         sensorManager = HeartRateSensorManager(applicationContext)
 
         onBackPressedDispatcher.addCallback(this) {
-            if (::sensorManager.isInitialized && sensorManager.heartRateData.value.isSessionCompleted) {
-                sensorManager.dismissSessionResult()
-            } else {
-                finish()
+            if (::sensorManager.isInitialized) {
+                if (sensorManager.heartRateData.value.isPoorFitOrFlatline) {
+                    sensorManager.dismissFitGuide()
+                    return@addCallback
+                }
+                if (sensorManager.heartRateData.value.isSessionCompleted) {
+                    sensorManager.dismissSessionResult()
+                    return@addCallback
+                }
             }
+            finish()
         }
 
         try {
@@ -151,9 +161,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (::sensorManager.isInitialized && sensorManager.heartRateData.value.isSessionCompleted) {
-                sensorManager.dismissSessionResult()
-                return true
+            if (::sensorManager.isInitialized) {
+                if (sensorManager.heartRateData.value.isPoorFitOrFlatline) {
+                    sensorManager.dismissFitGuide()
+                    return true
+                }
+                if (sensorManager.heartRateData.value.isSessionCompleted) {
+                    sensorManager.dismissSessionResult()
+                    return true
+                }
             }
             finish()
             return true
@@ -249,7 +265,11 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
     }
 
     AppScaffold {
-        if (heartRateData.isSessionCompleted) {
+        if (heartRateData.isPoorFitOrFlatline) {
+            WatchFitGuideScreen(
+                onDismiss = { currentSensorManager.dismissFitGuide() }
+            )
+        } else if (heartRateData.isSessionCompleted) {
             EcgSessionResultScreen(
                 result = classificationResult,
                 heartRateData = heartRateData,
@@ -719,6 +739,168 @@ fun EcgSessionResultScreen(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+fun WatchFitGuideScreen(
+    onDismiss: () -> Unit
+) {
+    val scrollState = rememberScrollState()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MedicalDarkBg),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 1. Icon cảnh báo tín hiệu phẳng / tiếp xúc kém
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(WarningOrange.copy(alpha = 0.2f))
+                    .border(1.5.dp, WarningOrange, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "⚠️",
+                    fontSize = 20.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 2. Tiêu đề
+            Text(
+                text = "TÍN HIỆU ECG BỊ PHẲNG",
+                color = WarningOrange,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = "Không ghi nhận được tín hiệu nhịp tim do tiếp xúc kém hoặc lỏng dây đeo.",
+                color = TextMuted,
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center,
+                lineHeight = 13.sp,
+                modifier = Modifier.fillMaxWidth(0.92f)
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 3. Các bước hướng dẫn cách đeo chuẩn Samsung Health Monitor
+            Column(
+                modifier = Modifier.fillMaxWidth(0.94f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FitGuideStepItem(
+                    stepNumber = "1",
+                    title = "Vị trí đeo đồng hồ",
+                    desc = "Đeo cách xương nhô ở cổ tay khoảng 1 ngón tay về phía cẳng tay."
+                )
+                FitGuideStepItem(
+                    stepNumber = "2",
+                    title = "Độ ôm vừa vặn",
+                    desc = "Cài dây vừa khít, êm ái trên cổ tay. Không để đồng hồ lỏng lẻo trượt trên da."
+                )
+                FitGuideStepItem(
+                    stepNumber = "3",
+                    title = "Tư thế ngồi thả lỏng",
+                    desc = "Đặt cẳng tay và bàn tay thoải mái trên mặt bàn phẳng, tránh cử động hoặc nói chuyện."
+                )
+                FitGuideStepItem(
+                    stepNumber = "4",
+                    title = "Giữ da tiếp xúc ẩm nhẹ",
+                    desc = "Nếu da hoặc ngón tay quá khô, hãy thoa nhẹ một ít nước hoặc kem ẩm để tăng độ dẫn điện."
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 4. Nút bấm xác nhận và thử lại
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VitalCyan,
+                    contentColor = Color.Black
+                ),
+                modifier = Modifier
+                    .fillMaxWidth(0.85f)
+                    .height(38.dp)
+            ) {
+                Text(
+                    text = "ĐÃ HIỂU • ĐO LẠI",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.5.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+fun FitGuideStepItem(
+    stepNumber: String,
+    title: String,
+    desc: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(CardSurface)
+            .border(0.8.dp, Color(0xFF2C3240), RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(VitalCyan.copy(alpha = 0.2f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stepNumber,
+                color = VitalCyan,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = desc,
+                color = TextMuted,
+                fontSize = 9.sp,
+                lineHeight = 12.sp
+            )
         }
     }
 }

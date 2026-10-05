@@ -19,6 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +45,7 @@ import com.example.mobile_app.ui.theme.MedicalWhiteBg
 import com.example.mobile_app.ui.theme.TextMuted
 import com.example.mobile_app.ui.theme.TextPrimary
 import com.example.mobile_app.ui.theme.VitalCyan
+import com.example.mobile_app.ui.theme.VitalCyanLight
 import com.example.mobile_app.ui.theme.WarningOrange
 
 @Composable
@@ -48,29 +53,40 @@ fun HistoryAnalyticsScreen(
     sessionHistory: List<EcgSessionRecord> = emptyList(),
     onClearSessionHistory: (() -> Unit)? = null
 ) {
-    val scrollState = rememberScrollState()
+    var selectedSession by remember { mutableStateOf<EcgSessionRecord?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MedicalWhiteBg)
-            .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        // Danh sách các phiên đo (Tối giản theo yêu cầu)
-        SessionHistorySection(
-            sessions = sessionHistory,
-            onClearHistory = onClearSessionHistory
+    if (selectedSession != null) {
+        BeatInspectorScreen(
+            session = selectedSession,
+            onBack = { selectedSession = null }
         )
+    } else {
+        val scrollState = rememberScrollState()
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MedicalWhiteBg)
+                .verticalScroll(scrollState)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            // Danh sách các phiên đo
+            SessionHistorySection(
+                sessions = sessionHistory,
+                onClearHistory = onClearSessionHistory,
+                onSelectSession = { selectedSession = it }
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
     }
 }
 
 @Composable
 fun SessionHistorySection(
     sessions: List<EcgSessionRecord>,
-    onClearHistory: (() -> Unit)? = null
+    onClearHistory: (() -> Unit)? = null,
+    onSelectSession: (EcgSessionRecord) -> Unit
 ) {
     Column {
         Row(
@@ -87,7 +103,7 @@ fun SessionHistorySection(
                     letterSpacing = 0.5.sp
                 )
                 Text(
-                    text = "Kết quả chẩn đoán tự động từ mô hình AI",
+                    text = "Chạm vào một phiên đo để soi chi tiết dạng sóng",
                     color = TextMuted,
                     fontSize = 11.sp
                 )
@@ -137,7 +153,10 @@ fun SessionHistorySection(
             }
         } else {
             sessions.forEach { record ->
-                SessionRecordCard(record = record)
+                SessionRecordCard(
+                    record = record,
+                    onClick = { onSelectSession(record) }
+                )
                 Spacer(modifier = Modifier.height(10.dp))
             }
         }
@@ -145,7 +164,10 @@ fun SessionHistorySection(
 }
 
 @Composable
-fun SessionRecordCard(record: EcgSessionRecord) {
+fun SessionRecordCard(
+    record: EcgSessionRecord,
+    onClick: () -> Unit
+) {
     val badgeColor = when (record.aamiClass) {
         "N" -> HealthyGreen
         "V" -> AlertRed
@@ -161,10 +183,11 @@ fun SessionRecordCard(record: EcgSessionRecord) {
             .clip(RoundedCornerShape(14.dp))
             .background(CardSurface)
             .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+            .clickable { onClick() }
             .padding(14.dp)
     ) {
         Column {
-            // Dòng 1: Thời gian đo
+            // Dòng 1: Thời gian đo + Nút Soi sóng
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -176,6 +199,19 @@ fun SessionRecordCard(record: EcgSessionRecord) {
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
                 )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(VitalCyanLight)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "Soi chi tiết ❯",
+                        color = VitalCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -213,13 +249,25 @@ fun SessionRecordCard(record: EcgSessionRecord) {
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Dòng 3: Thời lượng phiên đo
+            // Dòng 3: Thông số chi tiết: Thời lượng đo + Nhịp tim + HRV
             val dur = if (record.durationSeconds > 0) record.durationSeconds else 30
-            Text(
-                text = "Thời lượng đo: ${dur}s",
-                color = TextMuted,
-                fontSize = 11.sp
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Đo: ${dur}s • ${record.avgBpm} BPM",
+                    color = TextMuted,
+                    fontSize = 11.sp
+                )
+                Text(
+                    text = "HRV: ${record.rmssdMs}ms • Stress: ${record.stressLevel}",
+                    color = TextMuted,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
 
             // Dòng 4: Mini ECG Waveform Canvas (nếu có dữ liệu sóng mẫu)
             if (record.sampleWaveformSnippet.isNotEmpty()) {

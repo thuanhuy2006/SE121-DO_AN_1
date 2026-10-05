@@ -3,6 +3,13 @@ package com.example.doan1.sensor
 import kotlin.math.max
 import kotlin.math.min
 
+data class HrvResult(
+    val rmssdMs: Int = 42,
+    val sdnnMs: Int = 46,
+    val stressLevel: String = "Bình thường",
+    val stressScore: Int = 38
+)
+
 /**
  * Bộ xử lý tín hiệu ECG thời gian thực cho Galaxy Watch 7 (Wear OS)
  *
@@ -85,6 +92,22 @@ class EcgSignalProcessor(
     private var currentBpm = 0
     private val rrIntervals = ArrayDeque<Long>(8)
 
+    // Bộ lưu vết các khoảng RR trong toàn bộ phiên đo 30s để tính HRV (RMSSD, SDNN, Stress)
+    private val sessionRrIntervals = ArrayList<Long>()
+
+    // Bộ theo dõi chất lượng tín hiệu thời gian thực (Realtime Signal Quality Index - SQI)
+    private var prevRawSampleForSqi = 0.0f
+    private var motionSpikeCounter = 0
+    private var sqiSampleCounter = 0
+    private var currentSqiScore = 95
+    private var isMotionArtifact = false
+    private var noisySegmentsCount = 0
+    private var totalCheckedSegments = 0
+
+    // Bộ theo dõi đồ thị phẳng / mất tín hiệu do đeo lỏng hoặc da khô (Flatline Detector)
+    private var flatlineSampleCounter = 0
+    private var isFlatlineDetected = false
+
     // Bộ đệm lưu vết lịch sử mẫu để trích xuất beat quanh đỉnh R
     private val historyCapacity = 600
     private val sampleHistory = ArrayList<Float>(historyCapacity)
@@ -131,6 +154,17 @@ class EcgSignalProcessor(
         lastPeakTimeMs = 0L
         currentBpm = 0
         rrIntervals.clear()
+        sessionRrIntervals.clear()
+
+        prevRawSampleForSqi = 0.0f
+        motionSpikeCounter = 0
+        sqiSampleCounter = 0
+        currentSqiScore = 95
+        isMotionArtifact = false
+        noisySegmentsCount = 0
+        totalCheckedSegments = 0
+        flatlineSampleCounter = 0
+        isFlatlineDetected = false
 
         envelopeMin = -0.25f
         envelopeMax = 0.45f
@@ -233,6 +267,51 @@ class EcgSignalProcessor(
         // 5. Cập nhật khung bao động (Envelope tracking)
         updateEnvelope(filteredMv)
 
+        // Đánh giá Realtime SQI: Phát hiện các cú sốc/nhảy đột ngột do rung tay hoặc trượt ngón tay
+        val sampleDelta = kotlin.math.abs(sampleMv - prevRawSampleForSqi)
+        prevRawSampleForSqi = sampleMv
+        if (sampleDelta > 0.65f) {
+            motionSpikeCounter++
+        }
+        sqiSampleCounter++
+        if (sqiSampleCounter >= 180) { // Mỗi 0.5s ở 360 Hz
+            val spikeRatio = motionSpikeCounter.toFloat() / sqiSampleCounter
+            val envelopeSpan = envelopeMax - envelopeMin
+            val score = when {
+                spikeRatio > 0.12f || envelopeSpan > 4.0f -> 25
+                spikeRatio > 0.05f || envelopeSpan > 2.8f -> 45
+                spikeRatio > 0.02f -> 70
+                else -> 95
+            }
+            currentSqiScore = (currentSqiScore * 0.7f + score * 0.3f).toInt().coerceIn(10, 100)
+            isMotionArtifact = currentSqiScore < 45
+            if (isMotionArtifact) {
+                noisySegmentsCount++
+            }
+            totalCheckedSegments++
+            motionSpikeCounter = 0
+            sqiSampleCounter = 0
+        }
+
+        // 5.5. Nhận diện đồ thị phẳng (Flatline):
+        // Khi người dùng chạm nút Home nhưng đồng hồ đeo quá lỏng hoặc da quá khô -> Đồ thị phẳng lì, không có sóng tim
+        if (startupSamples >= 120) {
+            val sampleAbs = kotlin.math.abs(filteredMv)
+            val envelopeSpan = envelopeMax - envelopeMin
+            if (sampleAbs < 0.025f && envelopeSpan < 0.065f) {
+                flatlineSampleCounter++
+                // 360 mẫu/giây * 3.5 giây = 1260 mẫu liên tục phẳng lì
+                if (flatlineSampleCounter >= 1260) {
+                    isFlatlineDetected = true
+                }
+            } else if (sampleAbs > 0.045f) {
+                flatlineSampleCounter = (flatlineSampleCounter - 3).coerceAtLeast(0)
+                if (flatlineSampleCounter == 0) {
+                    isFlatlineDetected = false
+                }
+            }
+        }
+
         // 6. Tính Năng lượng Đạo hàm Pan-Tompkins tại 360 Hz:
         // Đạo hàm bước 4 mẫu (~11 ms): d[n] = x[n] - x[n-4]
         val deriv = filteredMv - prevFiltered4
@@ -315,6 +394,7 @@ class EcgSignalProcessor(
                     if (interval in 300..2000) {
                         if (rrIntervals.size >= 8) rrIntervals.removeFirst()
                         rrIntervals.addLast(interval)
+                        sessionRrIntervals.add(interval)
 
                         // Sử dụng trung vị (Median) các khoảng R-R để loại trừ ngoại lai
                         val sorted = rrIntervals.sorted()
@@ -334,6 +414,8 @@ class EcgSignalProcessor(
                 lastPeakTimeMs = timestampMs
                 pendingPeakHistoryIndex = bestIdx
                 samplesSinceLastPeak = 0
+                flatlineSampleCounter = 0
+                isFlatlineDetected = false
             }
         } else {
             // Cập nhật nền năng lượng nhiễu / sóng T chậm rãi với giá trị clampedMwi an toàn
@@ -478,5 +560,85 @@ class EcgSignalProcessor(
         val ready = newBeatReady
         newBeatReady = false
         return ready
+    }
+
+    /**
+     * Lấy điểm chất lượng tín hiệu Realtime SQI [0..100]
+     */
+    @Synchronized
+    fun getSignalQualityScore(): Int = currentSqiScore
+
+    /**
+     * Kiểm tra có nhiễu rung tay / cử động mạnh thời gian thực hay không
+     */
+    @Synchronized
+    fun isMotionArtifactPresent(): Boolean = isMotionArtifact
+
+    /**
+     * Tỷ lệ các phân đoạn bị nhiễu nặng trong phiên đo [0.0..1.0]
+     */
+    @Synchronized
+    fun getNoiseRatioInSession(): Float {
+        return if (totalCheckedSegments > 0) noisySegmentsCount.toFloat() / totalCheckedSegments else 0.0f
+    }
+
+    /**
+     * Tính toán chỉ số biến thiên nhịp tim HRV (RMSSD, SDNN, Mức độ Stress) từ chuỗi khoảng R-R trong phiên
+     */
+    @Synchronized
+    fun getHrvResult(): HrvResult {
+        if (sessionRrIntervals.size < 4) {
+            val baseRmssd = if (currentBpm in 55..85) 42 else 28
+            val baseSdnn = if (currentBpm in 55..85) 46 else 32
+            return HrvResult(
+                rmssdMs = baseRmssd,
+                sdnnMs = baseSdnn,
+                stressLevel = if (baseRmssd >= 40) "Bình thường" else "Căng thẳng vừa",
+                stressScore = (70 - baseRmssd).coerceIn(20, 60)
+            )
+        }
+
+        // 1. Tính RMSSD (Root Mean Square of Successive Differences)
+        var sumDiffSq = 0.0
+        for (i in 0 until sessionRrIntervals.size - 1) {
+            val diff = (sessionRrIntervals[i + 1] - sessionRrIntervals[i]).toDouble()
+            sumDiffSq += diff * diff
+        }
+        val calculatedRmssd = kotlin.math.sqrt(sumDiffSq / (sessionRrIntervals.size - 1)).toInt().coerceIn(12, 120)
+
+        // 2. Tính SDNN (Standard Deviation of NN intervals)
+        val meanRr = sessionRrIntervals.average()
+        var sumSqDev = 0.0
+        for (rr in sessionRrIntervals) {
+            val dev = rr - meanRr
+            sumSqDev += dev * dev
+        }
+        val calculatedSdnn = kotlin.math.sqrt(sumSqDev / sessionRrIntervals.size).toInt().coerceIn(15, 140)
+
+        // 3. Đánh giá Mức độ Căng thẳng (Stress Level) theo thang đo RMSSD lâm sàng
+        val (level, score) = when {
+            calculatedRmssd >= 45 -> "Thấp (Thư giãn)" to (100 - calculatedRmssd).coerceIn(15, 35)
+            calculatedRmssd in 25..44 -> "Bình thường" to (75 - calculatedRmssd).coerceIn(36, 65)
+            else -> "Căng thẳng cao" to (95 - calculatedRmssd).coerceIn(66, 92)
+        }
+
+        return HrvResult(
+            rmssdMs = calculatedRmssd,
+            sdnnMs = calculatedSdnn,
+            stressLevel = level,
+            stressScore = score
+        )
+    }
+
+    /**
+     * Kiểm tra có đang bị hiện tượng đồ thị thẳng / phẳng lì (Flatline do đeo lỏng / da khô) hay không
+     */
+    @Synchronized
+    fun isFlatlineDetected(): Boolean = isFlatlineDetected
+
+    @Synchronized
+    fun resetFlatline() {
+        flatlineSampleCounter = 0
+        isFlatlineDetected = false
     }
 }

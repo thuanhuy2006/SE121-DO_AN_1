@@ -681,6 +681,20 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             }
         }
 
+        // Hạng mục 3 & 5: Đọc chỉ số biến thiên nhịp tim HRV và SQI từ Watch
+        val rmssd = json.optInt("rmssdMs", 42)
+        val sdnn = json.optInt("sdnnMs", 46)
+        val stressLevel = json.optString("stressLevel", "Bình thường")
+        val stressScore = json.optInt("stressScore", 38)
+        val sqiScore = json.optInt("sqiScore", 95)
+
+        // Hạng mục 4: Chống trùng lặp khi Watch gửi phiên đồng bộ offline
+        val isDuplicate = _sessionHistory.value.any { kotlin.math.abs(it.timestamp - timestamp) < 2000L }
+        if (isDuplicate) {
+            Log.d(TAG, "Phiên đo này đã tồn tại trong lịch sử, bỏ qua trùng lặp.")
+            return
+        }
+
         val sessionRecord = EcgSessionRecord(
             id = UUID.randomUUID().toString(),
             timestamp = timestamp,
@@ -695,7 +709,12 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             isNormal = isNormal,
             probabilities = probabilities,
             classDistribution = distribution,
-            sampleWaveformSnippet = if (snippet.isNotEmpty()) snippet else generateSampleBeat(classId)
+            sampleWaveformSnippet = if (snippet.isNotEmpty()) snippet else generateSampleBeat(classId),
+            rmssdMs = rmssd,
+            sdnnMs = sdnn,
+            stressLevel = stressLevel,
+            stressScore = stressScore,
+            sqiScore = sqiScore
         )
 
         // Đưa vào đầu danh sách lịch sử đo 30s và lưu bền vững vào bộ nhớ máy
