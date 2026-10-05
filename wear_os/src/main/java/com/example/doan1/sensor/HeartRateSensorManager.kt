@@ -1582,8 +1582,7 @@ class HeartRateSensorManager(private val context: Context) :
         val fusionCount = classCounts[3]
         val unknownCount = classCounts[4]
 
-        val currentBpm = signalProcessor.getEstimatedBpm()
-        val avgBpm = if (currentBpm in 40..160) currentBpm else if (evaluatedCount >= 10) (evaluatedCount * 2).coerceIn(45, 140) else 72
+        val avgBpm = signalProcessor.getSessionAverageBpm()
 
         // Quy chuẩn phân loại y tế tương đồng Samsung Health Monitor trên Galaxy Watch:
         val simpleDesc: String
@@ -1723,8 +1722,7 @@ class HeartRateSensorManager(private val context: Context) :
                 put("dateFormatted", sdfDate.format(now))
                 put("durationSeconds", 30)
                 put("totalBeats", totalBeats)
-                val estBpm = signalProcessor.getEstimatedBpm()
-                val finalAvgBpm = if (estBpm in 45..160) estBpm else if (totalBeats >= 10) (totalBeats * 2).coerceIn(45, 140) else 72
+                val finalAvgBpm = signalProcessor.getSessionAverageBpm()
                 put("avgBpm", finalAvgBpm)
                 put("diagnosisLabel", finalResult.label)
                 put("aamiClass", finalResult.aamiClass)

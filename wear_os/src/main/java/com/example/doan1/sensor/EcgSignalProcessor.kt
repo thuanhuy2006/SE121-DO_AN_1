@@ -94,6 +94,8 @@ class EcgSignalProcessor(
     private var currentBpm = 0
     private val rrIntervals = ArrayDeque<Long>(8)
 
+    private var lastPeakDeviation = 0.15f
+
     // Bộ lưu vết các khoảng RR trong toàn bộ phiên đo 30s để tính HRV (RMSSD, SDNN, Stress)
     private val sessionRrIntervals = ArrayList<Long>()
 
@@ -156,6 +158,7 @@ class EcgSignalProcessor(
         lastPeakTimeMs = 0L
         totalSamples360Hz = 0L
         lastPeakSampleIndex = 0L
+        lastPeakDeviation = 0.15f
         currentBpm = 0
         rrIntervals.clear()
         sessionRrIntervals.clear()
@@ -364,14 +367,36 @@ class EcgSignalProcessor(
      */
     private fun detectRPeakPanTompkins(mwi: Float, timestampMs: Long) {
         val clampedMwi = mwi.coerceIn(0.0f, 0.06f)
-        val energyThresh = max(0.0006f, runningNoiseEnergy + 0.28f * (runningPeakEnergy - runningNoiseEnergy))
+        val energyThresh = max(0.0008f, runningNoiseEnergy + 0.35f * (runningPeakEnergy - runningNoiseEnergy))
         
         // Tính thời gian trôi qua chính xác dựa trên số lượng mẫu 360 Hz (tránh jitter do batch nhận dữ liệu)
-        val samplesSinceLast = if (lastPeakSampleIndex > 0L) totalSamples360Hz - lastPeakSampleIndex else 108L
+        val samplesSinceLast = if (lastPeakSampleIndex > 0L) totalSamples360Hz - lastPeakSampleIndex else 144L
         val sampleBasedTimeSinceLastMs = (samplesSinceLast * 1000.0 / 360.0).toLong()
 
-        // Thời kỳ trơ sinh lý khi đo ECG: >= 300 ms (tương đương >= 108 mẫu ở 360 Hz, hỗ trợ nhịp tim tới 200 BPM)
-        if (mwi > energyThresh && samplesSinceLast >= 108L) {
+        // 1. Thời kỳ trơ sinh lý tuyệt đối (Absolute Refractory Period): < 200 ms (< 72 mẫu ở 360 Hz)
+        // Trong khoảng 200ms sau phức hợp QRS, cơ tim đang khử cực/tái cực sớm, không thể có nhịp tim sinh lý mới.
+        if (samplesSinceLast < 72L) {
+            return
+        }
+
+        // 2. Vùng sóng T (T-Wave Vulnerable Zone): từ 200 ms đến 360 ms (72 đến 130 mẫu tại 360 Hz)
+        // Đây là vùng sóng T sinh lý xuất hiện. Để loại bỏ hoàn toàn hiện tượng nhận nhầm sóng T thành đỉnh R:
+        val isTWaveZone = samplesSinceLast in 72L..130L
+        val currentEnergyThresh = if (isTWaveZone) {
+            // Trong vùng sóng T, yêu cầu năng lượng dốc đứng phải vượt trội (ngưỡng cao >= 70% dải năng lượng)
+            runningNoiseEnergy + 0.70f * (runningPeakEnergy - runningNoiseEnergy)
+        } else {
+            energyThresh
+        }
+
+        val minDeviationRequired = if (isTWaveZone) {
+            // Trong vùng sóng T, biên độ phải vượt ít nhất 65% đỉnh QRS trước đó và >= 0.14 mV
+            max(0.14f, lastPeakDeviation * 0.65f)
+        } else {
+            0.075f // Ngưỡng biên độ lệch tối thiểu của đỉnh QRS Lead I trên Galaxy Watch
+        }
+
+        if (mwi > currentEnergyThresh) {
             // Cửa sổ tìm đỉnh cực đại: 36 mẫu (~100 ms tại 360 Hz)
             val searchStart = max(0, sampleHistory.size - 36)
             val searchEnd = sampleHistory.size - 1
@@ -389,8 +414,8 @@ class EcgSignalProcessor(
                 }
             }
 
-            // Đảm bảo biên độ lệch tối thiểu của đỉnh QRS (ngưỡng 0.035 mV phù hợp Lead I)
-            if (maxDeviation >= 0.035f) {
+            // Đảm bảo biên độ lệch tối thiểu của đỉnh QRS
+            if (maxDeviation >= minDeviationRequired) {
                 // Nếu đang có 1 đỉnh R trước đó chờ xuất nhịp, xuất ngay lập tức trước khi nhận đỉnh mới
                 if (pendingPeakHistoryIndex >= 0 && samplesSinceLastPeak >= 50) {
                     segmentBeatAroundPendingPeak()
@@ -399,7 +424,8 @@ class EcgSignalProcessor(
                 // Cập nhật nhịp tim BPM tức thời từ khoảng R-R tính theo số mẫu
                 if (lastPeakSampleIndex > 0L) {
                     val interval = sampleBasedTimeSinceLastMs
-                    if (interval in 300..2000) {
+                    // Khoảng RR sinh lý hợp lệ: 360 ms (166 BPM) đến 2000 ms (30 BPM)
+                    if (interval in 360..2000) {
                         if (rrIntervals.size >= 8) rrIntervals.removeFirst()
                         rrIntervals.addLast(interval)
                         sessionRrIntervals.add(interval)
@@ -408,29 +434,33 @@ class EcgSignalProcessor(
                         val sorted = rrIntervals.sorted()
                         val medianInterval = sorted[sorted.size / 2]
                         if (medianInterval > 0) {
-                            val instantBpm = (60000.0 / medianInterval).toInt().coerceIn(30, 200)
+                            val instantBpm = (60000.0 / medianInterval).toInt().coerceIn(35, 180)
                             currentBpm = if (currentBpm <= 0) {
                                 instantBpm
                             } else {
-                                (0.75f * currentBpm + 0.25f * instantBpm).toInt().coerceIn(30, 200)
+                                (0.70f * currentBpm + 0.30f * instantBpm).toInt().coerceIn(35, 180)
                             }
                         }
                     }
                 }
 
                 runningPeakEnergy = (runningPeakEnergy * 0.85f + clampedMwi * 0.15f).coerceIn(0.008f, 0.06f)
+                lastPeakDeviation = (lastPeakDeviation * 0.80f + maxDeviation * 0.20f).coerceIn(0.08f, 0.60f)
                 lastPeakTimeMs = timestampMs
                 lastPeakSampleIndex = totalSamples360Hz
                 pendingPeakHistoryIndex = bestIdx
                 samplesSinceLastPeak = 0
                 flatlineSampleCounter = 0
                 isFlatlineDetected = false
+            } else {
+                // Năng lượng vượt nhưng biên độ không đạt chuẩn (ví dụ sóng T hoặc nhiễu): cập nhật noise energy
+                runningNoiseEnergy = (runningNoiseEnergy * 0.99f + clampedMwi * 0.01f).coerceIn(0.0005f, 0.015f)
             }
         } else {
             // Cập nhật nền năng lượng nhiễu / sóng T chậm rãi với giá trị clampedMwi an toàn
             runningNoiseEnergy = (runningNoiseEnergy * 0.995f + clampedMwi * 0.005f).coerceIn(0.0005f, 0.015f)
-            if (sampleBasedTimeSinceLastMs > 2500L) {
-                // Nếu quá 2.5s không thấy đỉnh, hạ dần ngưỡng peak để nhạy hơn
+            if (sampleBasedTimeSinceLastMs > 2200L) {
+                // Nếu quá 2.2s không thấy đỉnh, hạ dần ngưỡng peak để nhạy hơn
                 runningPeakEnergy = max(0.005f, runningPeakEnergy * 0.98f)
             }
         }
@@ -522,6 +552,29 @@ class EcgSignalProcessor(
      */
     @Synchronized
     fun getEstimatedBpm(): Int = currentBpm
+
+    /**
+     * Lấy nhịp tim trung bình chuẩn xác của toàn bộ phiên đo 30s từ chuỗi khoảng NN sinh lý
+     */
+    @Synchronized
+    fun getSessionAverageBpm(): Int {
+        val validIntervals = sessionRrIntervals.filter { it in 360..1800 }
+        if (validIntervals.isEmpty()) {
+            return if (currentBpm in 40..160) currentBpm else 72
+        }
+        val sorted = validIntervals.sorted()
+        val median = sorted[sorted.size / 2].toDouble()
+        val clean = validIntervals.filter { 
+            val ratio = it.toDouble() / median
+            ratio in 0.70..1.30 
+        }.ifEmpty { validIntervals }
+        val meanRr = clean.average()
+        return if (meanRr > 0) {
+            (60000.0 / meanRr).toInt().coerceIn(40, 160)
+        } else {
+            if (currentBpm in 40..160) currentBpm else 72
+        }
+    }
 
     /**
      * Lấy danh sách 360 điểm sóng chuẩn hóa về [0.0, 1.0] để vẽ đồ thị UI

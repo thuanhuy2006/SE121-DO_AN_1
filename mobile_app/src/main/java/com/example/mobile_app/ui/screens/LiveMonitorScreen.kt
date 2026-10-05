@@ -179,39 +179,158 @@ fun SimpleHealthResultCard(
     latestSession: EcgSessionRecord? = null
 ) {
     val isContactActive = packet.isEcgLeadContact || packet.isSimulated
-    val isLiveMeasuring = packet.isMeasuring && isContactActive && packet.aiResult.totalBeatsAnalyzed > 0
+    val isSessionMeasuring = packet.isSessionActive && packet.isMeasuring && isContactActive
 
-    // Xác định nguồn dữ liệu: Đang đo trực tiếp hay Lần đo mới nhất
+    if (isSessionMeasuring) {
+        // Giao diện khi ĐANG TRONG PHIÊN ĐO 30s TRỰC TIẾP TỪ WATCH
+        val samsungEcgOrange = Color(0xFFFA5A32)
+        val progressRatio = (packet.sessionElapsedSeconds / 30f).coerceIn(0f, 1f)
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(CardSurface)
+                .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+                .padding(16.dp)
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "TIẾN TRÌNH ĐO ECG (30 GIÂY)",
+                        color = samsungEcgOrange,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFFFFECE5))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "ĐANG ĐO: ${packet.sessionElapsedSeconds}/30s",
+                            color = samsungEcgOrange,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Thanh tiến trình đo 30s
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFFE2E8F0))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction = progressRatio)
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(samsungEcgOrange)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(text = "❤️", fontSize = 16.sp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (packet.bpm > 0) "${packet.bpm} BPM" else "Đang nhận nhịp...",
+                            color = if (packet.bpm > 0) samsungEcgOrange else TextMuted,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Còn ${30 - packet.sessionElapsedSeconds}s",
+                        color = TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(CardSurfaceSubtle)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "💡 Tựa cẳng tay lên bàn và giữ yên ngón tay. Không cử động hoặc nói chuyện.",
+                        color = TextMuted,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    // Xác định nguồn dữ liệu: Lần đo mới nhất hoặc mặc định
     val isNormal: Boolean
     val category: String
     val rawLabel: String
     val confidence: Float
     val statusBadge: String
     val timeLabel: String
+    val avgBpm: Int
+    val totalBeats: Int
+    val rmssd: Int
+    val sdnn: Int
+    val stressLvl: String
+    val stressSc: Int
+    val sqi: Int
 
-    if (isLiveMeasuring) {
-        val ai = packet.aiResult
-        isNormal = ai.isNormal
-        category = ai.aamiCategory
-        rawLabel = ai.label
-        confidence = ai.confidence
-        statusBadge = "TRỰC TIẾP"
-        timeLabel = "Vừa xong"
-    } else if (latestSession != null) {
+    if (latestSession != null) {
         isNormal = latestSession.isNormal
         category = latestSession.aamiClass
         rawLabel = latestSession.diagnosisLabel
         confidence = latestSession.confidence
-        statusBadge = "LẦN ĐO GẦN NHẤT"
+        statusBadge = "LẦN ĐO MỚI NHẤT"
         timeLabel = "${latestSession.timeFormatted} • ${latestSession.dateFormatted}"
+        avgBpm = latestSession.avgBpm
+        totalBeats = latestSession.totalBeats
+        rmssd = latestSession.rmssdMs
+        sdnn = latestSession.sdnnMs
+        stressLvl = latestSession.stressLevel
+        stressSc = latestSession.stressScore
+        sqi = latestSession.sqiScore
     } else {
-        // Mặc định an toàn cho người dùng
+        // Mặc định an toàn cho người dùng khi chưa có phiên đo nào
         isNormal = true
         category = "N"
         rawLabel = "Nhịp tim bình thường"
         confidence = 98.2f
-        statusBadge = "LẦN ĐO GẦN NHẤT"
+        statusBadge = "CHỜ ĐO"
         timeLabel = "Hôm nay"
+        avgBpm = 72
+        totalBeats = 35
+        rmssd = 42
+        sdnn = 46
+        stressLvl = "Bình thường"
+        stressSc = 38
+        sqi = 95
     }
 
     val (friendlyTitle, _) = getFriendlyDiagnosis(category, rawLabel)
@@ -299,52 +418,76 @@ fun SimpleHealthResultCard(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
+                    // Dòng 1: Nhịp tim trung bình + Số nhịp phân tích + Độ tin cậy
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
+                            text = "Nhịp tim: $avgBpm BPM ($totalBeats nhịp/30s)",
+                            color = TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
                             text = "Độ tin cậy: ${"%.1f".format(confidence)}%",
                             color = TextMuted,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
-                        if (latestSession != null) {
-                            Text(
-                                text = "HRV: ${latestSession.rmssdMs}ms",
-                                color = VitalCyan,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
 
-                    if (latestSession != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(CardSurfaceSubtle)
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Mức độ căng thẳng (Stress):",
-                                color = TextMuted,
-                                fontSize = 10.5.sp
-                            )
-                            Text(
-                                text = "${latestSession.stressLevel} (${latestSession.stressScore}/100)",
-                                color = if (latestSession.stressScore <= 50) HealthyGreen else WarningOrange,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Dòng 2: Chỉ số Biến thiên nhịp tim HRV (RMSSD, SDNN)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(CardSurfaceSubtle)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Biến thiên nhịp tim (HRV):",
+                            color = TextMuted,
+                            fontSize = 10.5.sp
+                        )
+                        Text(
+                            text = "RMSSD: ${rmssd}ms • SDNN: ${sdnn}ms",
+                            color = VitalCyan,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Dòng 3: Mức độ Căng thẳng (Stress Score) & SQI
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(CardSurfaceSubtle)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Mức độ căng thẳng (Stress):",
+                            color = TextMuted,
+                            fontSize = 10.5.sp
+                        )
+                        Text(
+                            text = "$stressLvl ($stressSc/100) • SQI: $sqi%",
+                            color = if (stressSc <= 50) HealthyGreen else WarningOrange,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

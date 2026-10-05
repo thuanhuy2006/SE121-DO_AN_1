@@ -28,7 +28,12 @@ data class LiveEcgPacket(
     val sessionElapsedSeconds: Int = 0,
     val sessionTargetSeconds: Int = 30,
     val isSessionActive: Boolean = false,
-    val isSessionCompleted: Boolean = false
+    val isSessionCompleted: Boolean = false,
+    val rmssdMs: Int? = null,
+    val sdnnMs: Int? = null,
+    val stressLevel: String? = null,
+    val stressScore: Int? = null,
+    val sqiScore: Int? = null
 )
 
 data class EcgSessionRecord(

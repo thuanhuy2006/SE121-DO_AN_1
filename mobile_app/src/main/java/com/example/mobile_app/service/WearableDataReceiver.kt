@@ -728,6 +728,8 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
 
         // Cập nhật live packet sang trạng thái hoàn tất phiên 30s
         _livePacket.value = _livePacket.value.copy(
+            bpm = avgBpm,
+            isMeasuring = false,
             isSessionCompleted = true,
             isSessionActive = false,
             sessionElapsedSeconds = 30,
@@ -741,7 +743,12 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                 isNormal = isNormal,
                 probabilities = probabilities,
                 totalBeatsAnalyzed = totalBeats
-            )
+            ),
+            rmssdMs = rmssd,
+            sdnnMs = sdnn,
+            stressLevel = stressLevel,
+            stressScore = stressScore,
+            sqiScore = sqiScore
         )
 
         addLog("Đã nhận kết quả phiên đo 30s từ Watch: [$aamiClass] $diagnosisLabel (Độ tin cậy: ${confidence}%)")
