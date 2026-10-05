@@ -162,46 +162,13 @@ fun RealtimeRollingEcgMonitor(
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (packet.isMeasuring && isContactActive && packet.bpm > 0) {
-                        Text(
-                            text = "❤️ ${packet.bpm} BPM",
-                            color = samsungEcgOrange,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-
-                    if (packet.isSessionActive) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFFFFECE5))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "⏱️ ${packet.sessionElapsedSeconds}/30s",
-                                color = samsungEcgOrange,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    } else if (packet.isSessionCompleted) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(VitalCyanLight)
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "✅ 30/30s",
-                                color = VitalCyan,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                if (packet.isMeasuring && isContactActive && packet.bpm > 0) {
+                    Text(
+                        text = "❤️ ${packet.bpm} BPM",
+                        color = samsungEcgOrange,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
