@@ -803,7 +803,7 @@ class HeartRateSensorManager(private val context: Context) :
                 // ĐỒNG HỒ ĐÃ THÁO KHỎI TAY HOẶC ĐANG TRÊN ĐẾ SẠC:
                 stopSamsungEcgTracker()
                 pauseBackgroundJobs()
-                resetToOffWristState("Đồng hồ đã tháo khỏi cổ tay")
+                resetToOffWristState("Đeo đồng hồ lên cổ tay")
                 broadcastMeasurementState()
             } else {
                 if (_heartRateData.value.isOffBody) {
@@ -1029,7 +1029,7 @@ class HeartRateSensorManager(private val context: Context) :
         _classificationResult.value = EcgClassificationResult(
             classId = 0,
             aamiClass = "N",
-            label = "Đã tháo khỏi cổ tay",
+            label = "Đeo đồng hồ lên cổ tay",
             confidence = 0f,
             latencyMs = 0L,
             isNormal = true
@@ -1163,7 +1163,7 @@ class HeartRateSensorManager(private val context: Context) :
                         _classificationResult.value = EcgClassificationResult(
                             classId = 0,
                             aamiClass = "N",
-                            label = "Đã tháo khỏi cổ tay",
+                            label = "Đeo đồng hồ lên cổ tay",
                             confidence = 0f,
                             latencyMs = 0L,
                             isNormal = true
@@ -1319,7 +1319,7 @@ class HeartRateSensorManager(private val context: Context) :
                     EcgClassificationResult(
                         classId = 0,
                         aamiClass = "N",
-                        label = "Đã tháo khỏi cổ tay",
+                        label = "Đeo đồng hồ lên cổ tay",
                         confidence = 0f,
                         latencyMs = 0L,
                         isNormal = true
@@ -1485,12 +1485,13 @@ class HeartRateSensorManager(private val context: Context) :
             isEcgLeadContact = false,
             bpm = 0,
             totalBeatsAnalyzed = 0,
-            statusMessage = if (current.isOffBody) "Đồng hồ đã tháo khỏi cổ tay" else "Chạm nút Home để đo ECG (30s)"
+            statusMessage = if (current.isOffBody) "Đeo đồng hồ lên cổ tay" else "Đặt nhẹ ngón tay lên phím trên",
+            hrvResult = null
         )
         _classificationResult.value = EcgClassificationResult(
             classId = 0,
             aamiClass = "N",
-            label = if (current.isOffBody) "Đã tháo khỏi cổ tay" else "Chờ tiếp xúc điện cực...",
+            label = if (current.isOffBody) "Đeo đồng hồ lên cổ tay" else "Chờ chạm phím trên...",
             confidence = 0f,
             latencyMs = 0L,
             isNormal = true
