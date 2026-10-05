@@ -1377,8 +1377,10 @@ class HeartRateSensorManager(private val context: Context) :
             } else {
                 try {
                     nodeClient.connectedNodes.addOnSuccessListener { nodes ->
-                        for (node in nodes) {
-                            messageClient.sendMessage(node.id, "/ecg_stream", payload)
+                        val first = nodes.firstOrNull()
+                        if (first != null) {
+                            cachedTargetNodeId = first.id
+                            messageClient.sendMessage(first.id, "/ecg_stream", payload)
                         }
                     }
                 } catch (_: Exception) {}
@@ -1421,6 +1423,11 @@ class HeartRateSensorManager(private val context: Context) :
         )
         broadcastMeasurementState()
         vibrateShort()
+
+        // Khởi động lại Tracker và Realtime Streaming nếu chưa chạy
+        startSamsungEcgTracker()
+        startRealtimeStreaming()
+        startInferenceLoop()
 
         sessionJob = scope.launch {
             while (isActive) {

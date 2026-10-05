@@ -551,7 +551,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                         sessionTargetSeconds = sessionTarget,
                         isSessionActive = isSessionActive,
                         isSessionCompleted = isSessionCompleted,
-                        waveform = if (isOffBody || !isMeasuring || (!isSimulated && !isEcgLeadContact)) List(360) { 0.5f } else _livePacket.value.waveform
+                        waveform = if (isOffBody) List(360) { 0.5f } else _livePacket.value.waveform
                     )
                     addLog("Đã kết nối với $watchName (Bắt tay thành công!)")
                 }
@@ -588,9 +588,9 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                         sessionTargetSeconds = sessionTarget,
                         isSessionActive = isSessionActive,
                         isSessionCompleted = isSessionCompleted,
-                        waveform = if (isOffBody || !isMeasuring || (!isSimulated && !isEcgLeadContact)) List(360) { 0.5f } else _livePacket.value.waveform
+                        waveform = if (isOffBody) List(360) { 0.5f } else _livePacket.value.waveform
                     )
-                    addLog("Đồng bộ trạng thái từ Watch: ${if (isSessionActive) "Đang đo 30s ($bpm BPM)" else "Chờ đo"}")
+                    addLog("Đồng bộ trạng thái từ Watch: ${if (isSessionActive) "Đang đo 30s" else "Chờ đo"}")
                 }
                 path == "/watch_status" -> {
                     val status = json.optString("status", "")
@@ -627,7 +627,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                         sessionTargetSeconds = sessionTarget,
                         isSessionActive = isSessionActive,
                         isSessionCompleted = isSessionCompleted,
-                        waveform = if (isOffBody || !isMeasuring || (!isSimulated && !isEcgLeadContact)) List(360) { 0.5f } else _livePacket.value.waveform
+                        waveform = if (isOffBody) List(360) { 0.5f } else _livePacket.value.waveform
                     )
                 }
                 path == "/ecg_stream" || json.has("bpm") -> {
@@ -1156,7 +1156,7 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             aiResult
         }
 
-        val safeWaveform = if (isOffBody || !isMeasuring || (!isSimulated && !isEcgLeadContact)) {
+        val safeWaveform = if (isOffBody) {
             List(360) { 0.5f }
         } else if (points.isNotEmpty()) {
             points

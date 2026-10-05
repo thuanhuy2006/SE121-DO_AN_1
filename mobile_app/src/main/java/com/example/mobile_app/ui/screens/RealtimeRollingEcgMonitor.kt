@@ -78,9 +78,8 @@ fun RealtimeRollingEcgMonitor(
     modifier: Modifier = Modifier
 ) {
     val isOffBody = packet.isOffBody
-    val isContactActive = packet.isEcgLeadContact || packet.isSimulated
-    val displayBuffer = remember(packet.waveform, packet.isMeasuring, isOffBody, isContactActive) {
-        if (packet.isMeasuring && !isOffBody && isContactActive && packet.waveform.isNotEmpty()) {
+    val displayBuffer = remember(packet.waveform, isOffBody) {
+        if (!isOffBody && packet.waveform.isNotEmpty()) {
             packet.waveform
         } else {
             List(360) { 0.5f }
@@ -101,7 +100,7 @@ fun RealtimeRollingEcgMonitor(
     val infiniteTransition = rememberInfiniteTransition(label = "PulseTransition")
     val pulseGlowScale by infiniteTransition.animateFloat(
         initialValue = 0.8f,
-        targetValue = if (packet.isMeasuring && !isOffBody && isContactActive) 1.5f else 1.0f,
+        targetValue = if (!isOffBody && displayBuffer.size > 10) 1.5f else 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = 800,
@@ -113,13 +112,13 @@ fun RealtimeRollingEcgMonitor(
     )
 
     // Xác định trạng thái cảnh báo loạn nhịp
-    val isAbnormal = !packet.aiResult.isNormal && packet.isMeasuring && !isOffBody && isContactActive
+    val isContactActive = packet.isEcgLeadContact || packet.isSimulated
+    val isAbnormal = !packet.aiResult.isNormal && !isOffBody
     val samsungEcgOrange = Color(0xFFFA5A32)
 
     val themeColor by animateColorAsState(
         targetValue = when {
             isOffBody -> TextMuted
-            !isContactActive -> WarningOrange.copy(alpha = 0.7f)
             isAbnormal -> AlertRed
             else -> samsungEcgOrange
         },
@@ -139,37 +138,25 @@ fun RealtimeRollingEcgMonitor(
             .padding(14.dp)
     ) {
         Column {
-            // 1. Tiêu đề & Badges trạng thái
+            // 1. Tiêu đề & Badges trạng thái (Không hiển thị BPM)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (isAbnormal) AlertRed else samsungEcgOrange)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "ĐỒ THỊ SÓNG ECG (LEAD I)",
-                        color = TextPrimary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.3.sp
-                    )
-                }
-
-                if (packet.isMeasuring && isContactActive && packet.bpm > 0) {
-                    Text(
-                        text = "❤️ ${packet.bpm} BPM",
-                        color = samsungEcgOrange,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (isAbnormal) AlertRed else samsungEcgOrange)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "ĐỒ THỊ SÓNG ECG (LEAD I)",
+                    color = TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.3.sp
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -273,7 +260,7 @@ fun RealtimeRollingEcgMonitor(
                     )
 
                     // F. Con trỏ quét phát sáng ở đầu sóng (Leading Pulse Glow Point)
-                    if (packet.isMeasuring && !isOffBody && isContactActive) {
+                    if (!isOffBody && displayBuffer.size > 10) {
                         // Vòng hào quang nhấp nháy theo nhịp tim
                         drawCircle(
                             color = themeColor.copy(alpha = 0.4f),

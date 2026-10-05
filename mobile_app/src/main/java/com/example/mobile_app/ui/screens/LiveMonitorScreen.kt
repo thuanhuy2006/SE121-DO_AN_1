@@ -312,14 +312,14 @@ fun SimpleHealthResultCard(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Dòng 1: Nhịp tim trung bình + Số nhịp phân tích + Độ tin cậy
+                    // Dòng 1: Số nhịp phân tích + Độ tin cậy (Không hiển thị BPM)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Nhịp tim: $avgBpm BPM ($totalBeats nhịp/30s)",
+                            text = "Số nhịp phân tích: $totalBeats nhịp (30s)",
                             color = TextPrimary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
