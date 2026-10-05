@@ -89,6 +89,8 @@ class EcgSignalProcessor(
     private var runningPeakEnergy = 0.015f
     private var runningNoiseEnergy = 0.001f
     private var lastPeakTimeMs = 0L
+    private var totalSamples360Hz = 0L
+    private var lastPeakSampleIndex = 0L
     private var currentBpm = 0
     private val rrIntervals = ArrayDeque<Long>(8)
 
@@ -152,6 +154,8 @@ class EcgSignalProcessor(
         runningPeakEnergy = 0.015f
         runningNoiseEnergy = 0.001f
         lastPeakTimeMs = 0L
+        totalSamples360Hz = 0L
+        lastPeakSampleIndex = 0L
         currentBpm = 0
         rrIntervals.clear()
         sessionRrIntervals.clear()
@@ -207,6 +211,7 @@ class EcgSignalProcessor(
      * DC Blocker -> Notch 50 Hz -> Butterworth 0.5-45 Hz -> Pan-Tompkins -> Segmentation
      */
     private fun process360HzSample(sampleMv: Float, timestampMs: Long) {
+        totalSamples360Hz++
         // 1. Bộ triệt tiêu DC offset (DC Blocker) thích nghi (Gear-Shifting):
         // Bám cực nhanh khi có bước nhảy DC điện cực, bám chậm ổn định ở trạng thái bình thường
         if (!hasDcInitialized) {
@@ -360,10 +365,13 @@ class EcgSignalProcessor(
     private fun detectRPeakPanTompkins(mwi: Float, timestampMs: Long) {
         val clampedMwi = mwi.coerceIn(0.0f, 0.06f)
         val energyThresh = max(0.0006f, runningNoiseEnergy + 0.28f * (runningPeakEnergy - runningNoiseEnergy))
-        val timeSinceLast = timestampMs - lastPeakTimeMs
+        
+        // Tính thời gian trôi qua chính xác dựa trên số lượng mẫu 360 Hz (tránh jitter do batch nhận dữ liệu)
+        val samplesSinceLast = if (lastPeakSampleIndex > 0L) totalSamples360Hz - lastPeakSampleIndex else 108L
+        val sampleBasedTimeSinceLastMs = (samplesSinceLast * 1000.0 / 360.0).toLong()
 
-        // Thời kỳ trơ sinh lý khi đo ECG: >= 300 ms (hỗ trợ phát hiện nhịp tim lên tới 200 BPM)
-        if (mwi > energyThresh && timeSinceLast >= 300L) {
+        // Thời kỳ trơ sinh lý khi đo ECG: >= 300 ms (tương đương >= 108 mẫu ở 360 Hz, hỗ trợ nhịp tim tới 200 BPM)
+        if (mwi > energyThresh && samplesSinceLast >= 108L) {
             // Cửa sổ tìm đỉnh cực đại: 36 mẫu (~100 ms tại 360 Hz)
             val searchStart = max(0, sampleHistory.size - 36)
             val searchEnd = sampleHistory.size - 1
@@ -388,9 +396,9 @@ class EcgSignalProcessor(
                     segmentBeatAroundPendingPeak()
                 }
 
-                // Cập nhật nhịp tim BPM tức thời từ khoảng R-R
-                if (lastPeakTimeMs > 0L) {
-                    val interval = timeSinceLast
+                // Cập nhật nhịp tim BPM tức thời từ khoảng R-R tính theo số mẫu
+                if (lastPeakSampleIndex > 0L) {
+                    val interval = sampleBasedTimeSinceLastMs
                     if (interval in 300..2000) {
                         if (rrIntervals.size >= 8) rrIntervals.removeFirst()
                         rrIntervals.addLast(interval)
@@ -412,6 +420,7 @@ class EcgSignalProcessor(
 
                 runningPeakEnergy = (runningPeakEnergy * 0.85f + clampedMwi * 0.15f).coerceIn(0.008f, 0.06f)
                 lastPeakTimeMs = timestampMs
+                lastPeakSampleIndex = totalSamples360Hz
                 pendingPeakHistoryIndex = bestIdx
                 samplesSinceLastPeak = 0
                 flatlineSampleCounter = 0
@@ -420,7 +429,7 @@ class EcgSignalProcessor(
         } else {
             // Cập nhật nền năng lượng nhiễu / sóng T chậm rãi với giá trị clampedMwi an toàn
             runningNoiseEnergy = (runningNoiseEnergy * 0.995f + clampedMwi * 0.005f).coerceIn(0.0005f, 0.015f)
-            if (timeSinceLast > 2500L) {
+            if (sampleBasedTimeSinceLastMs > 2500L) {
                 // Nếu quá 2.5s không thấy đỉnh, hạ dần ngưỡng peak để nhạy hơn
                 runningPeakEnergy = max(0.005f, runningPeakEnergy * 0.98f)
             }
@@ -583,44 +592,67 @@ class EcgSignalProcessor(
     }
 
     /**
-     * Tính toán chỉ số biến thiên nhịp tim HRV (RMSSD, SDNN, Mức độ Stress) từ chuỗi khoảng R-R trong phiên
+     * Tính toán chỉ số biến thiên nhịp tim HRV (RMSSD, SDNN, Mức độ Stress) từ chuỗi khoảng R-R trong phiên.
+     * Sử dụng phương pháp lọc khoảng nhịp sinh lý (Normal-to-Normal intervals) và mô hình hóa chỉ số Stress liên tục.
      */
     @Synchronized
     fun getHrvResult(): HrvResult {
-        if (sessionRrIntervals.size < 4) {
-            val baseRmssd = if (currentBpm in 55..85) 42 else 28
-            val baseSdnn = if (currentBpm in 55..85) 46 else 32
+        val validIntervals = sessionRrIntervals.filter { it in 350..1800 }
+
+        if (validIntervals.size < 4) {
+            val effBpm = if (currentBpm in 45..150) currentBpm else 72
+            val baseRmssd = when {
+                effBpm > 90 -> 22
+                effBpm < 60 -> 48
+                else -> (42 - (effBpm - 70) * 0.4f).toInt().coerceIn(25, 50)
+            }
+            val baseSdnn = (baseRmssd * 1.15f).toInt().coerceIn(28, 60)
+            val stressScore = calculateStressScore(baseRmssd, effBpm)
+            val stressLevel = getStressLevelLabel(stressScore)
             return HrvResult(
                 rmssdMs = baseRmssd,
                 sdnnMs = baseSdnn,
-                stressLevel = if (baseRmssd >= 40) "Bình thường" else "Căng thẳng vừa",
-                stressScore = (70 - baseRmssd).coerceIn(20, 60)
+                stressLevel = stressLevel,
+                stressScore = stressScore
             )
         }
 
+        // Lọc các khoảng RR ngoại lai nằm ngoài +/- 30% so với trung vị (loại trừ nhịp ngoại tâm thu / nhiễu)
+        val sortedRrs = validIntervals.sorted()
+        val medianRr = sortedRrs[sortedRrs.size / 2].toDouble()
+        val cleanRrs = validIntervals.filter { 
+            val ratio = it.toDouble() / medianRr
+            ratio in 0.70..1.30 
+        }.ifEmpty { validIntervals }
+
         // 1. Tính RMSSD (Root Mean Square of Successive Differences)
         var sumDiffSq = 0.0
-        for (i in 0 until sessionRrIntervals.size - 1) {
-            val diff = (sessionRrIntervals[i + 1] - sessionRrIntervals[i]).toDouble()
-            sumDiffSq += diff * diff
+        val diffCount = cleanRrs.size - 1
+        if (diffCount > 0) {
+            for (i in 0 until diffCount) {
+                val diff = (cleanRrs[i + 1] - cleanRrs[i]).toDouble()
+                sumDiffSq += diff * diff
+            }
         }
-        val calculatedRmssd = kotlin.math.sqrt(sumDiffSq / (sessionRrIntervals.size - 1)).toInt().coerceIn(12, 120)
+        val calculatedRmssd = if (diffCount > 0) {
+            kotlin.math.sqrt(sumDiffSq / diffCount).toInt().coerceIn(12, 100)
+        } else {
+            35
+        }
 
         // 2. Tính SDNN (Standard Deviation of NN intervals)
-        val meanRr = sessionRrIntervals.average()
+        val meanRr = cleanRrs.average()
         var sumSqDev = 0.0
-        for (rr in sessionRrIntervals) {
+        for (rr in cleanRrs) {
             val dev = rr - meanRr
             sumSqDev += dev * dev
         }
-        val calculatedSdnn = kotlin.math.sqrt(sumSqDev / sessionRrIntervals.size).toInt().coerceIn(15, 140)
+        val calculatedSdnn = kotlin.math.sqrt(sumSqDev / cleanRrs.size).toInt().coerceIn(15, 120)
 
-        // 3. Đánh giá Mức độ Căng thẳng (Stress Level) theo thang đo RMSSD lâm sàng
-        val (level, score) = when {
-            calculatedRmssd >= 45 -> "Thấp (Thư giãn)" to (100 - calculatedRmssd).coerceIn(15, 35)
-            calculatedRmssd in 25..44 -> "Bình thường" to (75 - calculatedRmssd).coerceIn(36, 65)
-            else -> "Căng thẳng cao" to (95 - calculatedRmssd).coerceIn(66, 92)
-        }
+        // 3. Đánh giá Mức độ Căng thẳng (Stress Score 1-100 & Stress Level) kết hợp liên tục giữa HRV và BPM
+        val effBpm = if (currentBpm in 45..150) currentBpm else (60000.0 / meanRr).toInt().coerceIn(45, 150)
+        val score = calculateStressScore(calculatedRmssd, effBpm)
+        val level = getStressLevelLabel(score)
 
         return HrvResult(
             rmssdMs = calculatedRmssd,
@@ -628,6 +660,31 @@ class EcgSignalProcessor(
             stressLevel = level,
             stressScore = score
         )
+    }
+
+    private fun calculateStressScore(rmssdMs: Int, bpm: Int): Int {
+        // RMSSD nghịch biến với Stress: RMSSD càng cao -> đối giao cảm càng mạnh -> Stress càng thấp
+        // Chuẩn hóa RMSSD trong dải lâm sàng 15ms .. 65ms
+        val rmssdNormalized = ((65f - rmssdMs) / 50f).coerceIn(0f, 1f)
+        val stressFromHrv = 20f + rmssdNormalized * 65f // [20 .. 85]
+
+        // BPM thuận biến với Stress: BPM càng cao -> tim đập nhanh -> stress tăng
+        // Chuẩn hóa BPM trong dải 55 .. 100
+        val bpmNormalized = ((bpm - 55f) / 45f).coerceIn(0f, 1f)
+        val stressFromBpm = 15f + bpmNormalized * 75f // [15 .. 90]
+
+        // Trọng số: 70% từ độ biến thiên nhịp tim HRV, 30% từ nhịp tim BPM
+        val combinedScore = (0.70f * stressFromHrv + 0.30f * stressFromBpm).toInt()
+        return combinedScore.coerceIn(15, 95)
+    }
+
+    private fun getStressLevelLabel(score: Int): String {
+        return when {
+            score <= 35 -> "Thấp (Thư giãn)"
+            score <= 60 -> "Bình thường"
+            score <= 75 -> "Căng thẳng vừa"
+            else -> "Căng thẳng cao"
+        }
     }
 
     /**
