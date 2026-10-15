@@ -68,7 +68,9 @@ data class HeartRateData(
     val isSessionActive: Boolean = false,
     val isSessionCompleted: Boolean = false,
     val isPoorFitOrFlatline: Boolean = false,
-    val hrvResult: HrvResult? = null
+    val hrvResult: HrvResult? = null,
+    val activeModelId: String = "ecg_1d_cnn",
+    val activeModelName: String = "ECG 1D-CNN (Chẩn đoán loạn nhịp)"
 )
 
 class HeartRateSensorManager(private val context: Context) : 
@@ -106,7 +108,9 @@ class HeartRateSensorManager(private val context: Context) :
             isSensorAvailable = true,
             isOffBody = false,
             bpm = 0,
-            statusMessage = "Sẵn sàng đo ECG"
+            statusMessage = "Sẵn sàng đo ECG",
+            activeModelId = classifier.activeModelId,
+            activeModelName = classifier.activeModelName
         )
     )
     val heartRateData: StateFlow<HeartRateData> = _heartRateData.asStateFlow()
@@ -257,26 +261,7 @@ class HeartRateSensorManager(private val context: Context) :
                         startFreshMeasurementSession()
                     }
                 } else if (!wasCompleted) {
-                    // Đang giữ tay liên tục trong phiên đo 30s
-                    // Kiểm tra hiện tượng ĐỒ THỊ PHẲNG (Flatline) sau ít nhất 3 giây đo:
-                    if (hr.isSessionActive && hr.sessionElapsedSeconds >= 3 && signalProcessor.isFlatlineDetected()) {
-                        Log.w(TAG, "Phát hiện đồ thị thẳng tắp liên tục -> Ngưng đo và hiển thị hướng dẫn cách đeo đồng hồ!")
-                        resetSessionTimer("Đồ thị phẳng")
-                        stopSamsungEcgTracker()
-                        _heartRateData.value = _heartRateData.value.copy(
-                            isMeasuring = false,
-                            isSessionActive = false,
-                            isSessionCompleted = false,
-                            isPoorFitOrFlatline = true,
-                            isEcgLeadContact = false,
-                            bpm = 0,
-                            statusMessage = "Cần điều chỉnh cách đeo đồng hồ"
-                        )
-                        vibrateDouble()
-                        broadcastMeasurementState()
-                        return
-                    }
-
+                    // Đang giữ tay liên tục trong phiên đo
                     val estBpm = signalProcessor.getEstimatedBpm()
                     val isMotionNoise = signalProcessor.isMotionArtifactPresent()
                     if (isMotionNoise && currentTime - lastMotionVibrateTimeMs >= 4500L) {
@@ -454,7 +439,7 @@ class HeartRateSensorManager(private val context: Context) :
             refreshConnectedNodes()
             startBluetoothServer()
             startHeartbeatSender()
-            if (!_heartRateData.value.isOffBody && !_heartRateData.value.isSessionCompleted) {
+            if (!_heartRateData.value.isSessionCompleted) {
                 startListening()
             }
         }
@@ -654,10 +639,7 @@ class HeartRateSensorManager(private val context: Context) :
             enterChargingMode()
             return
         }
-        if (_heartRateData.value.isOffBody) {
-            resetToOffWristState("Chưa đeo vào cổ tay")
-            return
-        }
+        // isOffBody check removed — đo ngay khi chạm nút, không chặn
 
         // Đảm bảo Bluetooth Server Socket luôn lắng nghe khi cảm biến hoạt động (tránh ngắt kết nối nếu đang chạy)
         if (bluetoothServerSocket == null || btServerJob?.isActive != true) {
@@ -796,32 +778,9 @@ class HeartRateSensorManager(private val context: Context) :
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null) return
 
-        // Xử lý cảm biến rời cổ tay
+        // TYPE_LOW_LATENCY_OFFBODY_DETECT — bỏ qua, không dừng phiên đo khi cảm biến báo off-body
         if (event.sensor.type == Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT) {
-            val isOff = event.values.firstOrNull() == 0.0f
-            if (isOff) {
-                // ĐỒNG HỒ ĐÃ THÁO KHỎI TAY HOẶC ĐANG TRÊN ĐẾ SẠC:
-                stopSamsungEcgTracker()
-                pauseBackgroundJobs()
-                resetToOffWristState("Đeo đồng hồ lên cổ tay")
-                broadcastMeasurementState()
-            } else {
-                if (_heartRateData.value.isOffBody) {
-                    if (isDeviceCharging()) {
-                        enterChargingMode()
-                    } else {
-                        _heartRateData.value = _heartRateData.value.copy(
-                            isOffBody = false,
-                            statusMessage = if (_heartRateData.value.isSamsungBioActiveActive)
-                                "Chạm ngón tay vào phím trên để đo ECG"
-                            else
-                                "Đã đeo vào cổ tay"
-                        )
-                        connectSamsungHealthService()
-                        broadcastMeasurementState()
-                    }
-                }
-            }
+            return
         }
     }
 
@@ -874,6 +833,21 @@ class HeartRateSensorManager(private val context: Context) :
                     startListening(forceSimulation = false)
                 }
             }
+            "/model_transfer_start" -> {
+                val json = JSONObject(String(event.data, Charsets.UTF_8))
+                handleModelTransferStart(json, event.sourceNodeId, null)
+            }
+            "/model_transfer_chunk" -> {
+                val json = JSONObject(String(event.data, Charsets.UTF_8))
+                handleModelTransferChunk(json, event.sourceNodeId, null)
+            }
+            "/model_transfer_complete" -> {
+                val json = JSONObject(String(event.data, Charsets.UTF_8))
+                handleModelTransferComplete(json, event.sourceNodeId, null)
+            }
+            "/model_reset_default" -> {
+                handleModelResetDefault(event.sourceNodeId, null)
+            }
         }
     }
 
@@ -895,6 +869,8 @@ class HeartRateSensorManager(private val context: Context) :
                     put("sessionTargetSeconds", hr.sessionTargetSeconds)
                     put("isSessionActive", hr.isSessionActive)
                     put("isSessionCompleted", hr.isSessionCompleted)
+                    put("activeModelId", classifier.activeModelId)
+                    put("activeModelName", classifier.activeModelName)
                     put("timestamp", System.currentTimeMillis())
                 }.toString().toByteArray(Charsets.UTF_8)
 
@@ -951,6 +927,8 @@ class HeartRateSensorManager(private val context: Context) :
                     put("sessionTargetSeconds", hr.sessionTargetSeconds)
                     put("isSessionActive", hr.isSessionActive)
                     put("isSessionCompleted", hr.isSessionCompleted)
+                    put("activeModelId", classifier.activeModelId)
+                    put("activeModelName", classifier.activeModelName)
                     put("timestamp", System.currentTimeMillis())
                 }
                 val jsonString = json.toString()
@@ -1273,6 +1251,8 @@ class HeartRateSensorManager(private val context: Context) :
                 put("sessionTargetSeconds", hr.sessionTargetSeconds)
                 put("isSessionActive", hr.isSessionActive)
                 put("isSessionCompleted", hr.isSessionCompleted)
+                put("activeModelId", classifier.activeModelId)
+                put("activeModelName", classifier.activeModelName)
             }
             val jsonString = json.toString()
             val payload = jsonString.toByteArray(Charsets.UTF_8)
@@ -1315,6 +1295,8 @@ class HeartRateSensorManager(private val context: Context) :
                 put("sessionTargetSeconds", hr.sessionTargetSeconds)
                 put("isSessionActive", hr.isSessionActive)
                 put("isSessionCompleted", hr.isSessionCompleted)
+                put("activeModelId", classifier.activeModelId)
+                put("activeModelName", classifier.activeModelName)
                 val safeResult = if (hr.isOffBody) {
                     EcgClassificationResult(
                         classId = 0,
@@ -1997,6 +1979,18 @@ class HeartRateSensorManager(private val context: Context) :
                         startListening(forceSimulation = false)
                     }
                 }
+                "/model_transfer_start" -> {
+                    handleModelTransferStart(json, null, socket)
+                }
+                "/model_transfer_chunk" -> {
+                    handleModelTransferChunk(json, null, socket)
+                }
+                "/model_transfer_complete" -> {
+                    handleModelTransferComplete(json, null, socket)
+                }
+                "/model_reset_default" -> {
+                    handleModelResetDefault(null, socket)
+                }
             }
         } catch (_: Exception) {}
     }
@@ -2021,6 +2015,8 @@ class HeartRateSensorManager(private val context: Context) :
                 put("sessionTargetSeconds", hr.sessionTargetSeconds)
                 put("isSessionActive", hr.isSessionActive)
                 put("isSessionCompleted", hr.isSessionCompleted)
+                put("activeModelId", classifier.activeModelId)
+                put("activeModelName", classifier.activeModelName)
                 put("timestamp", System.currentTimeMillis())
             }
             synchronized(socketLock) {
@@ -2029,6 +2025,255 @@ class HeartRateSensorManager(private val context: Context) :
                 socket.outputStream.flush()
             }
         } catch (_: Exception) {}
+    }
+
+    // -------------------------------------------------------------
+    // QUẢN LÝ VÀ CHUYỂN ĐỔI MÔ HÌNH ĐỘNG (OTA AI MODEL DEPLOYMENT)
+    // -------------------------------------------------------------
+    private val modelTransferLock = Any()
+    private var tempModelFile: java.io.File? = null
+    private var tempModelId: String = ""
+    private var tempModelName: String = ""
+    private var tempTotalBytes: Long = 0L
+    private var tempTotalChunks: Int = 0
+
+    private fun handleModelTransferStart(json: JSONObject, fromNodeId: String?, fromSocket: BluetoothSocket?) {
+        synchronized(modelTransferLock) {
+            try {
+                tempModelId = json.optString("modelId", "custom_model")
+                tempModelName = json.optString("modelName", "Mô hình mới")
+                tempTotalBytes = json.optLong("totalBytes", 0L)
+                tempTotalChunks = json.optInt("totalChunks", 1)
+
+                // Dừng phiên đo đang chạy nếu có để tháo model cũ an toàn
+                if (_heartRateData.value.isMeasuring) {
+                    stopListening()
+                }
+
+                val tempFile = java.io.File(context.cacheDir, "temp_model_download.tflite")
+                if (tempFile.exists()) tempFile.delete()
+                tempFile.createNewFile()
+                tempModelFile = tempFile
+
+                _heartRateData.value = _heartRateData.value.copy(
+                    statusMessage = "Đang gỡ model cũ & nạp $tempModelName (0%)"
+                )
+
+                sendModelTransferStatus(
+                    status = "READY",
+                    progress = 0,
+                    modelId = tempModelId,
+                    modelName = tempModelName,
+                    message = "Watch sẵn sàng nhận dữ liệu model",
+                    targetNodeId = fromNodeId,
+                    clientSocket = fromSocket
+                )
+            } catch (e: Exception) {
+                sendModelTransferStatus(
+                    status = "ERROR",
+                    progress = 0,
+                    modelId = tempModelId,
+                    modelName = tempModelName,
+                    message = "Lỗi chuẩn bị nhận model: ${e.message}",
+                    targetNodeId = fromNodeId,
+                    clientSocket = fromSocket
+                )
+            }
+        }
+    }
+
+    private fun handleModelTransferChunk(json: JSONObject, fromNodeId: String?, fromSocket: BluetoothSocket?) {
+        synchronized(modelTransferLock) {
+            try {
+                val chunkIndex = json.optInt("chunkIndex", 0)
+                val totalChunks = json.optInt("totalChunks", tempTotalChunks)
+                val base64Data = json.optString("data", "")
+                val bytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
+
+                val file = tempModelFile ?: java.io.File(context.cacheDir, "temp_model_download.tflite")
+                java.io.FileOutputStream(file, true).use { fos ->
+                    fos.write(bytes)
+                    fos.flush()
+                }
+
+                val progress = ((chunkIndex + 1) * 100 / totalChunks.coerceAtLeast(1)).coerceIn(1, 99)
+                _heartRateData.value = _heartRateData.value.copy(
+                    statusMessage = "Đang nạp $tempModelName ($progress%)"
+                )
+
+                sendModelTransferStatus(
+                    status = "DOWNLOADING",
+                    progress = progress,
+                    modelId = tempModelId,
+                    modelName = tempModelName,
+                    message = "Đã nhận khối ${chunkIndex + 1}/$totalChunks",
+                    targetNodeId = fromNodeId,
+                    clientSocket = fromSocket
+                )
+            } catch (e: Exception) {
+                sendModelTransferStatus(
+                    status = "ERROR",
+                    progress = 0,
+                    modelId = tempModelId,
+                    modelName = tempModelName,
+                    message = "Lỗi lưu khối model: ${e.message}",
+                    targetNodeId = fromNodeId,
+                    clientSocket = fromSocket
+                )
+            }
+        }
+    }
+
+    private fun handleModelTransferComplete(json: JSONObject, fromNodeId: String?, fromSocket: BluetoothSocket?) {
+        synchronized(modelTransferLock) {
+            try {
+                val modelId = json.optString("modelId", tempModelId)
+                val modelName = json.optString("modelName", tempModelName)
+
+                val tempFile = tempModelFile ?: java.io.File(context.cacheDir, "temp_model_download.tflite")
+                if (!tempFile.exists() || tempFile.length() == 0L) {
+                    throw java.io.FileNotFoundException("File model tải về bị rỗng hoặc không tồn tại")
+                }
+
+                // 1. GỠ BỎ MÔ HÌNH CŨ
+                val modelsDir = java.io.File(context.filesDir, "models")
+                if (!modelsDir.exists()) modelsDir.mkdirs()
+                val activeModelFile = java.io.File(modelsDir, "active_model.tflite")
+                if (activeModelFile.exists()) {
+                    activeModelFile.delete()
+                }
+
+                // 2. CÀI ĐẶT MÔ HÌNH MỚI
+                tempFile.copyTo(activeModelFile, overwrite = true)
+                tempFile.delete()
+
+                // 3. KHỞI TẠO RUNTIME TFLITE MỚI
+                val switched = classifier.switchModelFromFile(activeModelFile, modelId, modelName)
+                if (switched) {
+                    val prefs = context.getSharedPreferences("active_ai_model_prefs", Context.MODE_PRIVATE)
+                    prefs.edit()
+                        .putString("active_model_id", modelId)
+                        .putString("active_model_name", modelName)
+                        .putLong("active_model_installed_at", System.currentTimeMillis())
+                        .apply()
+
+                    vibrateShort()
+
+                    _heartRateData.value = _heartRateData.value.copy(
+                        activeModelId = modelId,
+                        activeModelName = modelName,
+                        statusMessage = "Đã cài đặt: $modelName"
+                    )
+
+                    sendModelTransferStatus(
+                        status = "SUCCESS",
+                        progress = 100,
+                        modelId = modelId,
+                        modelName = modelName,
+                        message = "Đã gỡ model cũ và cài đặt thành công $modelName vào Galaxy Watch!",
+                        targetNodeId = fromNodeId,
+                        clientSocket = fromSocket
+                    )
+
+                    broadcastMeasurementState()
+                } else {
+                    throw IllegalStateException("Không thể khởi tạo TensorFlow Lite runtime cho model mới")
+                }
+            } catch (e: Exception) {
+                sendModelTransferStatus(
+                    status = "ERROR",
+                    progress = 0,
+                    modelId = tempModelId,
+                    modelName = tempModelName,
+                    message = "Lỗi hoàn tất cài đặt: ${e.message}",
+                    targetNodeId = fromNodeId,
+                    clientSocket = fromSocket
+                )
+            }
+        }
+    }
+
+    private fun handleModelResetDefault(fromNodeId: String?, fromSocket: BluetoothSocket?) {
+        try {
+            classifier.resetToDefaultAssetModel()
+            vibrateShort()
+            _heartRateData.value = _heartRateData.value.copy(
+                activeModelId = "ecg_1d_cnn",
+                activeModelName = "ECG 1D-CNN (Chẩn đoán loạn nhịp)",
+                statusMessage = "Đã khôi phục model mặc định"
+            )
+            sendModelTransferStatus(
+                status = "SUCCESS",
+                progress = 100,
+                modelId = "ecg_1d_cnn",
+                modelName = "ECG 1D-CNN (Chẩn đoán loạn nhịp)",
+                message = "Đã khôi phục model mặc định",
+                targetNodeId = fromNodeId,
+                clientSocket = fromSocket
+            )
+            broadcastMeasurementState()
+        } catch (e: Exception) {
+            sendModelTransferStatus(
+                status = "ERROR",
+                progress = 0,
+                modelId = "ecg_1d_cnn",
+                modelName = "Mô hình mặc định",
+                message = "Lỗi khôi phục: ${e.message}",
+                targetNodeId = fromNodeId,
+                clientSocket = fromSocket
+            )
+        }
+    }
+
+    private fun sendModelTransferStatus(
+        status: String,
+        progress: Int,
+        modelId: String,
+        modelName: String,
+        message: String,
+        targetNodeId: String?,
+        clientSocket: BluetoothSocket?
+    ) {
+        scope.launch(Dispatchers.IO) {
+            val json = JSONObject().apply {
+                put("path", "/model_transfer_status")
+                put("status", status)
+                put("progress", progress)
+                put("modelId", modelId)
+                put("modelName", modelName)
+                put("message", message)
+                put("timestamp", System.currentTimeMillis())
+            }
+            val jsonStr = json.toString()
+            val payload = jsonStr.toByteArray(Charsets.UTF_8)
+
+            // Gửi qua Wearable MessageClient
+            val target = targetNodeId ?: cachedTargetNodeId
+            if (target != null) {
+                try {
+                    messageClient.sendMessage(target, "/model_transfer_status", payload)
+                } catch (_: Exception) {}
+            } else {
+                try {
+                    nodeClient.connectedNodes.addOnSuccessListener { nodes ->
+                        for (node in nodes) {
+                            messageClient.sendMessage(node.id, "/model_transfer_status", payload)
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+
+            // Gửi qua Bluetooth SPP socket
+            val sock = clientSocket ?: connectedClientSocket
+            if (sock != null && sock.isConnected) {
+                try {
+                    synchronized(socketLock) {
+                        sock.outputStream.write((jsonStr + "\n").toByteArray(Charsets.UTF_8))
+                        sock.outputStream.flush()
+                    }
+                } catch (_: Exception) {}
+            }
+        }
     }
 
     private var consecutiveSocketErrors = 0

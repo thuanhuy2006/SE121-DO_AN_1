@@ -46,7 +46,8 @@ fun ReportsAndSettingsScreen(
     packet: LiveEcgPacket,
     connectionState: ConnectionState,
     isBluetoothOn: Boolean,
-    onOpenBluetoothConfig: () -> Unit
+    onOpenBluetoothConfig: () -> Unit,
+    onOpenModelManagement: () -> Unit
 ) {
     val scrollState = rememberScrollState()
 
@@ -65,7 +66,7 @@ fun ReportsAndSettingsScreen(
             fontWeight = FontWeight.Black
         )
         Text(
-            text = "Quản lý kết nối Bluetooth và tùy chọn ứng dụng",
+            text = "Quản lý kết nối Bluetooth, Mô hình AI và tùy chọn ứng dụng",
             color = TextMuted,
             fontSize = 12.sp
         )
@@ -143,7 +144,73 @@ fun ReportsAndSettingsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 2. MỤC QUẢN LÝ MÔ HÌNH AI (Đổi mô hình: ECG vs Đo nhịp tim vs Tiết kiệm pin)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(CardSurface)
+                .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
+                .clickable { onOpenModelManagement() }
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(VitalCyanLight),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = "🧠", fontSize = 22.sp)
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Mô hình AI trên Watch",
+                            color = TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = packet.activeModelName,
+                            color = VitalCyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Chạm để đổi sang mô hình đo nhịp tim hoặc tối ưu pin",
+                            color = TextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(VitalCyanLight)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Đổi Model ❯",
+                        color = VitalCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         // 2. Khước từ trách nhiệm y tế
         Box(

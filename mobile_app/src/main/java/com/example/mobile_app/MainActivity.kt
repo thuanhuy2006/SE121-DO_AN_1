@@ -49,6 +49,7 @@ import com.example.mobile_app.service.WearableDataReceiver
 import com.example.mobile_app.ui.screens.DevicePairingSheet
 import com.example.mobile_app.ui.screens.HistoryAnalyticsScreen
 import com.example.mobile_app.ui.screens.LiveMonitorScreen
+import com.example.mobile_app.ui.screens.ModelManagementSheet
 import com.example.mobile_app.ui.screens.ReportsAndSettingsScreen
 import com.example.mobile_app.ui.theme.CardBorder
 import com.example.mobile_app.ui.theme.CardSurface
@@ -83,11 +84,13 @@ fun MainAppContainer() {
     val isBluetoothOn by receiver.isBluetoothOn.collectAsState()
     val discoveredDevices by receiver.discoveredDevices.collectAsState()
     val connectionLogs by receiver.connectionLogs.collectAsState()
+    val modelTransferState by receiver.modelTransferState.collectAsState()
 
     // 3 Tab chính: 0 = Đo trực tiếp, 1 = Lịch sử & Phân tích, 2 = Cài đặt
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
     var isPairingSheetOpen by remember { mutableStateOf(false) }
+    var isModelSheetOpen by remember { mutableStateOf(false) }
 
     // Launcher mở hộp thoại hệ thống yêu cầu bật Bluetooth
     val enableBluetoothLauncher = rememberLauncherForActivityResult(
@@ -234,7 +237,7 @@ fun MainAppContainer() {
                     }
 
                     2 -> {
-                        // Tab 3: Cài đặt (Bao gồm mục cấu hình kết nối Bluetooth)
+                        // Tab 3: Cài đặt (Bao gồm mục cấu hình kết nối Bluetooth & Đổi mô hình AI)
                         ReportsAndSettingsScreen(
                             packet = livePacket,
                             connectionState = connectionState,
@@ -242,6 +245,9 @@ fun MainAppContainer() {
                             onOpenBluetoothConfig = {
                                 isPairingSheetOpen = true
                                 checkPermissionsAndScan()
+                            },
+                            onOpenModelManagement = {
+                                isModelSheetOpen = true
                             }
                         )
                     }
@@ -261,6 +267,22 @@ fun MainAppContainer() {
                 onConnectDevice = { device -> receiver.connectToDevice(device) },
                 onDisconnectDevice = { receiver.disconnectDevice() },
                 onSendPingTest = { receiver.sendPingTest() }
+            )
+
+            // BottomSheet quản lý kho mô hình & chuyển đổi mô hình AI sang Galaxy Watch 7
+            ModelManagementSheet(
+                isOpen = isModelSheetOpen,
+                onDismiss = {
+                    isModelSheetOpen = false
+                    receiver.clearModelTransferState()
+                },
+                activeModelId = livePacket.activeModelId,
+                activeModelName = livePacket.activeModelName,
+                transferState = modelTransferState,
+                isConnected = connectionState == com.example.mobile_app.data.ConnectionState.CONNECTED,
+                onDeployModel = { modelItem -> receiver.deployModelToWatch(modelItem) },
+                onResetDefault = { receiver.resetWatchToDefaultModel() },
+                onClearTransferState = { receiver.clearModelTransferState() }
             )
         }
     }

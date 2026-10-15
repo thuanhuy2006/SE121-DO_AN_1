@@ -1,15 +1,11 @@
 package com.example.doan1.presentation
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -210,85 +206,28 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
     val heartRateData by currentSensorManager.heartRateData.collectAsState()
     val waveformPoints by currentSensorManager.waveformPoints.collectAsState()
     val classificationResult by currentSensorManager.classificationResult.collectAsState()
-    val isPhoneConnected by currentSensorManager.isPhoneConnected.collectAsState()
 
-    val requiredPermissions = remember {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            arrayOf(
-                Manifest.permission.BODY_SENSORS,
-                Manifest.permission.BLUETOOTH_CONNECT,
-                Manifest.permission.BLUETOOTH_ADVERTISE,
-                Manifest.permission.POST_NOTIFICATIONS
-            )
-        } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BODY_SENSORS,
-                Manifest.permission.BLUETOOTH_CONNECT,
-                Manifest.permission.BLUETOOTH_ADVERTISE
-            )
-        } else {
-            arrayOf(Manifest.permission.BODY_SENSORS)
-        }
-    }
-
-    var hasSensorPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        val sensorGranted = perms[Manifest.permission.BODY_SENSORS]
-            ?: (ContextCompat.checkSelfPermission(context, Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED)
-        hasSensorPermission = sensorGranted
-        if (sensorGranted) {
-            currentSensorManager.startListening()
-        }
-    }
-
-
-    DisposableEffect(hasSensorPermission) {
-        val allGranted = requiredPermissions.all {
-            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-        }
-        if (!allGranted) {
-            permissionLauncher.launch(requiredPermissions)
-        }
-        if (hasSensorPermission) {
-            currentSensorManager.startListening()
-        }
+    // Khởi động cảm biến ngay khi app mở, không hỏi quyền runtime
+    DisposableEffect(Unit) {
+        currentSensorManager.startListening()
         onDispose {
-            // Không release ở đây để duy trì kết nối Bluetooth Server & BioActive khi Compose recompose
+            // Không release ở đây để duy trì kết nối BioActive khi recompose
         }
     }
 
     AppScaffold {
-        if (heartRateData.isPoorFitOrFlatline) {
-            WatchFitGuideScreen(
-                onDismiss = { currentSensorManager.dismissFitGuide() }
-            )
-        } else if (heartRateData.isSessionCompleted) {
+        if (heartRateData.isSessionCompleted) {
             EcgSessionResultScreen(
                 result = classificationResult,
                 heartRateData = heartRateData,
                 onDismiss = { currentSensorManager.dismissSessionResult() }
             )
-        } else if (heartRateData.isSessionActive || heartRateData.isEcgLeadContact) {
+        } else {
+            // Luôn hiển thị màn hình ECG – chạm ngón tay vào phím trên là bắt đầu đo
             SamsungEcgMeasuringScreen(
                 heartRateData = heartRateData,
                 waveformPoints = waveformPoints,
                 classificationResult = classificationResult
-            )
-        } else {
-            SamsungEcgPromptScreen(
-                heartRateData = heartRateData,
-                hasSensorPermission = hasSensorPermission,
-                onGrantPermission = { permissionLauncher.launch(requiredPermissions) },
-                onToggleSimulation = {
-                    currentSensorManager.startListening(forceSimulation = !heartRateData.isSimulated)
-                }
             )
         }
     }
@@ -301,18 +240,6 @@ fun SamsungEcgMeasuringScreen(
     classificationResult: EcgClassificationResult
 ) {
     val progress = (heartRateData.sessionElapsedSeconds / 30f).coerceIn(0f, 1f)
-    val remainingSeconds = (30 - heartRateData.sessionElapsedSeconds).coerceAtLeast(0)
-
-    val infiniteTransition = rememberInfiniteTransition(label = "HeartBeatTransition")
-    val heartScale by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.25f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(450, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "HeartScale"
-    )
 
     Box(
         modifier = Modifier
@@ -320,7 +247,7 @@ fun SamsungEcgMeasuringScreen(
             .background(MedicalDarkBg),
         contentAlignment = Alignment.Center
     ) {
-        // 1. VÒNG TIẾN TRÌNH 30 GIÂY CHUẨN GALAXY WATCH 7 (Chạy sát mép màn hình tròn)
+        // Arc tiến trình 30 giây (chạy sát mép màn hình)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokeWidthPx = 4.2.dp.toPx()
             val diameter = size.minDimension - strokeWidthPx - 3.dp.toPx()
@@ -329,7 +256,6 @@ fun SamsungEcgMeasuringScreen(
             val topLeft = Offset(center.x - radius, center.y - radius)
             val arcSize = Size(diameter, diameter)
 
-            // Vòng tròn nền xám đen tinh tế
             drawArc(
                 color = Color(0xFF1E2638),
                 startAngle = -90f,
@@ -340,7 +266,6 @@ fun SamsungEcgMeasuringScreen(
                 style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
             )
 
-            // Vòng tiến trình màu cam san hô Samsung Health đặc trưng
             if (progress > 0f) {
                 drawArc(
                     brush = Brush.sweepGradient(
@@ -357,99 +282,19 @@ fun SamsungEcgMeasuringScreen(
             }
         }
 
-        // 2. NỘI DUNG CHÍNH Ở TRUNG TÂM
-        Column(
+        // ECG canvas chiếm phần lớn màn hình
+        val isAbnormal = !classificationResult.isNormal && heartRateData.isMeasuring
+        RealtimeEcgCanvas(
+            points = waveformPoints,
+            isAbnormal = isAbnormal,
+            isMeasuring = true,
+            isOffBody = heartRateData.isOffBody,
+            isLeadContact = heartRateData.isEcgLeadContact,
+            isSimulated = heartRateData.isSimulated,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // A. ĐỈNH (12h): Số giây đếm ngược to rõ chuẩn Samsung
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(top = 16.dp)
-            ) {
-                Text(
-                    text = "${remainingSeconds}s",
-                    color = Color.White,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.5.sp
-                )
-            }
-
-            // B. TRUNG TÂM: Đồ thị sóng ECG thời gian thực hòa nền
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .height(78.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                val isAbnormal = !classificationResult.isNormal && heartRateData.isMeasuring
-                RealtimeEcgCanvas(
-                    points = waveformPoints,
-                    isAbnormal = isAbnormal,
-                    isMeasuring = true,
-                    isOffBody = heartRateData.isOffBody,
-                    isLeadContact = heartRateData.isEcgLeadContact,
-                    isSimulated = heartRateData.isSimulated,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                // Cảnh báo nếu ngón tay bị nhấc ra trong khi phiên đo chưa xong
-                if (!heartRateData.isEcgLeadContact && !heartRateData.isSimulated) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xD905080E)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Chạm ngón tay vào phím trên",
-                            color = Color(0xFFFA5A32),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-
-            // C. ĐÁY (6h): Nhịp tim tức thời + Dòng nhắc nhở "Không cử động"
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(bottom = 18.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "❤️",
-                        fontSize = 11.sp,
-                        modifier = Modifier.scale(if (heartRateData.bpm > 0) heartScale else 1.0f)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "${if (heartRateData.bpm > 0) heartRateData.bpm else "--"} BPM",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Text(
-                    text = "Không cử động hoặc nói chuyện",
-                    color = TextMuted,
-                    fontSize = 8.5.sp,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
+                .fillMaxWidth(0.88f)
+                .height(90.dp)
+        )
     }
 }
 
@@ -593,6 +438,25 @@ fun SamsungEcgPromptScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(0.92f)
                 )
+
+                Spacer(modifier = Modifier.height(5.dp))
+
+                // Badge hiển thị mô hình AI đang nạp trên vi xử lý Exynos W1000
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF161E2E))
+                        .border(0.8.dp, VitalCyan.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                ) {
+                    Text(
+                        text = "🧠 ${heartRateData.activeModelName}",
+                        color = VitalCyan,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))

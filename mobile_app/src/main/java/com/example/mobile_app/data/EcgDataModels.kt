@@ -33,7 +33,9 @@ data class LiveEcgPacket(
     val sdnnMs: Int? = null,
     val stressLevel: String? = null,
     val stressScore: Int? = null,
-    val sqiScore: Int? = null
+    val sqiScore: Int? = null,
+    val activeModelId: String = "ecg_1d_cnn",
+    val activeModelName: String = "ECG 1D-CNN (Chẩn đoán loạn nhịp)"
 )
 
 data class EcgSessionRecord(
@@ -131,3 +133,52 @@ data class DiscoveredWatchDevice(
     val isWearOsNode: Boolean = true,
     val isConnected: Boolean = false
 )
+
+data class AiModelItem(
+    val id: String,
+    val name: String,
+    val function: String,
+    val fileName: String,
+    val isDefault: Boolean = false
+)
+
+sealed class ModelTransferState {
+    object Idle : ModelTransferState()
+    data class Preparing(val modelName: String) : ModelTransferState()
+    data class Transferring(
+        val modelName: String,
+        val progressPercent: Int,
+        val currentChunk: Int,
+        val totalChunks: Int,
+        val bytesSent: Long,
+        val totalBytes: Long
+    ) : ModelTransferState()
+    data class Installing(val modelName: String) : ModelTransferState()
+    data class Success(val modelName: String, val message: String) : ModelTransferState()
+    data class Error(val modelName: String, val error: String) : ModelTransferState()
+}
+
+val DEFAULT_AI_MODELS = listOf(
+    AiModelItem(
+        id = "ecg_1d_cnn",
+        name = "ECG 1D-CNN (Mặc định)",
+        function = "Chẩn đoán rối loạn nhịp tim",
+        fileName = "ecg_1d_cnn.tflite",
+        isDefault = true
+    ),
+    AiModelItem(
+        id = "heart_rate_cnn",
+        name = "Heart Rate CNN",
+        function = "Đo và theo dõi nhịp tim liên tục",
+        fileName = "heart_rate_cnn.tflite",
+        isDefault = false
+    ),
+    AiModelItem(
+        id = "ecg_tiny_cnn",
+        name = "ECG Tiny-CNN",
+        function = "Đo nhịp tim tiết kiệm pin",
+        fileName = "ecg_tiny_cnn.tflite",
+        isDefault = false
+    )
+)
+

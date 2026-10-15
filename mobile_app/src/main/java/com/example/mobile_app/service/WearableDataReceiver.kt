@@ -80,6 +80,9 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
     private val _activeConnectedNodeId = MutableStateFlow<String?>(null)
     val activeConnectedNodeId: StateFlow<String?> = _activeConnectedNodeId.asStateFlow()
 
+    private val _modelTransferState = MutableStateFlow<com.example.mobile_app.data.ModelTransferState>(com.example.mobile_app.data.ModelTransferState.Idle)
+    val modelTransferState: StateFlow<com.example.mobile_app.data.ModelTransferState> = _modelTransferState.asStateFlow()
+
     private val scope = CoroutineScope(Dispatchers.Default)
     private val storageManager = EcgStorageManager(context)
     private var simulationJob: Job? = null
@@ -522,6 +525,44 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                 path == "/ecg_session_completed" -> {
                     parseCompletedSession(json)
                 }
+                path == "/model_transfer_status" -> {
+                    val status = json.optString("status", "")
+                    val progress = json.optInt("progress", 0)
+                    val modelId = json.optString("modelId", "")
+                    val modelName = json.optString("modelName", "")
+                    val msg = json.optString("message", "")
+
+                    when (status) {
+                        "DOWNLOADING" -> {
+                            _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Transferring(
+                                modelName = modelName,
+                                progressPercent = progress,
+                                currentChunk = (progress * 10) / 100,
+                                totalChunks = 10,
+                                bytesSent = 0L,
+                                totalBytes = 0L
+                            )
+                        }
+                        "SUCCESS" -> {
+                            _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Success(
+                                modelName = modelName,
+                                message = msg.ifEmpty { "Đã cài đặt thành công mô hình $modelName vào Galaxy Watch 7!" }
+                            )
+                            _livePacket.value = _livePacket.value.copy(
+                                activeModelId = modelId.ifEmpty { _livePacket.value.activeModelId },
+                                activeModelName = modelName.ifEmpty { _livePacket.value.activeModelName }
+                            )
+                            addLog("Galaxy Watch 7 đã kích hoạt thành công: $modelName")
+                        }
+                        "ERROR" -> {
+                            _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error(
+                                modelName = modelName,
+                                error = msg.ifEmpty { "Lỗi cài đặt mô hình trên Galaxy Watch" }
+                            )
+                            addLog("Lỗi nạp mô hình: $msg")
+                        }
+                    }
+                }
                 path == "/handshake_ack" || json.has("watchName") -> {
                     val watchName = json.optString("watchName", "Galaxy Watch 7")
                     val isMeasuring = json.optBoolean("isMeasuring", false)
@@ -535,6 +576,8 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     val sessionTarget = json.optInt("sessionTargetSeconds", 30)
                     val isSessionActive = json.optBoolean("isSessionActive", _livePacket.value.isSessionActive)
                     val isSessionCompleted = json.optBoolean("isSessionCompleted", _livePacket.value.isSessionCompleted)
+                    val activeModelId = json.optString("activeModelId", _livePacket.value.activeModelId)
+                    val activeModelName = json.optString("activeModelName", _livePacket.value.activeModelName)
 
                     _connectionState.value = ConnectionState.CONNECTED
                     _livePacket.value = _livePacket.value.copy(
@@ -551,9 +594,11 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                         sessionTargetSeconds = sessionTarget,
                         isSessionActive = isSessionActive,
                         isSessionCompleted = isSessionCompleted,
-                        waveform = if (isOffBody) List(360) { 0.5f } else _livePacket.value.waveform
+                        waveform = if (isOffBody) List(360) { 0.5f } else _livePacket.value.waveform,
+                        activeModelId = activeModelId,
+                        activeModelName = activeModelName
                     )
-                    addLog("Đã kết nối với $watchName (Bắt tay thành công!)")
+                    addLog("Đã kết nối với $watchName (Mô hình: $activeModelName)")
                 }
                 path == "/measurement_state" -> {
                     val isMeasuring = json.optBoolean("isMeasuring", false)
@@ -567,6 +612,8 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     val isSessionCompleted = json.optBoolean("isSessionCompleted", false)
                     val sessionElapsed = if (!isSessionActive && !isSessionCompleted) 0 else json.optInt("sessionElapsedSeconds", 0)
                     val sessionTarget = json.optInt("sessionTargetSeconds", 30)
+                    val activeModelId = json.optString("activeModelId", _livePacket.value.activeModelId)
+                    val activeModelName = json.optString("activeModelName", _livePacket.value.activeModelName)
 
                     val statusMsg = when {
                         status.isNotBlank() -> status
@@ -588,7 +635,9 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                         sessionTargetSeconds = sessionTarget,
                         isSessionActive = isSessionActive,
                         isSessionCompleted = isSessionCompleted,
-                        waveform = if (isOffBody) List(360) { 0.5f } else _livePacket.value.waveform
+                        waveform = if (isOffBody) List(360) { 0.5f } else _livePacket.value.waveform,
+                        activeModelId = activeModelId,
+                        activeModelName = activeModelName
                     )
                     addLog("Đồng bộ trạng thái từ Watch: ${if (isSessionActive) "Đang đo 30s" else "Chờ đo"}")
                 }
@@ -604,6 +653,8 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                     val isSessionCompleted = json.optBoolean("isSessionCompleted", false)
                     val sessionElapsed = if (!isSessionActive && !isSessionCompleted) 0 else json.optInt("sessionElapsedSeconds", 0)
                     val sessionTarget = json.optInt("sessionTargetSeconds", 30)
+                    val activeModelId = json.optString("activeModelId", _livePacket.value.activeModelId)
+                    val activeModelName = json.optString("activeModelName", _livePacket.value.activeModelName)
 
                     val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
                     val msg = when {
@@ -627,7 +678,9 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
                         sessionTargetSeconds = sessionTarget,
                         isSessionActive = isSessionActive,
                         isSessionCompleted = isSessionCompleted,
-                        waveform = if (isOffBody) List(360) { 0.5f } else _livePacket.value.waveform
+                        waveform = if (isOffBody) List(360) { 0.5f } else _livePacket.value.waveform,
+                        activeModelId = activeModelId,
+                        activeModelName = activeModelName
                     )
                 }
                 path == "/ecg_stream" || json.has("bpm") -> {
@@ -991,6 +1044,167 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
         }
     }
 
+    /**
+     * Nạp và chuyển đổi mô hình AI sang Galaxy Watch 7 qua Bluetooth / Wearable Data Layer
+     */
+    fun deployModelToWatch(modelItem: com.example.mobile_app.data.AiModelItem) {
+        val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
+        if (_connectionState.value != ConnectionState.CONNECTED) {
+            _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error(
+                modelItem.name,
+                "Chưa kết nối với Galaxy Watch 7. Vui lòng kết nối đồng hồ trước khi đổi mô hình."
+            )
+            return
+        }
+
+        addLog("Bắt đầu nạp mô hình: ${modelItem.name} sang $currentName...")
+        _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Preparing(modelItem.name)
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                // 1. Đọc file .tflite từ assets/models/
+                val assetPath = "models/${modelItem.fileName}"
+                val modelBytes = try {
+                    context.assets.open(assetPath).use { it.readBytes() }
+                } catch (_: Exception) {
+                    try {
+                        context.assets.open(modelItem.fileName).use { it.readBytes() }
+                    } catch (e2: Exception) {
+                        throw IllegalStateException("Không tìm thấy file mô hình $assetPath trong assets điện thoại")
+                    }
+                }
+
+                if (modelBytes.isEmpty()) {
+                    throw IllegalStateException("File mô hình rỗng!")
+                }
+
+                addLog("Đã nạp file ${modelItem.fileName} (${modelBytes.size / 1024} KB). Chuẩn bị truyền sang Watch...")
+
+                // 2. Chia khối dữ liệu (32 KB/khối)
+                val chunkSize = 32768
+                val totalBytes = modelBytes.size.toLong()
+                val totalChunks = ((modelBytes.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
+
+                // 3. Gửi lệnh bắt đầu truyền: /model_transfer_start
+                val startJson = JSONObject().apply {
+                    put("path", "/model_transfer_start")
+                    put("action", "START")
+                    put("modelId", modelItem.id)
+                    put("modelName", modelItem.name)
+                    put("fileName", modelItem.fileName)
+                    put("totalBytes", totalBytes)
+                    put("totalChunks", totalChunks)
+                    put("timestamp", System.currentTimeMillis())
+                }.toString()
+
+                sendDirectOrWearableMessage("/model_transfer_start", startJson)
+                delay(120) // Chờ Watch chuẩn bị bộ đệm file
+
+                // 4. Truyền tải từng khối kèm Base64
+                for (chunkIndex in 0 until totalChunks) {
+                    val fromIdx = chunkIndex * chunkSize
+                    val toIdx = kotlin.math.min(fromIdx + chunkSize, modelBytes.size)
+                    val chunkData = modelBytes.copyOfRange(fromIdx, toIdx)
+                    val base64Str = android.util.Base64.encodeToString(chunkData, android.util.Base64.NO_WRAP)
+
+                    val chunkJson = JSONObject().apply {
+                        put("path", "/model_transfer_chunk")
+                        put("modelId", modelItem.id)
+                        put("chunkIndex", chunkIndex)
+                        put("totalChunks", totalChunks)
+                        put("data", base64Str)
+                    }.toString()
+
+                    sendDirectOrWearableMessage("/model_transfer_chunk", chunkJson)
+
+                    val progress = ((chunkIndex + 1) * 100 / totalChunks).coerceIn(1, 98)
+                    _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Transferring(
+                        modelName = modelItem.name,
+                        progressPercent = progress,
+                        currentChunk = chunkIndex + 1,
+                        totalChunks = totalChunks,
+                        bytesSent = toIdx.toLong(),
+                        totalBytes = totalBytes
+                    )
+
+                    delay(60) // Giãn cách ngắn tránh tràn buffer
+                }
+
+                // 5. Gửi lệnh hoàn tất và kích hoạt mô hình: /model_transfer_complete
+                val completeJson = JSONObject().apply {
+                    put("path", "/model_transfer_complete")
+                    put("action", "COMPLETE")
+                    put("modelId", modelItem.id)
+                    put("modelName", modelItem.name)
+                    put("fileName", modelItem.fileName)
+                    put("totalBytes", totalBytes)
+                    put("timestamp", System.currentTimeMillis())
+                }.toString()
+
+                _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Installing(modelItem.name)
+                addLog("Đang kích hoạt ${modelItem.name} trên Galaxy Watch 7...")
+                sendDirectOrWearableMessage("/model_transfer_complete", completeJson)
+
+            } catch (e: Exception) {
+                val err = "Lỗi truyền mô hình: ${e.localizedMessage ?: e.message}"
+                Log.e(TAG, err, e)
+                addLog(err)
+                _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error(modelItem.name, err)
+            }
+        }
+    }
+
+    /**
+     * Khôi phục mô hình mặc định trên Galaxy Watch 7
+     */
+    fun resetWatchToDefaultModel() {
+        val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
+        if (_connectionState.value != ConnectionState.CONNECTED) {
+            _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error(
+                "Mô hình mặc định",
+                "Chưa kết nối với Galaxy Watch 7."
+            )
+            return
+        }
+
+        addLog("Gửi yêu cầu khôi phục mô hình mặc định sang $currentName...")
+        _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Preparing("Mô hình mặc định (ECG 1D-CNN)")
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val json = JSONObject().apply {
+                    put("path", "/model_reset_default")
+                    put("timestamp", System.currentTimeMillis())
+                }.toString()
+                sendDirectOrWearableMessage("/model_reset_default", json)
+            } catch (e: Exception) {
+                val err = "Lỗi khôi phục: ${e.localizedMessage}"
+                addLog(err)
+                _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error("Mô hình mặc định", err)
+            }
+        }
+    }
+
+    fun clearModelTransferState() {
+        _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Idle
+    }
+
+    private fun sendDirectOrWearableMessage(path: String, jsonString: String) {
+        val socket = bluetoothSocket
+        if (socket != null && socket.isConnected) {
+            sendBluetoothPacket(jsonString)
+            return
+        }
+
+        val targetId = _activeConnectedNodeId.value ?: _discoveredDevices.value.firstOrNull { it.isWearOsNode }?.id
+        if (targetId != null && isWearableApiAvailable) {
+            try {
+                val payload = jsonString.toByteArray(Charsets.UTF_8)
+                messageClient.sendMessage(targetId, path, payload)
+            } catch (_: Exception) {}
+        }
+    }
+
     private fun startNodeWatcher() {
         nodePollingJob?.cancel()
         nodePollingJob = scope.launch {
@@ -1063,6 +1277,9 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             }
             "/ecg_stream" -> {
                 parseIncomingPacket(jsonString)
+            }
+            "/model_transfer_status" -> {
+                handleIncomingJson(jsonString)
             }
         }
     }
@@ -1190,7 +1407,9 @@ class WearableDataReceiver(private val context: Context) : MessageClient.OnMessa
             sessionElapsedSeconds = sessionElapsed,
             sessionTargetSeconds = sessionTarget,
             isSessionActive = isSessionActive,
-            isSessionCompleted = isSessionCompleted
+            isSessionCompleted = isSessionCompleted,
+            activeModelId = json.optString("activeModelId", _livePacket.value.activeModelId),
+            activeModelName = json.optString("activeModelName", _livePacket.value.activeModelName)
         )
 
         // Nếu phát hiện nhịp bất thường (PVC/SVEB/Fusion/Unknown) có đồng thuận cao -> tự động thêm vào lịch sử
