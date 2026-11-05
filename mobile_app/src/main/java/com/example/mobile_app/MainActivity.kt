@@ -1,5 +1,10 @@
 package com.example.mobile_app
 
+import com.example.mobile_app.ui.components.EcgPulseIcon
+import com.example.mobile_app.ui.components.HistoryChartIcon
+import com.example.mobile_app.ui.components.SettingsGearIcon
+import com.example.mobile_app.ui.theme.OneUiTheme
+
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,6 +20,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,6 +86,7 @@ fun MainAppContainer() {
 
     val livePacket by receiver.livePacket.collectAsState()
     val sessionHistory by receiver.sessionHistory.collectAsState()
+    val dailySummary by receiver.dailySummary.collectAsState()
 
     val connectionState by receiver.connectionState.collectAsState()
     val isBluetoothOn by receiver.isBluetoothOn.collectAsState()
@@ -86,7 +94,7 @@ fun MainAppContainer() {
     val connectionLogs by receiver.connectionLogs.collectAsState()
     val modelTransferState by receiver.modelTransferState.collectAsState()
 
-    // 3 Tab chính: 0 = Đo trực tiếp, 1 = Lịch sử & Phân tích, 2 = Cài đặt
+    // 3 Tab chính: 0 = Tổng hợp Báo cáo, 1 = Lịch sử & Phân tích, 2 = Cài đặt
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
     var isPairingSheetOpen by remember { mutableStateOf(false) }
@@ -113,7 +121,7 @@ fun MainAppContainer() {
     ) { permissions ->
         val allGranted = permissions.values.all { it }
         if (allGranted) {
-            receiver.addLog("Đã được cấp quyền Bluetooth.")
+            receiver.addLog("Đã được cấp quyền kết nối.")
             if (!receiver.isBluetoothEnabled()) {
                 val enableBtIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
                 enableBluetoothLauncher.launch(enableBtIntent)
@@ -185,9 +193,18 @@ fun MainAppContainer() {
         }
     }
 
-    DisposableEffect(Unit) {
-        receiver.start()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> receiver.start()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> receiver.stop()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             receiver.stop()
         }
     }
@@ -222,6 +239,9 @@ fun MainAppContainer() {
                         LiveMonitorScreen(
                             packet = livePacket,
                             latestSession = sessionHistory.firstOrNull(),
+                            sessionHistory = sessionHistory,
+                            dailySummary = dailySummary,
+                            onSyncNow = { receiver.syncPendingReportsFromDataLayer() },
                             onOpenDevicePairing = {
                                 isPairingSheetOpen = true
                                 checkPermissionsAndScan()
@@ -232,12 +252,14 @@ fun MainAppContainer() {
                     1 -> {
                         HistoryAnalyticsScreen(
                             sessionHistory = sessionHistory,
+                            dailySummary = dailySummary,
+                            onSyncNow = { receiver.syncPendingReportsFromDataLayer() },
                             onClearSessionHistory = { receiver.clearSessionHistory() }
                         )
                     }
 
                     2 -> {
-                        // Tab 3: Cài đặt (Bao gồm mục cấu hình kết nối Bluetooth & Đổi mô hình AI)
+                        // Tab 3: Cài đặt (Bao gồm mục cấu hình Wearable Data Layer & Đổi mô hình AI)
                         ReportsAndSettingsScreen(
                             packet = livePacket,
                             connectionState = connectionState,
@@ -254,7 +276,7 @@ fun MainAppContainer() {
                 }
             }
 
-            // BottomSheet trung tâm quản lý & ghép nối thiết bị Galaxy Watch 7
+            // BottomSheet trung tâm quản lý & đồng bộ Wearable Data Layer với Galaxy Watch 7
             DevicePairingSheet(
                 isOpen = isPairingSheetOpen,
                 onDismiss = { isPairingSheetOpen = false },
@@ -289,66 +311,73 @@ fun MainAppContainer() {
 }
 
 /**
- * Thanh điều hướng Bottom Bar hiện đại, bo góc mềm mại, tông trắng chủ đạo
- * Tối ưu hóa với 3 Tab: "Đo trực tiếp", "Lịch sử", "Cài đặt"
+ * Thanh điều hướng Bottom Bar chuẩn Samsung One UI:
+ * Vector Icons chuyên nghiệp (thay thế emoji), bố cục Icon trên Text dưới,
+ * hiệu ứng chạm phản hồi mềm mại và màu sắc thích ứng Sáng / Tối.
  */
 @Composable
 fun ModernBottomNavBar(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit
 ) {
-    val tabs = listOf(
-        Pair("Đo trực tiếp", "❤️"),
-        Pair("Lịch sử", "📊"),
-        Pair("Cài đặt", "⚙️")
-    )
+    OneUiBottomNavBar(selectedTab = selectedTab, onTabSelected = onTabSelected)
+}
+
+@Composable
+fun OneUiBottomNavBar(
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit
+) {
+    val colors = OneUiTheme.colors
+    val tabLabels = listOf("Điện tâm đồ", "Lịch sử", "Cài đặt")
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 18.dp, vertical = 6.dp)
             .shadow(
-                elevation = 12.dp,
-                shape = RoundedCornerShape(26.dp),
-                ambientColor = Color(0x1A0F172A),
-                spotColor = Color(0x1A0F172A)
+                elevation = if (colors.isDark) 0.dp else 8.dp,
+                shape = RoundedCornerShape(28.dp),
+                ambientColor = Color(0x120F172A),
+                spotColor = Color(0x120F172A)
             )
-            .clip(RoundedCornerShape(26.dp))
-            .background(CardSurface)
-            .border(1.dp, CardBorder, RoundedCornerShape(26.dp))
-            .padding(vertical = 5.dp, horizontal = 6.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(colors.cardBg)
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(28.dp))
+            .padding(vertical = 6.dp, horizontal = 8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            tabs.forEachIndexed { index, pair ->
+            tabLabels.forEachIndexed { index, label ->
                 val isSelected = selectedTab == index
-                val itemBg = if (isSelected) VitalCyanLight else Color.Transparent
-                val itemColor = if (isSelected) VitalCyan else TextMuted
+                val itemBg = if (isSelected) colors.ecgCoralBg else Color.Transparent
+                val itemColor = if (isSelected) colors.ecgCoral else colors.textMuted
 
-                Row(
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(20.dp))
                         .background(itemBg)
                         .clickable { onTabSelected(index) }
-                        .padding(vertical = 9.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
+                    when (index) {
+                        0 -> EcgPulseIcon(color = itemColor)
+                        1 -> HistoryChartIcon(color = itemColor)
+                        else -> SettingsGearIcon(color = itemColor)
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = pair.second,
-                        fontSize = 16.sp
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = pair.first,
+                        text = label,
                         color = itemColor,
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
                     )
                 }
             }
