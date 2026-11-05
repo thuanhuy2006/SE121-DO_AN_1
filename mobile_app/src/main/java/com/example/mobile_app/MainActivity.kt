@@ -240,26 +240,19 @@ fun MainAppContainer() {
                             packet = livePacket,
                             latestSession = sessionHistory.firstOrNull(),
                             sessionHistory = sessionHistory,
-                            dailySummary = dailySummary,
-                            onSyncNow = { receiver.syncPendingReportsFromDataLayer() },
-                            onOpenDevicePairing = {
-                                isPairingSheetOpen = true
-                                checkPermissionsAndScan()
-                            }
+                            dailySummary = dailySummary
                         )
                     }
 
                     1 -> {
                         HistoryAnalyticsScreen(
                             sessionHistory = sessionHistory,
-                            dailySummary = dailySummary,
-                            onSyncNow = { receiver.syncPendingReportsFromDataLayer() },
-                            onClearSessionHistory = { receiver.clearSessionHistory() }
+                            dailySummary = dailySummary
                         )
                     }
 
                     2 -> {
-                        // Tab 3: Cài đặt (Bao gồm mục cấu hình Wearable Data Layer & Đổi mô hình AI)
+                        // Tab 3: Cài đặt (Bao gồm cấu hình Data Layer, Đổi mô hình AI, Đồng bộ & Xóa lịch sử)
                         ReportsAndSettingsScreen(
                             packet = livePacket,
                             connectionState = connectionState,
@@ -270,6 +263,12 @@ fun MainAppContainer() {
                             },
                             onOpenModelManagement = {
                                 isModelSheetOpen = true
+                            },
+                            onSyncNow = {
+                                receiver.syncPendingReportsFromDataLayer()
+                            },
+                            onClearSessionHistory = {
+                                receiver.clearSessionHistory()
                             }
                         )
                     }

@@ -8,8 +8,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,10 +36,13 @@ fun ReportsAndSettingsScreen(
     connectionState: ConnectionState,
     isBluetoothOn: Boolean,
     onOpenBluetoothConfig: () -> Unit,
-    onOpenModelManagement: () -> Unit
+    onOpenModelManagement: () -> Unit,
+    onSyncNow: () -> Unit = {},
+    onClearSessionHistory: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     val colors = OneUiTheme.colors
+    var showClearConfirmDialog by remember { mutableStateOf(false) }
     val isConnected = connectionState == ConnectionState.CONNECTED && packet.isWatchConnected
 
     Column(
@@ -111,11 +120,23 @@ fun ReportsAndSettingsScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            OneUiPillButton(
-                text = "QUẢN LÝ KẾT NỐI DATA LAYER",
-                onClick = onOpenBluetoothConfig,
-                isPrimary = true
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OneUiPillButton(
+                    text = "QUẢN LÝ KẾT NỐI",
+                    onClick = onOpenBluetoothConfig,
+                    isPrimary = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OneUiPillButton(
+                    text = "ĐỒNG BỘ NGAY",
+                    onClick = onSyncNow,
+                    isPrimary = false,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         // 3. Thẻ 2: THAY ĐỔI MÔ HÌNH AI (1D-CNN)
@@ -175,6 +196,99 @@ fun ReportsAndSettingsScreen(
             )
         }
 
+        // 4. Thẻ 3: QUẢN LÝ DỮ LIỆU LỊCH SỬ ĐO
+        OneUiCard(
+            cornerRadius = 24.dp
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(colors.alertBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = "🗑️", fontSize = 22.sp)
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Dữ liệu & Lịch sử đo",
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Lưu trữ nội bộ trên máy",
+                            color = colors.textSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "Xóa toàn bộ các phiên đo ECG đã lưu trên điện thoại khi bạn muốn làm sạch bộ nhớ hoặc bắt đầu theo dõi mới.",
+                color = colors.textMuted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OneUiPillButton(
+                text = "XÓA TOÀN BỘ LỊCH SỬ ĐO",
+                onClick = { showClearConfirmDialog = true },
+                isPrimary = false
+            )
+        }
+
         Spacer(modifier = Modifier.height(16.dp))
     }
+
+    if (showClearConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirmDialog = false },
+            title = {
+                Text(
+                    text = "Xác nhận xóa lịch sử?",
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Toàn bộ dữ liệu các phiên đo ECG đã ghi nhận trên điện thoại sẽ bị xóa hoàn toàn. Hành động này không thể hoàn tác.",
+                    color = colors.textSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirmDialog = false
+                        onClearSessionHistory()
+                    }
+                ) {
+                    Text(text = "Xóa tất cả", color = colors.alert, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirmDialog = false }) {
+                    Text(text = "Hủy", color = colors.textSecondary)
+                }
+            },
+            containerColor = colors.cardBg
+        )
+    }
+
 }
