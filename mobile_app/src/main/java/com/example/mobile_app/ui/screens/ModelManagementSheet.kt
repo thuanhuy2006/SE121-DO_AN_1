@@ -1,5 +1,7 @@
 package com.example.mobile_app.ui.screens
 
+import com.example.mobile_app.ui.theme.OneUiTheme
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,20 +76,21 @@ fun ModelManagementSheet(
 ) {
     if (!isOpen) return
 
+    val colors = OneUiTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var confirmingModel by remember { mutableStateOf<AiModelItem?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CardSurface,
+        containerColor = colors.cardBg,
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(vertical = 10.dp)
                     .size(width = 42.dp, height = 4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(CardBorder)
+                    .background(colors.cardBorder)
             )
         }
     ) {
@@ -115,13 +118,13 @@ fun ModelManagementSheet(
                 Column {
                     Text(
                         text = "QUẢN LÝ MÔ HÌNH AI",
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Black
                     )
                     Text(
                         text = "Đổi & nạp mô hình TFLite sang Galaxy Watch 7",
-                        color = TextMuted,
+                        color = colors.textMuted,
                         fontSize = 12.sp
                     )
                 }
@@ -170,7 +173,7 @@ fun ModelManagementSheet(
 
                     Text(
                         text = activeModelName,
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -180,7 +183,7 @@ fun ModelManagementSheet(
                     val activeModelObj = DEFAULT_AI_MODELS.find { it.id == activeModelId }
                     Text(
                         text = "Chức năng: ${activeModelObj?.function ?: "Chẩn đoán rối loạn nhịp tim"}",
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 13.sp
                     )
 
@@ -239,7 +242,7 @@ fun ModelManagementSheet(
                                             text = "Đang chuẩn bị mô hình...",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp,
-                                            color = TextPrimary
+                                            color = colors.textPrimary
                                         )
                                         Text(
                                             text = "Gửi tín hiệu tháo model cũ trên Galaxy Watch...",
@@ -259,7 +262,7 @@ fun ModelManagementSheet(
                                             text = "Đang truyền tải sang Watch: ${transferState.modelName}",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp,
-                                            color = TextPrimary
+                                            color = colors.textPrimary
                                         )
                                         Text(
                                             text = "${transferState.progressPercent}%",
@@ -299,7 +302,7 @@ fun ModelManagementSheet(
                                             text = "Đang cài đặt và kích hoạt...",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp,
-                                            color = TextPrimary
+                                            color = colors.textPrimary
                                         )
                                         Text(
                                             text = "Khởi tạo TensorFlow Lite runtime trên Exynos W1000...",
@@ -321,7 +324,7 @@ fun ModelManagementSheet(
                                     Text(
                                         text = transferState.message,
                                         fontSize = 12.sp,
-                                        color = TextPrimary
+                                        color = colors.textPrimary
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Button(
@@ -347,7 +350,7 @@ fun ModelManagementSheet(
                                     Text(
                                         text = transferState.error,
                                         fontSize = 12.sp,
-                                        color = TextPrimary
+                                        color = colors.textPrimary
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Button(
@@ -370,14 +373,14 @@ fun ModelManagementSheet(
             // 3. DANH SÁCH MÔ HÌNH SẴN CÓ TRÊN ĐIỆN THOẠI
             Text(
                 text = "KHO MÔ HÌNH AI",
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.5.sp
             )
             Text(
                 text = "Chọn mô hình sử dụng cho đồng hồ:",
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 12.sp
             )
 
@@ -391,10 +394,10 @@ fun ModelManagementSheet(
                         .fillMaxWidth()
                         .padding(bottom = 12.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (isCurrentlyActive) HealthyGreenLight.copy(alpha = 0.4f) else CardSurfaceSubtle)
+                        .background(if (isCurrentlyActive) HealthyGreenLight.copy(alpha = 0.4f) else colors.cardSubtle)
                         .border(
                             width = if (isCurrentlyActive) 1.5.dp else 1.dp,
-                            color = if (isCurrentlyActive) HealthyGreen else CardBorder,
+                            color = if (isCurrentlyActive) HealthyGreen else colors.cardBorder,
                             shape = RoundedCornerShape(14.dp)
                         )
                         .padding(14.dp)
@@ -402,7 +405,7 @@ fun ModelManagementSheet(
                     Column {
                         Text(
                             text = model.name,
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -411,7 +414,7 @@ fun ModelManagementSheet(
 
                         Text(
                             text = "Chức năng: ${model.function}",
-                            color = TextSecondary,
+                            color = colors.textSecondary,
                             fontSize = 13.sp
                         )
 
@@ -478,7 +481,7 @@ fun ModelManagementSheet(
                         text = "Chuyển sang mô hình: ${targetModel.name}",
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = TextPrimary
+                        color = colors.textPrimary
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(

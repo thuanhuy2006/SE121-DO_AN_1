@@ -209,10 +209,10 @@ fun MainAppContainer() {
         }
     }
 
+    val colors = OneUiTheme.colors
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MedicalWhiteBg),
+        modifier = Modifier.fillMaxSize(),
+        containerColor = colors.background,
         bottomBar = {
             ModernBottomNavBar(
                 selectedTab = pagerState.currentPage,

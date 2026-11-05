@@ -1,5 +1,7 @@
 package com.example.mobile_app.ui.screens
 
+import com.example.mobile_app.ui.theme.OneUiTheme
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,19 +78,20 @@ fun DevicePairingSheet(
 ) {
     if (!isOpen) return
 
+    val colors = OneUiTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CardSurface,
+        containerColor = colors.cardBg,
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(vertical = 10.dp)
                     .size(width = 42.dp, height = 4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(CardBorder)
+                    .background(colors.cardBorder)
             )
         }
     ) {
@@ -108,18 +111,18 @@ fun DevicePairingSheet(
                     text = "Quản lý Kết nối Thiết bị",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary
+                    color = colors.textPrimary
                 )
 
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(CardSurfaceSubtle)
-                        .border(1.dp, CardBorder, CircleShape)
+                        .background(colors.cardSubtle)
+                        .border(1.dp, colors.cardBorder, CircleShape)
                         .clickable { onDismiss() }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Text(text = "Đóng", fontSize = 12.sp, color = TextSecondary, fontWeight = FontWeight.SemiBold)
+                    Text(text = "Đóng", fontSize = 12.sp, color = colors.textSecondary, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -168,8 +171,8 @@ fun DevicePairingSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(CardSurfaceSubtle)
-                    .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
+                    .background(colors.cardSubtle)
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
                     .padding(14.dp)
             ) {
                 Row(
@@ -185,7 +188,7 @@ fun DevicePairingSheet(
                                 text = "Bluetooth trên Điện thoại",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = TextPrimary
+                                color = colors.textPrimary
                             )
                             Text(
                                 text = if (isBluetoothOn) "Đang hoạt động" else "Đang tắt • Cần bật để quét",
@@ -202,7 +205,7 @@ fun DevicePairingSheet(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = VitalCyan,
                             uncheckedThumbColor = Color.White,
-                            uncheckedTrackColor = CardBorder
+                            uncheckedTrackColor = colors.cardBorder
                         )
                     )
                 }
@@ -265,8 +268,8 @@ fun DevicePairingSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(CardSurfaceSubtle)
-                        .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                        .background(colors.cardSubtle)
+                        .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
                         .padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -300,8 +303,8 @@ fun DevicePairingSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(CardSurfaceSubtle)
-                    .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                    .background(colors.cardSubtle)
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
                     .clickable { isMoreExpanded = !isMoreExpanded }
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
@@ -317,7 +320,7 @@ fun DevicePairingSheet(
                             text = "Xem thêm",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = colors.textPrimary
                         )
                     }
                     Text(
@@ -339,8 +342,8 @@ fun DevicePairingSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(CardSurface)
-                            .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                            .background(colors.cardBg)
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
                             .padding(12.dp)
                     ) {
                         Column {
@@ -358,7 +361,7 @@ fun DevicePairingSheet(
                                         text = "Thông tin hệ thống",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = TextPrimary
+                                        color = colors.textPrimary
                                     )
                                 }
                                 Text(
@@ -394,8 +397,8 @@ fun DevicePairingSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(CardSurface)
-                            .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                            .background(colors.cardBg)
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
                             .padding(12.dp)
                     ) {
                         Column {
@@ -413,7 +416,7 @@ fun DevicePairingSheet(
                                         text = "Nhật ký",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = TextPrimary
+                                        color = colors.textPrimary
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -486,16 +489,17 @@ fun DeviceItemCard(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit
 ) {
+    val colors = OneUiTheme.colors
     val isCurrentConnected = device.isConnected && connectionState == ConnectionState.CONNECTED
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(CardSurface)
+            .background(colors.cardBg)
             .border(
                 1.dp,
-                if (isCurrentConnected) HealthyGreen.copy(alpha = 0.5f) else CardBorder,
+                if (isCurrentConnected) HealthyGreen.copy(alpha = 0.5f) else colors.cardBorder,
                 RoundedCornerShape(14.dp)
             )
             .padding(12.dp)
@@ -516,7 +520,7 @@ fun DeviceItemCard(
                         text = device.name,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = colors.textPrimary
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -574,7 +578,7 @@ fun DeviceItemCard(
 }
 
 @Composable
-fun DeviceSpecRow(title: String, value: String, valueColor: Color = TextPrimary) {
+fun DeviceSpecRow(title: String, value: String, valueColor: Color = Color.Unspecified) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

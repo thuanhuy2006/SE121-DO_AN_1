@@ -39,61 +39,61 @@ val FusionPurple = Color(0xFF8B5CF6)
 val MedicalGridColor = Color(0xFFE2E8F0)
 
 // ========================================================
-// Bảng màu Samsung Health & One UI Design System (Sáng / Tối)
+// Bảng màu Samsung Health & One UI Design System (Sáng / Tối Dịu Mắt)
 // ========================================================
 
 // 1. Màu nhận diện ECG (Samsung Health Coral Orange)
 val SamsungEcgCoralLight = Color(0xFFFA5A32)
-val SamsungEcgCoralDark = Color(0xFFFF6B4A)
+val SamsungEcgCoralDark = Color(0xFFFA7252)       // Cam san hô êm mắt, tránh chói lóa trên nền tối
 val SamsungEcgCoralLightBg = Color(0xFFFFF0EC)
-val SamsungEcgCoralDarkBg = Color(0xFF381A12)
+val SamsungEcgCoralDarkBg = Color(0xFF331F1B)     // Nền cam trầm dịu
 
 // 2. Nền ứng dụng (Background)
 val OneUiBgLight = Color(0xFFF4F6F8)
-val OneUiBgDark = Color(0xFF000000)
+val OneUiBgDark = Color(0xFF121316)              // Đen xám sâu mềm dịu mắt, tránh tương phản quá gắt
 
 // 3. Thẻ nội dung (Cards)
 val OneUiCardLight = Color(0xFFFFFFFF)
-val OneUiCardDark = Color(0xFF1C1E22)
+val OneUiCardDark = Color(0xFF1E2025)             // Xám đen cao cấp, tạo độ phân lớp nhẹ nhàng
 val OneUiCardSubtleLight = Color(0xFFF8F9FA)
-val OneUiCardSubtleDark = Color(0xFF252930)
+val OneUiCardSubtleDark = Color(0xFF262930)
 val OneUiCardBorderLight = Color(0xFFE5E7EB)
-val OneUiCardBorderDark = Color(0xFF282C34)
+val OneUiCardBorderDark = Color(0xFF2E323B)
 
-// 4. Chữ (Typography)
+// 4. Chữ (Typography - Dịu Mắt Trong Đêm)
 val OneUiTextPrimaryLight = Color(0xFF101828)
-val OneUiTextPrimaryDark = Color(0xFFF9FAFB)
+val OneUiTextPrimaryDark = Color(0xFFE2E8F0)      // Slate-200 trắng ngà dịu, không gây lóa mắt
 val OneUiTextSecondaryLight = Color(0xFF475467)
-val OneUiTextSecondaryDark = Color(0xFF98A2B3)
+val OneUiTextSecondaryDark = Color(0xFF94A3B8)    // Slate-400 trung tính êm ái
 val OneUiTextMutedLight = Color(0xFF667085)
-val OneUiTextMutedDark = Color(0xFF6B7280)
+val OneUiTextMutedDark = Color(0xFF64748B)
 
-// 5. Trạng thái ngữ nghĩa (Semantic Health Status)
+// 5. Trạng thái ngữ nghĩa (Semantic Health Status - Pastel Dịu Nhẹ)
 val OneUiSuccessLight = Color(0xFF039855)
-val OneUiSuccessDark = Color(0xFF32D74B)
+val OneUiSuccessDark = Color(0xFF34D399)         // Emerald-400 mềm mại
 val OneUiSuccessBgLight = Color(0xFFEDFDF5)
-val OneUiSuccessBgDark = Color(0xFF0D331E)
+val OneUiSuccessBgDark = Color(0xFF132E22)
 
 val OneUiAlertLight = Color(0xFFD92D20)
-val OneUiAlertDark = Color(0xFFFF453A)
+val OneUiAlertDark = Color(0xFFF87171)           // Red-400 dịu nhẹ, không gay gắt
 val OneUiAlertBgLight = Color(0xFFFEF3F2)
-val OneUiAlertBgDark = Color(0xFF3D1210)
+val OneUiAlertBgDark = Color(0xFF331818)
 
 val OneUiWarningLight = Color(0xFFF79009)
-val OneUiWarningDark = Color(0xFFFF9F0A)
+val OneUiWarningDark = Color(0xFFFBBF24)         // Amber-400 ấm áp
 val OneUiWarningBgLight = Color(0xFFFFFAEB)
-val OneUiWarningBgDark = Color(0xFF382408)
+val OneUiWarningBgDark = Color(0xFF30230F)
 
 val OneUiPurpleLight = Color(0xFF7F56D9)
-val OneUiPurpleDark = Color(0xFFA48AFB)
+val OneUiPurpleDark = Color(0xFFA78BFA)          // Violet-400 êm dịu
 val OneUiPurpleBgLight = Color(0xFFF4F3FF)
-val OneUiPurpleBgDark = Color(0xFF271B47)
+val OneUiPurpleBgDark = Color(0xFF221838)
 
 // 6. Lưới giấy kẻ ô ECG y tế (Medical Paper Grid)
 val EcgPaperGridLight = Color(0xFFFFCFBE)
 val EcgPaperSubGridLight = Color(0xFFFFECE6)
 val EcgPaperBgLight = Color(0xFFFFF9F8)
 
-val EcgPaperGridDark = Color(0xFF1E283A)
-val EcgPaperSubGridDark = Color(0xFF131B2A)
-val EcgPaperBgDark = Color(0xFF0B0F19)
+val EcgPaperGridDark = Color(0xFF2A3245)         // Lưới tối mờ dịu
+val EcgPaperSubGridDark = Color(0xFF1F2533)
+val EcgPaperBgDark = Color(0xFF161922)           // Nền giấy tối êm mắt

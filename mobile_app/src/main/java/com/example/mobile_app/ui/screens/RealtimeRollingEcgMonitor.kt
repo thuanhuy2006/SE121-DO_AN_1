@@ -136,11 +136,12 @@ fun RealtimeRollingEcgMonitor(
         animationSpec = tween(durationMillis = 350),
         label = "ThemeColor"
     )
+    val colors = OneUiTheme.colors
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(CardSurface)
+            .background(colors.cardBg)
             .border(
                 width = 1.2.dp,
                 color = if (isAbnormal) AlertRed.copy(alpha = 0.6f) else CardBorder,

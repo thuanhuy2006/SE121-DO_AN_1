@@ -117,8 +117,8 @@ fun LiveMonitorScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(VitalCyanLight)
-                .border(1.dp, VitalCyan.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                .background(colors.cardSubtle)
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -127,14 +127,14 @@ fun LiveMonitorScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Quy trình: Đo & Xem chi tiết trên Watch → Đồng bộ Data Layer",
-                    color = VitalCyan,
+                    color = colors.ecgCoral,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Black
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "Sau khi đo 30s trên Galaxy Watch 7, kết quả 5 lớp mô hình 1D-CNN sẽ hiển thị trực tiếp trên đồng hồ trước, sau đó tự động đồng bộ sang Mobile qua Wearable Data Layer API.",
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 11.sp,
                     lineHeight = 15.sp
                 )
@@ -168,7 +168,7 @@ fun LiveMonitorScreen(
         // 4. TỔNG HỢP DỮ LIỆU LỊCH SỬ ĐO (AGGREGATED ANALYTICS)
         Text(
             text = "TỔNG HỢP THỐNG KÊ LỊCH SỬ ĐO (${sessionHistory.size} PHIÊN)",
-            color = TextPrimary,
+            color = colors.textPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = 0.5.sp
@@ -189,8 +189,8 @@ fun LiveMonitorScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(SurfaceMuted)
-                .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                .background(colors.cardSubtle)
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -198,7 +198,7 @@ fun LiveMonitorScreen(
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = "Kết quả phân loại 1D-CNN trên đạo trình duy nhất (Lead I) chỉ mang tính sàng lọc tham khảo kỹ thuật, chưa qua kiểm duyệt lâm sàng và không thay thế chẩn đoán y khoa.",
-                color = TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 11.sp,
                 lineHeight = 15.sp
             )
@@ -450,19 +450,19 @@ private fun LatestSessionReportCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(SurfaceMuted)
-                .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                .background(colors.cardSubtle)
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
                 .padding(vertical = 10.dp, horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SummaryMetricColumn("NHỊP TIM TB", "${session.avgBpm} BPM", TextPrimary)
-            Box(modifier = Modifier.width(1.dp).height(26.dp).background(CardBorder))
-            SummaryMetricColumn("SỐ NHỊP (30S)", "${session.totalBeats} nhịp", VitalCyan)
-            Box(modifier = Modifier.width(1.dp).height(26.dp).background(CardBorder))
-            SummaryMetricColumn("HRV RMSSD", if (session.rmssdMs > 0) "${session.rmssdMs} ms" else "--", FusionPurple)
-            Box(modifier = Modifier.width(1.dp).height(26.dp).background(CardBorder))
-            SummaryMetricColumn("CHẤT LƯỢNG", "SQI ${session.sqiScore}%", HealthyGreen)
+            SummaryMetricColumn("NHỊP TIM TB", "${session.avgBpm} BPM", colors.textPrimary)
+            Box(modifier = Modifier.width(1.dp).height(26.dp).background(colors.cardBorder))
+            SummaryMetricColumn("SỐ NHỊP (30S)", "${session.totalBeats} nhịp", colors.ecgCoral)
+            Box(modifier = Modifier.width(1.dp).height(26.dp).background(colors.cardBorder))
+            SummaryMetricColumn("HRV RMSSD", if (session.rmssdMs > 0) "${session.rmssdMs} ms" else "--", colors.purple)
+            Box(modifier = Modifier.width(1.dp).height(26.dp).background(colors.cardBorder))
+            SummaryMetricColumn("CHẤT LƯỢNG", "SQI ${session.sqiScore}%", colors.success)
         }
 
         // Chi tiết 5 lớp mô hình 1D-CNN đã huấn luyện (N, S, V, F, Q) của phiên mới nhất
@@ -470,8 +470,8 @@ private fun LatestSessionReportCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(MedicalWhiteBg)
-                .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                .background(colors.cardSubtle)
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
@@ -495,7 +495,7 @@ private fun LatestSessionReportCard(
                     ) {
                         Text(
                             text = "[${meta.key}] ${meta.label}",
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                             fontSize = 11.5.sp,
                             fontWeight = if (count > 0) FontWeight.Bold else FontWeight.Medium
                         )
@@ -513,7 +513,7 @@ private fun LatestSessionReportCard(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xFFE2E8F0))
+                            .background(colors.cardBorder)
                     ) {
                         Box(
                             modifier = Modifier
@@ -604,12 +604,13 @@ private fun LatestSessionReportCard(
 
 @Composable
 private fun EmptyLatestReportCard(onSyncNow: () -> Unit) {
+    val colors = OneUiTheme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(CardSurface)
-            .border(1.dp, CardBorder, RoundedCornerShape(20.dp))
+            .background(colors.cardBg)
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -617,21 +618,21 @@ private fun EmptyLatestReportCard(onSyncNow: () -> Unit) {
         Text(text = "⌚", fontSize = 34.sp)
         Text(
             text = "Chưa có báo cáo phiên đo nào được đồng bộ",
-            color = TextPrimary,
+            color = colors.textPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
         Text(
             text = "Hãy thực hiện đo ECG 30 giây trên Galaxy Watch 7. Sau khi đồng hồ hiển thị kết quả chi tiết của mô hình 1D-CNN, báo cáo sẽ tự động được đẩy sang điện thoại qua Wearable Data Layer API.",
-            color = TextSecondary,
+            color = colors.textSecondary,
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
             lineHeight = 17.sp
         )
         Button(
             onClick = onSyncNow,
-            colors = ButtonDefaults.buttonColors(containerColor = VitalCyan, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.ecgCoral, contentColor = Color.White),
             shape = RoundedCornerShape(12.dp)
         ) {
             Text(text = "Kiểm tra & Đồng bộ từ Data Layer", fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -649,13 +650,14 @@ private fun AggregatedHistoryOverviewCard(
     totalAggregateBeats: Int,
     aamiMetaList: List<AamiSummaryMeta>
 ) {
+    val colors = OneUiTheme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(6.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x0F0F172A))
+            .shadow(if (colors.isDark) 0.dp else 4.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x0F0F172A))
             .clip(RoundedCornerShape(22.dp))
-            .background(CardSurface)
-            .border(1.dp, CardBorder, RoundedCornerShape(22.dp))
+            .background(colors.cardBg)
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(22.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -668,21 +670,21 @@ private fun AggregatedHistoryOverviewCard(
                 title = "TỔNG SỐ PHIÊN",
                 value = "$sessionCount phiên",
                 sub = "Lưu trữ trên máy",
-                color = VitalCyan,
+                color = colors.ecgCoral,
                 modifier = Modifier.weight(1f)
             )
             StatSummaryBox(
                 title = "TỔNG NHỊP ĐÃ ĐO",
                 value = "$totalAggregateBeats nhịp",
                 sub = "Phân đoạn R-Peak",
-                color = TextPrimary,
+                color = colors.textPrimary,
                 modifier = Modifier.weight(1f)
             )
             StatSummaryBox(
                 title = "TỶ LỆ NHỊP N",
                 value = "${"%.1f".format(dailySummary.normalRatioPercent)}%",
                 sub = "Nhịp xoang ổn định",
-                color = HealthyGreen,
+                color = colors.success,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -692,19 +694,19 @@ private fun AggregatedHistoryOverviewCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(SurfaceMuted)
-                .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                .background(colors.cardSubtle)
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
                 .padding(vertical = 10.dp, horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SummaryMetricColumn("BPM TRUNG BÌNH", if (dailySummary.avgBpm > 0) "${dailySummary.avgBpm}" else "--", TextPrimary)
-            Box(modifier = Modifier.width(1.dp).height(24.dp).background(CardBorder))
-            SummaryMetricColumn("BPM THẤP NHẤT", if (dailySummary.minBpm > 0) "${dailySummary.minBpm}" else "--", HealthyGreen)
-            Box(modifier = Modifier.width(1.dp).height(24.dp).background(CardBorder))
-            SummaryMetricColumn("BPM CAO NHẤT", if (dailySummary.maxBpm > 0) "${dailySummary.maxBpm}" else "--", WarningAmber)
-            Box(modifier = Modifier.width(1.dp).height(24.dp).background(CardBorder))
-            SummaryMetricColumn("HRV RMSSD TB", if (avgRmssd > 0) "$avgRmssd ms" else "--", FusionPurple)
+            SummaryMetricColumn("BPM TRUNG BÌNH", if (dailySummary.avgBpm > 0) "${dailySummary.avgBpm}" else "--", colors.textPrimary)
+            Box(modifier = Modifier.width(1.dp).height(24.dp).background(colors.cardBorder))
+            SummaryMetricColumn("BPM THẤP NHẤT", if (dailySummary.minBpm > 0) "${dailySummary.minBpm}" else "--", colors.success)
+            Box(modifier = Modifier.width(1.dp).height(24.dp).background(colors.cardBorder))
+            SummaryMetricColumn("BPM CAO NHẤT", if (dailySummary.maxBpm > 0) "${dailySummary.maxBpm}" else "--", colors.warning)
+            Box(modifier = Modifier.width(1.dp).height(24.dp).background(colors.cardBorder))
+            SummaryMetricColumn("HRV RMSSD TB", if (avgRmssd > 0) "$avgRmssd ms" else "--", colors.purple)
         }
 
         // Hàng 3: Bảng tổng hợp phân bố 5 lớp AAMI (N, S, V, F, Q) tích lũy qua toàn bộ lịch sử
@@ -712,8 +714,8 @@ private fun AggregatedHistoryOverviewCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(MedicalWhiteBg)
-                .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                .background(colors.cardSubtle)
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -769,7 +771,7 @@ private fun AggregatedHistoryOverviewCard(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xFFE2E8F0))
+                            .background(colors.cardBorder)
                     ) {
                         Box(
                             modifier = Modifier
@@ -793,17 +795,18 @@ private fun StatSummaryBox(
     color: Color,
     modifier: Modifier = Modifier
 ) {
+    val colors = OneUiTheme.colors
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(SurfaceMuted)
-            .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+            .background(colors.cardSubtle)
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
             .padding(horizontal = 10.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = title,
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
@@ -819,7 +822,7 @@ private fun StatSummaryBox(
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = sub,
-            color = TextSecondary,
+            color = colors.textSecondary,
             fontSize = 9.5.sp,
             textAlign = TextAlign.Center,
             maxLines = 1
@@ -833,10 +836,11 @@ private fun SummaryMetricColumn(
     value: String,
     valueColor: Color
 ) {
+    val colors = OneUiTheme.colors
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = label,
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold
         )

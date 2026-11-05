@@ -58,7 +58,6 @@ import com.example.mobile_app.data.getFriendlyDiagnosis
 import com.example.mobile_app.service.WearableDataReceiver
 import com.example.mobile_app.ui.theme.AlertRed
 import com.example.mobile_app.ui.theme.AlertRedLight
-import com.example.mobile_app.ui.theme.CardBorder
 import com.example.mobile_app.ui.theme.CardSurface
 import com.example.mobile_app.ui.theme.CardSurfaceSubtle
 import com.example.mobile_app.ui.theme.FusionPurple
@@ -247,7 +246,7 @@ fun BeatInspectorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(CardSurface)
+                    .background(colors.cardBg)
                     .border(1.2.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
                     .padding(16.dp)
             ) {
@@ -259,7 +258,7 @@ fun BeatInspectorScreen(
                     ) {
                         Text(
                             text = "PHIÊN ĐO: $timeFormatted • $dateFormatted",
-                            color = TextMuted,
+                            color = colors.textMuted,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -300,10 +299,10 @@ fun BeatInspectorScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "Nhịp tim trung bình:", color = TextMuted, fontSize = 12.sp)
+                        Text(text = "Nhịp tim trung bình:", color = colors.textMuted, fontSize = 12.sp)
                         Text(
                             text = "$bpm BPM",
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -315,10 +314,10 @@ fun BeatInspectorScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "Số nhịp phân tích (30s):", color = TextMuted, fontSize = 12.sp)
+                        Text(text = "Số nhịp phân tích (30s):", color = colors.textMuted, fontSize = 12.sp)
                         Text(
                             text = "$totalBeats nhịp",
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -330,7 +329,7 @@ fun BeatInspectorScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "Độ tin cậy mô hình 1D-CNN:", color = TextMuted, fontSize = 12.sp)
+                        Text(text = "Độ tin cậy mô hình 1D-CNN:", color = colors.textMuted, fontSize = 12.sp)
                         Text(
                             text = "${"%.1f".format(confidence)}%",
                             color = VitalCyan,
@@ -348,8 +347,8 @@ fun BeatInspectorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(CardSurface)
-                    .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+                    .background(colors.cardBg)
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
                     .padding(14.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -374,7 +373,7 @@ fun BeatInspectorScreen(
                             ) {
                                 Text(
                                     text = "[$code] $name",
-                                    color = TextPrimary,
+                                    color = colors.textPrimary,
                                     fontSize = 11.5.sp,
                                     fontWeight = if (count > 0) FontWeight.Bold else FontWeight.Medium
                                 )
@@ -414,8 +413,8 @@ fun BeatInspectorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(CardSurface)
-                    .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+                    .background(colors.cardBg)
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
                     .padding(14.dp)
             ) {
                 Column {
@@ -426,7 +425,7 @@ fun BeatInspectorScreen(
                     ) {
                         Text(
                             text = "CHỈ SỐ BIẾN THIÊN NHỊP TIM (HRV)",
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp
@@ -449,11 +448,11 @@ fun BeatInspectorScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(CardSurfaceSubtle)
+                                .background(colors.cardSubtle)
                                 .padding(10.dp)
                         ) {
                             Column {
-                                Text(text = "RMSSD", color = TextMuted, fontSize = 10.sp)
+                                Text(text = "RMSSD", color = colors.textMuted, fontSize = 10.sp)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = if (rmssdMs > 0) "$rmssdMs ms" else "--",
@@ -461,7 +460,7 @@ fun BeatInspectorScreen(
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Black
                                 )
-                                Text(text = "Độ lệch liên tiếp", color = TextMuted, fontSize = 9.sp)
+                                Text(text = "Độ lệch liên tiếp", color = colors.textMuted, fontSize = 9.sp)
                             }
                         }
 
@@ -469,19 +468,19 @@ fun BeatInspectorScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(CardSurfaceSubtle)
+                                .background(colors.cardSubtle)
                                 .padding(10.dp)
                         ) {
                             Column {
-                                Text(text = "SDNN", color = TextMuted, fontSize = 10.sp)
+                                Text(text = "SDNN", color = colors.textMuted, fontSize = 10.sp)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = if (sdnnMs > 0) "$sdnnMs ms" else "--",
-                                    color = TextPrimary,
+                                    color = colors.textPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Black
                                 )
-                                Text(text = "Độ lệch chuẩn RR", color = TextMuted, fontSize = 9.sp)
+                                Text(text = "Độ lệch chuẩn RR", color = colors.textMuted, fontSize = 9.sp)
                             }
                         }
 
@@ -490,16 +489,16 @@ fun BeatInspectorScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(CardSurfaceSubtle)
+                                .background(colors.cardSubtle)
                                 .padding(10.dp)
                         ) {
                             Column {
-                                Text(text = "CĂNG THẲNG", color = TextMuted, fontSize = 10.sp)
+                                Text(text = "CĂNG THẲNG", color = colors.textMuted, fontSize = 10.sp)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(text = stressLevel, color = stressColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     text = if (stressScore > 0) "Điểm: $stressScore/100" else "Điểm: --",
-                                    color = TextMuted,
+                                    color = colors.textMuted,
                                     fontSize = 9.sp
                                 )
                             }
@@ -526,8 +525,8 @@ fun BeatInspectorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(CardSurface)
-                        .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
+                        .background(colors.cardBg)
+                        .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
                         .padding(12.dp)
                 ) {
                     Text(
@@ -547,8 +546,8 @@ fun BeatInspectorScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (selectedBeatIndex == -1) VitalCyan else CardSurfaceSubtle)
-                                .border(1.dp, if (selectedBeatIndex == -1) VitalCyan else CardBorder, RoundedCornerShape(10.dp))
+                                .background(if (selectedBeatIndex == -1) VitalCyan else colors.cardSubtle)
+                                .border(1.dp, if (selectedBeatIndex == -1) VitalCyan else colors.cardBorder, RoundedCornerShape(10.dp))
                                 .clickable { selectedBeatIndex = -1 }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
@@ -568,14 +567,14 @@ fun BeatInspectorScreen(
                                 "F" -> FusionPurple
                                 else -> TextPrimary
                             }
-                            val chipBg = if (isSelected) chipColor else CardSurfaceSubtle
+                            val chipBg = if (isSelected) chipColor else colors.cardSubtle
                             val chipTextColor = if (isSelected) Color.White else chipColor
 
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(chipBg)
-                                    .border(1.dp, if (isSelected) chipColor else CardBorder, RoundedCornerShape(10.dp))
+                                    .border(1.dp, if (isSelected) chipColor else colors.cardBorder, RoundedCornerShape(10.dp))
                                     .clickable { selectedBeatIndex = idx }
                                     .padding(horizontal = 12.dp, vertical = 7.dp)
                             ) {
@@ -598,14 +597,14 @@ fun BeatInspectorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(CardSurface)
-                    .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+                    .background(colors.cardBg)
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
                     .padding(14.dp)
             ) {
                 Column {
                     Text(
                         text = "ĐỐI CHIẾU DẠNG SÓNG (200 ĐIỂM [R-90, R+110) @ 360HZ)",
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -629,13 +628,13 @@ fun BeatInspectorScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(displayColor))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = displayLabel, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(text = displayLabel, color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 
                         Spacer(modifier = Modifier.width(16.dp))
 
                         Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(HealthyGreen))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "Sóng xoang mẫu (Baseline)", color = TextMuted, fontSize = 11.sp)
+                        Text(text = "Sóng xoang mẫu (Baseline)", color = colors.textMuted, fontSize = 11.sp)
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -702,8 +701,8 @@ fun BeatInspectorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(CardSurfaceSubtle)
-                    .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
+                    .background(colors.cardSubtle)
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
                     .padding(14.dp)
             ) {
                 Column {
@@ -716,7 +715,7 @@ fun BeatInspectorScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = friendlyDesc,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 12.sp,
                         lineHeight = 17.sp
                     )
