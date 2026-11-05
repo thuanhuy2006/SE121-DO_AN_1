@@ -1,5 +1,11 @@
 package com.example.mobile_app.ui.screens
 
+import com.example.mobile_app.ui.components.OneUiCard
+import com.example.mobile_app.ui.components.OneUiLargeHeader
+import com.example.mobile_app.ui.components.OneUiPillBadge
+import com.example.mobile_app.ui.components.OneUiPillButton
+import com.example.mobile_app.ui.theme.OneUiTheme
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -85,14 +91,20 @@ fun LiveMonitorScreen(
         if (valid.isNotEmpty()) valid.average().toInt() else 0
     }
 
+    val colors = OneUiTheme.colors
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MedicalWhiteBg)
+            .background(colors.background)
             .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        OneUiLargeHeader(
+            title = "Điện tâm đồ",
+            subtitle = if (packet.isWatchConnected) "${packet.connectedDeviceName ?: "Galaxy Watch 7"} • Đã kết nối Data Layer" else "Chờ kết nối Galaxy Watch 7"
+        )
         // 1. Thanh trạng thái đồng bộ Wearable Data Layer API
         DataLayerStatusBar(
             packet = packet,
@@ -209,13 +221,18 @@ private fun DataLayerStatusBar(
     onSyncNow: () -> Unit,
     onOpenDevicePairing: () -> Unit
 ) {
+    val colors = OneUiTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(4.dp, RoundedCornerShape(18.dp), ambientColor = Color(0x0D0F172A))
-            .clip(RoundedCornerShape(18.dp))
-            .background(CardSurface)
-            .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+            .shadow(
+                elevation = if (colors.isDark) 0.dp else 4.dp,
+                shape = RoundedCornerShape(20.dp),
+                ambientColor = Color(0x0A0F172A)
+            )
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.cardBg)
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -297,29 +314,83 @@ private fun LatestSessionReportCard(
     aamiMetaList: List<AamiSummaryMeta>,
     onInspect: () -> Unit
 ) {
+    val colors = OneUiTheme.colors
     val isInconclusive = session.aamiClass == "I" || session.diagnosisLabel.contains("Không thể kết luận")
     val isNormal = session.isNormal && !isInconclusive
     val accentColor = when {
-        isInconclusive -> WarningAmber
-        isNormal -> HealthyGreen
-        else -> AlertRed
+        isInconclusive -> colors.warning
+        isNormal -> colors.success
+        else -> colors.alert
     }
     val badgeBg = when {
-        isInconclusive -> WarningAmberLight
-        isNormal -> HealthyGreenLight
-        else -> AlertRedLight
+        isInconclusive -> colors.warningBg
+        isNormal -> colors.successBg
+        else -> colors.alertBg
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(8.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x120F172A))
-            .clip(RoundedCornerShape(22.dp))
-            .background(CardSurface)
-            .border(1.5.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(22.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    OneUiCard(
+        cornerRadius = 24.dp,
+        borderColor = accentColor.copy(alpha = 0.35f)
     ) {
+        // Hero Metric: Nhịp tim trung bình lớn chuẩn Samsung Health Monitor
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "KẾT QUẢ ĐO GẦN NHẤT",
+                    color = colors.textMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = "${session.avgBpm}",
+                        color = colors.textPrimary,
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-1).sp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "BPM",
+                        color = colors.ecgCoral,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(bottom = 7.dp)
+                    )
+                }
+            }
+
+            OneUiPillBadge(
+                text = if (isNormal) "✓ Nhịp xoang" else "[${session.aamiClass}] Ngoại tâm thu",
+                backgroundColor = badgeBg,
+                textColor = accentColor
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = session.diagnosisLabel,
+            color = accentColor,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.ExtraBold,
+            lineHeight = 21.sp
+        )
+
+        Text(
+            text = "${session.timeFormatted} • ${session.dateFormatted} • Mô hình: $activeModelName",
+            color = colors.textMuted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
         // Header: Thời gian & Nhãn AAMI
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -520,25 +591,14 @@ private fun LatestSessionReportCard(
             }
         }
 
-        // Nút mở Báo cáo Y khoa & Đối chiếu Điện tâm đồ chi tiết
-        Button(
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Nút mở Báo cáo dạng viên thuốc chuẩn Samsung One UI
+        OneUiPillButton(
+            text = "XEM BÁO CÁO PHÂN TÍCH CHI TIẾT",
             onClick = onInspect,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = VitalCyan,
-                contentColor = Color.White
-            ),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-        ) {
-            Text(
-                text = "XEM BÁO CÁO PHÂN TÍCH CHI TIẾT",
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.5.sp
-            )
-        }
+            isPrimary = true
+        )
     }
 }
 
