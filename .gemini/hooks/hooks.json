@@ -11,7 +11,7 @@
       },
       "action": {
         "type": "executable",
-        "command": "python3",
+        "command": "python",
         "args": [".gemini/hooks/validate_tflite_budget.py", "${target_file}"]
       },
       "failOnError": true
@@ -22,7 +22,7 @@
       "event": "pre-commit",
       "action": {
         "type": "executable",
-        "command": "python3",
+        "command": "python",
         "args": [".gemini/hooks/sanitize_ecg_logs.py"]
       },
       "failOnError": true

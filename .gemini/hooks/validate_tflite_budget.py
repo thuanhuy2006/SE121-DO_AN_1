@@ -1,6 +1,9 @@
 import sys
 import os
 
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8')
+
 MAX_ALLOWED_KB = 2048  # 2MB Budget cho Wear OS Assets
 
 def main():

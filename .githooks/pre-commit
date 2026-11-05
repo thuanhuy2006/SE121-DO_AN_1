@@ -19,12 +19,14 @@ if [ -n "$PYTHON_FILES" ]; then
     done
 fi
 
-# 2. Chạy test filter ECG nếu có thay đổi các file trong ai_pipeline
-if echo "$PYTHON_FILES" | grep -q "ai_pipeline/"; then
-    echo "[Hook] Chạy kiểm thử ECG filter module..."
-    python -c "import sys, os; hasattr(sys.stdout, 'reconfigure') and sys.stdout.reconfigure(encoding='utf-8'); sys.path.insert(0, 'ai_pipeline'); from preprocess import filter_ecg; import numpy as np; res = filter_ecg(np.array([1.2, 2.5, 3.1, 1.8, 0.5, -0.4, 0.8, 2.2, 1.9, 0.3])); print('[Hook] Loc ECG thanh cong!')"
+# 2. Chạy test filter ECG + kiểm tra đồng bộ DSP Python <-> Kotlin
+#    khi có thay đổi trong ai_pipeline hoặc EcgSignalProcessor.kt
+STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM)
+if echo "$STAGED_FILES" | grep -qE "^ai_pipeline/.*\.py$|EcgSignalProcessor\.kt$"; then
+    echo "[Hook] Chạy kiểm thử ai_pipeline/test_filter.py..."
+    python -m unittest ai_pipeline/test_filter.py
     if [ $? -ne 0 ]; then
-        echo "[ERROR] Lỗi kiểm thử ECG Filter!"
+        echo "[ERROR] Lỗi kiểm thử ECG Filter / lệch đồng bộ DSP giữa Python và Wear OS!"
         exit 1
     fi
 fi

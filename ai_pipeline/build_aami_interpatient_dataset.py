@@ -114,6 +114,7 @@ def extract_beats_from_record(record_name: str, cache_dir: str, target_len: int 
     labels = []
     patient_ids = []
 
+    # PHẢI khớp EcgSignalProcessor.PRE_R_SAMPLES / POST_R_SAMPLES trên Wear OS
     half_pre = 90
     half_post = 110
     total_len = len(filtered_signal)

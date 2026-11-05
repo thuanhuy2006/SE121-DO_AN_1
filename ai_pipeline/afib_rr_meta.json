@@ -1,0 +1,50 @@
+{
+  "model": "afib_rr.tflite",
+  "input_shape": [
+    1,
+    12
+  ],
+  "output": "softmax [non_afib, afib]",
+  "feature_names": [
+    "mean_rr",
+    "sdnn",
+    "rmssd",
+    "cv_rr",
+    "nrmssd",
+    "pnn50",
+    "sd1",
+    "sd2",
+    "sd1_sd2",
+    "sample_entropy",
+    "tpr",
+    "shannon_entropy"
+  ],
+  "rr_min_ms": 360,
+  "rr_max_ms": 2000,
+  "min_rr_count": 15,
+  "threshold": 0.05,
+  "target_specificity": 0.95,
+  "validation": {
+    "sensitivity": 0.9956658786446021,
+    "specificity": 0.974201099124771,
+    "ppv": 0.8328938694792354,
+    "f1": 0.9070351758793971,
+    "accuracy": 0.9766561514195583,
+    "tp": 2527,
+    "tn": 19145,
+    "fp": 507,
+    "fn": 11
+  },
+  "test": {
+    "sensitivity": 0.990672696438666,
+    "specificity": 0.7986647926914968,
+    "ppv": 0.7536013760481617,
+    "f1": 0.8560263768469899,
+    "accuracy": 0.8722643553629469,
+    "tp": 3505,
+    "tn": 4546,
+    "fp": 1146,
+    "fn": 33
+  },
+  "tflite_bytes": 6804
+}

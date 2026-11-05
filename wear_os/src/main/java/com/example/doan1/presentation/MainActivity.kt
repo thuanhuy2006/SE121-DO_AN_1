@@ -1,22 +1,18 @@
 package com.example.doan1.presentation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,20 +33,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -60,12 +52,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
 import com.example.doan1.ml.EcgClassificationResult
@@ -93,11 +82,51 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val runtimePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        if (::sensorManager.isInitialized) {
+            sensorManager.onResume()
+        }
+    }
+
+    private fun requestRequiredWatchPermissionsIfNeeded() {
+        val needed = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.BODY_SENSORS) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.BODY_SENSORS)
+        }
+        val samsungHealthDataPerm = "com.samsung.android.hardware.sensormanager.permission.READ_ADDITIONAL_HEALTH_DATA"
+        if (ContextCompat.checkSelfPermission(this, samsungHealthDataPerm) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(samsungHealthDataPerm)
+        }
+        val readHeartRatePerm = "android.permission.health.READ_HEART_RATE"
+        if (ContextCompat.checkSelfPermission(this, readHeartRatePerm) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(readHeartRatePerm)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        if (needed.isNotEmpty()) {
+            try {
+                runtimePermissionLauncher.launch(needed.toTypedArray())
+            } catch (_: Exception) {}
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.decorView.keepScreenOn = true
         sensorManager = HeartRateSensorManager(applicationContext)
+        requestRequiredWatchPermissionsIfNeeded()
 
         onBackPressedDispatcher.addCallback(this) {
             if (::sensorManager.isInitialized) {
@@ -119,7 +148,7 @@ class MainActivity : ComponentActivity() {
                 this,
                 testReceiver,
                 testFilter,
-                ContextCompat.RECEIVER_EXPORTED
+                ContextCompat.RECEIVER_NOT_EXPORTED
             )
         } catch (_: Exception) {}
 
@@ -132,8 +161,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.decorView.keepScreenOn = true
         if (::sensorManager.isInitialized) {
             sensorManager.onResume()
         }
@@ -207,28 +234,112 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
     val waveformPoints by currentSensorManager.waveformPoints.collectAsState()
     val classificationResult by currentSensorManager.classificationResult.collectAsState()
 
-    // Khởi động cảm biến ngay khi app mở, không hỏi quyền runtime
-    DisposableEffect(Unit) {
-        currentSensorManager.startListening()
+    // Chỉ giữ sáng màn hình AMOLED khi đang chạm đo thực tế hoặc đang trong phiên đo 30s,
+    // tự động nhả Wakelock màn hình khi chờ hoặc đã xem kết quả để chống nóng máy & tụt pin
+    val keepAwake = !heartRateData.isPoorFitOrFlatline
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.LaunchedEffect(keepAwake) {
+        view.keepScreenOn = keepAwake
+        (context as? android.app.Activity)?.window?.let { win ->
+            if (keepAwake) {
+                win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
+    // Chỉ khởi động riêng khi chạy trong Preview (sensorManager == null); khi chạy thật đã có lifecycle onResume quản lý
+    DisposableEffect(sensorManager) {
+        if (sensorManager == null) {
+            currentSensorManager.startListening()
+        }
         onDispose {
-            // Không release ở đây để duy trì kết nối BioActive khi recompose
+            if (sensorManager == null) {
+                currentSensorManager.release()
+            }
         }
     }
 
     AppScaffold {
-        if (heartRateData.isSessionCompleted) {
-            EcgSessionResultScreen(
-                result = classificationResult,
-                heartRateData = heartRateData,
-                onDismiss = { currentSensorManager.dismissSessionResult() }
+        when {
+            heartRateData.isPoorFitOrFlatline -> {
+                FlatlineFitGuideScreen(
+                    onDismiss = { currentSensorManager.dismissFitGuide() }
+                )
+            }
+            heartRateData.isSessionCompleted -> {
+                EcgSessionResultScreen(
+                    result = classificationResult,
+                    heartRateData = heartRateData,
+                    onDismiss = { currentSensorManager.dismissSessionResult() }
+                )
+            }
+            else -> {
+                // Luôn hiển thị màn hình ECG – chạm ngón tay vào phím trên là bắt đầu đo
+                SamsungEcgMeasuringScreen(
+                    heartRateData = heartRateData,
+                    waveformPoints = waveformPoints,
+                    classificationResult = classificationResult
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun FlatlineFitGuideScreen(
+    onDismiss: () -> Unit
+) {
+    val scrollState = rememberScrollState()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MedicalDarkBg),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(text = "⌚", fontSize = 22.sp)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Tín hiệu điện cực yếu",
+                color = WarningOrange,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center
             )
-        } else {
-            // Luôn hiển thị màn hình ECG – chạm ngón tay vào phím trên là bắt đầu đo
-            SamsungEcgMeasuringScreen(
-                heartRateData = heartRateData,
-                waveformPoints = waveformPoints,
-                classificationResult = classificationResult
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Đeo chặt đồng hồ cách xương cổ tay 1 ngón tay, làm ẩm nhẹ ngón tay và đặt nhẹ lên phím trên.",
+                color = TextMuted,
+                fontSize = 9.5.sp,
+                textAlign = TextAlign.Center,
+                lineHeight = 12.5.sp
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VitalCyan,
+                    contentColor = Color.Black
+                ),
+                modifier = Modifier
+                    .fillMaxWidth(0.82f)
+                    .height(34.dp)
+            ) {
+                Text(
+                    text = "THỬ ĐO LẠI",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black
+                )
+            }
         }
     }
 }
@@ -298,13 +409,20 @@ fun SamsungEcgMeasuringScreen(
     }
 }
 
+/**
+ * Màn hình kết quả tối giản theo phong cách app sức khỏe mặc định (Samsung Health ECG):
+ * biểu tượng trạng thái → kết luận → nhịp tim TB → lưu ý tham khảo → 1 nút ĐO LẠI.
+ * Chi tiết kỹ thuật (xác suất 5 lớp AAMI, SQI, latency, HRV, QRS mẫu) được đồng bộ
+ * tự động sang ứng dụng điện thoại qua Wearable Data Layer để xem chi tiết.
+ */
+@Composable
 fun EcgSessionResultScreen(
     result: EcgClassificationResult,
     heartRateData: com.example.doan1.sensor.HeartRateData,
     onDismiss: () -> Unit
 ) {
     val scrollState = rememberScrollState()
-    val isInconclusive = result.label.contains("Không thể kết luận")
+    val isInconclusive = result.aamiClass == "I" || result.label.contains("Không thể kết luận")
     val isNormal = result.isNormal && !isInconclusive
 
     val statusColor = when {
@@ -313,143 +431,130 @@ fun EcgSessionResultScreen(
         else -> AlertRed
     }
 
-    val resultTitle = when {
-        isInconclusive -> "Không thể kết luận"
-        isNormal -> "Nhịp tim bình thường"
-        result.aamiClass == "V" -> "Nhịp tim bất thường\n(Ngoại tâm thu thất)"
-        result.aamiClass == "S" -> "Nhịp tim bất thường\n(Ngoại tâm thu nhĩ)"
-        else -> "Nhịp tim bất thường"
-    }
-
-    val resultSubDesc = when {
-        isInconclusive -> "Tín hiệu bị nhiễu do cử động hoặc tiếp xúc kém"
-        isNormal -> "Không phát hiện dấu hiệu loạn nhịp"
-        else -> "Phát hiện nhịp co bóp sớm bất thường"
-    }
+    // Bỏ hậu tố "(Tham khảo)" khỏi tiêu đề – đã có dòng lưu ý riêng bên dưới
+    val title = result.label
+        .replace(Regex("\\s*\\((N - )?Tham khảo\\)"), "")
+        .trim()
+        .ifBlank { result.label }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MedicalDarkBg),
+            .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 20.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // 1. Icon tròn trạng thái
+            // 1. Biểu tượng trạng thái
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
-                    .background(statusColor.copy(alpha = 0.18f))
-                    .border(1.5.dp, statusColor, CircleShape),
+                    .background(statusColor.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = when {
-                        isInconclusive -> "⚠️"
-                        isNormal -> "❤️"
-                        else -> "⚡"
-                    },
-                    fontSize = 22.sp
+                    text = if (isInconclusive) "!" else "♥",
+                    color = statusColor,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // 2. Tiêu đề kết quả đo to rõ
-            Text(
-                text = resultTitle,
-                color = statusColor,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Black,
-                textAlign = TextAlign.Center,
-                lineHeight = 19.sp,
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .padding(horizontal = 4.dp)
-            )
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // 4. Mô tả 1 dòng ngắn gọn
+            // 2. Kết luận
             Text(
-                text = resultSubDesc,
-                color = TextMuted,
-                fontSize = 9.5.sp,
+                text = title,
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth(0.86f)
-                    .padding(horizontal = 2.dp)
+                lineHeight = 18.sp,
+                maxLines = 2
             )
 
-            // 4.5. Thẻ hiển thị chỉ số HRV & Stress
-            heartRateData.hrvResult?.let { hrv ->
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(CardSurface)
-                        .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = "HRV", color = TextMuted, fontSize = 8.5.sp)
-                        Text(text = "${hrv.rmssdMs} ms", color = VitalCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Box(modifier = Modifier.width(1.dp).height(18.dp).background(CardBorder))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = "STRESS", color = TextMuted, fontSize = 8.5.sp)
-                        Text(
-                            text = "${hrv.stressScore} (${hrv.stressLevel})",
-                            color = when {
-                                hrv.stressScore <= 35 -> HealthyGreen
-                                hrv.stressScore <= 65 -> VitalCyan
-                                else -> WarningOrange
-                            },
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.height(4.dp))
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 5. Nút "ĐO LẠI" để quay lại giao diện đo ban đầu
-            Button(
-                onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = VitalCyan,
-                    contentColor = Color.Black
-                ),
-                modifier = Modifier
-                    .fillMaxWidth(0.82f)
-                    .height(36.dp)
-            ) {
+            // 3. Nhịp tim trung bình
+            Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = "ĐO LẠI",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
+                    text = if (heartRateData.bpm > 0) "${heartRateData.bpm}" else "--",
+                    color = statusColor,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = "bpm",
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(bottom = 6.dp)
                 )
             }
 
+            // 3.5 Chỉ số sàng lọc Rung nhĩ (AFib)
+            val afib = heartRateData.afibResult
+            if (afib != null && afib.isValid) {
+                val isAfibDetected = afib.isAfib
+                val afibColor = if (isAfibDetected) AlertRed else HealthyGreen
+                val afibText = if (isAfibDetected) "⚠️ Nghi ngờ Rung nhĩ" else "✓ AFib: Âm tính"
+                Spacer(modifier = Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(afibColor.copy(alpha = 0.2f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = afibText,
+                        color = afibColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // 4. Lưu ý an toàn (không khẳng định chẩn đoán)
+            Text(
+                text = "Chỉ mang tính tham khảo",
+                color = TextMuted,
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center
+            )
+
             Spacer(modifier = Modifier.height(10.dp))
+
+            // 5. Hành động duy nhất
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF202124),
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .fillMaxWidth(0.7f)
+                    .height(36.dp)
+            ) {
+                Text(
+                    text = "Đo lại",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
 
+@Composable
 fun RealtimeEcgCanvas(
     points: List<Float>,
     isAbnormal: Boolean,
@@ -459,10 +564,12 @@ fun RealtimeEcgCanvas(
     isSimulated: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val safePoints = if ((isOffBody && !isSimulated) || !isMeasuring) {
-        List(points.size.coerceAtLeast(360)) { 0.5f }
-    } else if (points.isEmpty()) {
-        List(360) { 0.5f }
+    val flatBaseline = remember { List(360) { 0.5f } }
+    val wavePath = remember { Path() }
+    val areaPath = remember { Path() }
+
+    val safePoints = if ((isOffBody && !isSimulated) || !isMeasuring || points.isEmpty()) {
+        flatBaseline
     } else {
         points
     }
@@ -509,8 +616,8 @@ fun RealtimeEcgCanvas(
             if (safePoints.size < 2) return@Canvas
 
             val stepX = width / (safePoints.size - 1).coerceAtLeast(1)
-            val wavePath = Path()
-            val areaPath = Path()
+            wavePath.rewind()
+            areaPath.rewind()
 
             safePoints.forEachIndexed { index, value ->
                 val x = index * stepX

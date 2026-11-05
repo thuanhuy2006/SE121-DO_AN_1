@@ -27,22 +27,26 @@ Dự án phát triển ứng dụng chẩn đoán rối loạn nhịp tim từ t
 ```text
 SE121-DO_AN_1/
 ├── ai_pipeline/                  # Pipeline huấn luyện & xử lý dữ liệu AI (Python)
-│   ├── data/                     # Thư mục chứa tập dữ liệu MIT-BIH (xem hướng dẫn tải bên dưới)
-│   │   ├── mitbih_train.csv      # Tập huấn luyện (87,554 mẫu nhịp tim)
-│   │   └── mitbih_test.csv       # Tập kiểm thử (21,892 mẫu nhịp tim)
-│   ├── preprocess.py             # Bộ lọc Butterworth Bandpass & Chuẩn hóa Min-Max
+│   ├── data/                     # Dữ liệu (bị .gitignore): CSV Kaggle hoặc CSV AAMI inter-patient
+│   ├── build_aami_interpatient_dataset.py # Tạo DS1/DS2 chuẩn AAMI EC57 từ MIT-BIH (wfdb)
+│   ├── preprocess.py             # Notch 50 Hz + Butterworth Bandpass & Chuẩn hóa Min-Max
 │   ├── train_1d_cnn.py           # Huấn luyện mô hình 1D-CNN bằng TensorFlow/Keras
-│   ├── export_tflite.py          # Lượng tử hóa & Xuất mô hình sang định dạng .tflite
+│   ├── export_tflite.py          # Lượng tử hóa (DEFAULT/FLOAT16/INT8) & xuất .tflite
 │   ├── evaluate.py               # Đánh giá độ chính xác & Confusion Matrix
-│   └── test_filter.py            # Unit test cho bộ lọc tín hiệu ECG
+│   ├── create_additional_models.py # Sinh heart_rate_cnn & ecg_tiny_cnn
+│   └── test_filter.py            # Unit test bộ lọc + kiểm tra đồng bộ DSP Python <-> Kotlin
 ├── wear_os/                      # Mã nguồn ứng dụng Wear OS (Android / Kotlin Wear Compose)
 │   └── src/main/
+│       ├── java/.../sensor       # Đọc cảm biến ECG, DSP, Pan-Tompkins (EcgSignalProcessor.kt)
+│       ├── java/.../ml           # Suy luận TFLite (TfliteEcgClassifier.kt)
 │       ├── java/.../presentation # Giao diện ứng dụng (Wear Compose UI)
-│       └── assets/               # Chứa file mô hình nén ecg_1d_cnn.tflite
+│       └── assets/               # Các file mô hình .tflite
 ├── mobile_app/                   # Mã nguồn ứng dụng Android Phone (Companion App)
-├── .agents/skills/               # Các Skill tự động hóa dành cho AI Agent (Gemini/MCP)
+├── .agents/skills/               # Các Skill tự động hóa dành cho AI Agent
+├── .gemini/hooks/                # Hook cho agent (giới hạn 2 MB, chặn rò rỉ dữ liệu ECG)
 ├── .githooks/                    # Git Hooks tự động hóa (pre-commit, commit-msg)
 ├── .mcp/                         # Cấu hình Model Context Protocol (ADB WearOS & Filesystem)
+├── CLAUDE.md                     # Hướng dẫn tổng quan cho AI coding agent
 ├── GEMINI.md                     # Tài liệu quy chuẩn kiến trúc dự án
 └── README.md                     # Tài liệu hướng dẫn dự án
 ```
@@ -55,6 +59,14 @@ SE121-DO_AN_1/
 
 Do tập dữ liệu có dung lượng lớn ($> 100\text{ MB}$), các file CSV được tự động bỏ qua bởi `.gitignore`.
 
+**Cách A (khuyến nghị) – Inter-patient chuẩn AAMI EC57:** tự động tải MIT-BIH từ PhysioNet và tạo `mitbih_aami_ds1_train.csv` / `mitbih_aami_ds2_test.csv`:
+
+```bash
+python ai_pipeline/build_aami_interpatient_dataset.py
+```
+
+**Cách B – Kaggle (intra-patient):**
+
 1. Tải bộ dữ liệu chuẩn **MIT-BIH Arrhythmia Database** (file `mitbih_train.csv` và `mitbih_test.csv`) trêm đường dẫn:" https://www.kaggle.com/datasets/shayanfazeli/heartbeat?resource=download&select=mitbih_train.csv" và "https://www.kaggle.com/datasets/shayanfazeli/heartbeat?resource=download&select=mitbih_test.csv".
 2. Đặt cả 2 file CSV vào thư mục: `ai_pipeline/data/`.
 
@@ -63,28 +75,35 @@ Do tập dữ liệu có dung lượng lớn ($> 100\text{ MB}$), các file CSV 
 Cài đặt các thư viện cần thiết cho AI Pipeline:
 
 ```bash
-pip install tensorflow scipy numpy pandas scikit-learn
+pip install tensorflow scipy numpy pandas scikit-learn wfdb
+```
+
+Kiểm tra bộ lọc và đồng bộ DSP giữa Python và Wear OS:
+
+```bash
+python -m unittest ai_pipeline/test_filter.py -v
 ```
 
 ### Step 3: Huấn luyện & Xuất Mô hình TFLite
 
-1. **Huấn luyện mô hình 1D-CNN**:
+1. **Huấn luyện mô hình 1D-CNN** (tự động xuất TFLite sau khi train):
 
    ```bash
-   python -c "from ai_pipeline.train_1d_cnn import train; train('ai_pipeline/data/mitbih_train.csv', 'ai_pipeline/ecg_model.keras')"
+   python ai_pipeline/train_1d_cnn.py --data ai_pipeline/data/mitbih_aami_ds1_train.csv --mode inter-patient
+   # Dữ liệu Kaggle: --data ai_pipeline/data/mitbih_train.csv --mode intra-patient
    ```
 
 2. **Đánh giá chất lượng mô hình**:
 
    ```bash
-   python -c "from ai_pipeline.evaluate import evaluate; evaluate('ai_pipeline/data/mitbih_test.csv', 'ai_pipeline/ecg_model.keras')"
+   python ai_pipeline/evaluate.py --test-data ai_pipeline/data/mitbih_aami_ds2_test.csv --model ai_pipeline/ecg_model.keras
    ```
 
-3. **Lượng tử hóa & Xuất file `.tflite` sang Wear OS App**:
+3. **Lượng tử hóa & Xuất file `.tflite`** (`DEFAULT` | `FLOAT16` | `INT8`):
    ```bash
-   python ai_pipeline/export_tflite.py
+   python ai_pipeline/export_tflite.py ai_pipeline/ecg_model.keras DEFAULT
    ```
-   _(File mô hình `ecg_1d_cnn.tflite` sẽ tự động được ghi đè vào thư mục `wear_os/src/main/assets/`)_
+   _(File `ecg_1d_cnn.tflite` được ghi đè vào `wear_os/src/main/assets/`, `mobile_app/src/main/assets/models/` và `ai_pipeline/`; sẽ báo lỗi nếu vượt 2 MB)_
 
 ### Step 4: Chạy ứng dụng Wear OS
 

@@ -12,13 +12,13 @@ import java.nio.channels.FileChannel
 data class EcgClassificationResult(
     val classId: Int = 0,
     val aamiClass: String = "N",
-    val label: String = "Nhịp xoang (Sinus Rhythm)",
+    val label: String = "Nhịp xoang (Tham khảo)",
     val confidence: Float = 0.0f,
     val latencyMs: Long = 0L,
     val isNormal: Boolean = true,
     val probabilities: FloatArray = floatArrayOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f),
-    val simpleDescription: String = "Không phát hiện dấu hiệu rung nhĩ. Nhịp tim đều đặn.",
-    val adviceText: String = "Biểu hiện nhịp tim bình thường trong suốt phiên đo."
+    val simpleDescription: String = "Hình thái nhịp Q-R-S-T ổn định theo phân nhóm AAMI (Tham khảo kỹ thuật).",
+    val adviceText: String = "Kết quả mang tính chất tham khảo sàng lọc, không thay thế chẩn đoán lâm sàng của bác sĩ."
 )
 
 class TfliteEcgClassifier(private val context: Context, private val defaultModelAsset: String = "ecg_1d_cnn.tflite") {
@@ -29,7 +29,7 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
     var activeModelId: String = "ecg_1d_cnn"
         private set
 
-    var activeModelName: String = "ECG 1D-CNN (Chẩn đoán loạn nhịp)"
+    var activeModelName: String = "ECG 1D-CNN (Sàng lọc nhịp AAMI)"
         private set
 
     init {
@@ -42,32 +42,52 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
         if (savedModelId != null && customModelFile.exists() && customModelFile.length() > 0) {
             val success = loadFromFileInternal(customModelFile, savedModelId, savedModelName ?: savedModelId)
             if (!success) {
-                loadFromAssetInternal(defaultModelAsset, "ecg_1d_cnn", "ECG 1D-CNN (Chẩn đoán loạn nhịp)")
+                loadFromAssetInternal(defaultModelAsset, "ecg_1d_cnn", "ECG 1D-CNN (Sàng lọc nhịp AAMI)")
             }
         } else {
-            loadFromAssetInternal(defaultModelAsset, "ecg_1d_cnn", "ECG 1D-CNN (Chẩn đoán loạn nhịp)")
+            loadFromAssetInternal(defaultModelAsset, "ecg_1d_cnn", "ECG 1D-CNN (Sàng lọc nhịp AAMI)")
+        }
+    }
+
+    private fun validateInterpreterContract(candidate: Interpreter): Boolean {
+        return try {
+            if (candidate.inputTensorCount < 1 || candidate.outputTensorCount < 1) return false
+            val inShape = candidate.getInputTensor(0).shape() // kỳ vọng [1, 200, 1]
+            val outShape = candidate.getOutputTensor(0).shape() // kỳ vọng [1, 5]
+            val validIn = inShape.size == 3 && inShape[0] == 1 && inShape[1] == 200 && inShape[2] == 1
+            val validOut = outShape.size == 2 && outShape[0] == 1 && outShape[1] == 5
+            validIn && validOut
+        } catch (_: Exception) {
+            false
         }
     }
 
     private fun loadFromAssetInternal(assetName: String, modelId: String, modelName: String): Boolean {
         synchronized(modelLock) {
             return try {
-                val assetFileDescriptor = context.assets.openFd(assetName)
-                val inputStream = FileInputStream(assetFileDescriptor.fileDescriptor)
-                val fileChannel = inputStream.channel
-                val startOffset = assetFileDescriptor.startOffset
-                val declaredLength = assetFileDescriptor.declaredLength
-                val modelByteBuffer = fileChannel.map(FileChannel.MapMode.READ_ONLY, startOffset, declaredLength)
+                context.assets.openFd(assetName).use { assetFileDescriptor ->
+                    FileInputStream(assetFileDescriptor.fileDescriptor).use { inputStream ->
+                        val fileChannel = inputStream.channel
+                        val startOffset = assetFileDescriptor.startOffset
+                        val declaredLength = assetFileDescriptor.declaredLength
+                        val modelByteBuffer = fileChannel.map(FileChannel.MapMode.READ_ONLY, startOffset, declaredLength)
 
-                val options = Interpreter.Options().apply {
-                    setNumThreads(2) // Tối ưu cho vi xử lý Exynos W1000
+                        val options = Interpreter.Options().apply {
+                            setNumThreads(2) // Tối ưu cho vi xử lý Exynos W1000
+                        }
+                        val newInterpreter = Interpreter(modelByteBuffer, options)
+                        if (!validateInterpreterContract(newInterpreter)) {
+                            newInterpreter.close()
+                            throw IllegalArgumentException("Model $assetName không khớp chuẩn tensor [1,200,1] -> [1,5]")
+                        }
+                        interpreter?.close()
+                        interpreter = newInterpreter
+                        activeModelId = modelId
+                        activeModelName = modelName
+                        resetConsensus()
+                        true
+                    }
                 }
-                interpreter?.close()
-                interpreter = Interpreter(modelByteBuffer, options)
-                activeModelId = modelId
-                activeModelName = modelName
-                resetConsensus()
-                true
             } catch (e: Exception) {
                 e.printStackTrace()
                 false
@@ -78,23 +98,50 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
     private fun loadFromFileInternal(file: File, modelId: String, modelName: String): Boolean {
         synchronized(modelLock) {
             return try {
-                val inputStream = FileInputStream(file)
-                val fileChannel = inputStream.channel
-                val modelByteBuffer = fileChannel.map(FileChannel.MapMode.READ_ONLY, 0, file.length())
-
-                val options = Interpreter.Options().apply {
-                    setNumThreads(2) // Tối ưu cho vi xử lý Exynos W1000
+                if (!file.exists() || file.length() <= 0L || file.length() > 2 * 1024 * 1024L) {
+                    return false
                 }
-                interpreter?.close()
-                interpreter = Interpreter(modelByteBuffer, options)
-                activeModelId = modelId
-                activeModelName = modelName
-                resetConsensus()
-                true
+                FileInputStream(file).use { inputStream ->
+                    val fileChannel = inputStream.channel
+                    val modelByteBuffer = fileChannel.map(FileChannel.MapMode.READ_ONLY, 0, file.length())
+
+                    val options = Interpreter.Options().apply {
+                        setNumThreads(2) // Tối ưu cho vi xử lý Exynos W1000
+                    }
+                    val newInterpreter = Interpreter(modelByteBuffer, options)
+                    if (!validateInterpreterContract(newInterpreter)) {
+                        newInterpreter.close()
+                        throw IllegalArgumentException("File model ${file.name} không khớp chuẩn tensor [1,200,1] -> [1,5]")
+                    }
+                    interpreter?.close()
+                    interpreter = newInterpreter
+                    activeModelId = modelId
+                    activeModelName = modelName
+                    resetConsensus()
+                    true
+                }
             } catch (e: Exception) {
                 e.printStackTrace()
                 false
             }
+        }
+    }
+
+    /**
+     * Kiểm tra tính hợp lệ của file .tflite trước khi ghi đè model đang chạy
+     */
+    fun validateModelFile(file: File): Boolean {
+        return try {
+            if (!file.exists() || file.length() <= 0L || file.length() > 2 * 1024 * 1024L) return false
+            FileInputStream(file).use { inputStream ->
+                val modelByteBuffer = inputStream.channel.map(FileChannel.MapMode.READ_ONLY, 0, file.length())
+                val tempInterpreter = Interpreter(modelByteBuffer, Interpreter.Options().apply { setNumThreads(1) })
+                val valid = validateInterpreterContract(tempInterpreter)
+                tempInterpreter.close()
+                valid
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -115,23 +162,23 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
         }
         val prefs = context.getSharedPreferences("active_ai_model_prefs", Context.MODE_PRIVATE)
         prefs.edit().clear().apply()
-        return loadFromAssetInternal(defaultModelAsset, "ecg_1d_cnn", "ECG 1D-CNN (Chẩn đoán loạn nhịp)")
+        return loadFromAssetInternal(defaultModelAsset, "ecg_1d_cnn", "ECG 1D-CNN (Sàng lọc nhịp AAMI)")
     }
 
     private val ecgClassLabels = arrayOf(
-        "Bình thường (Normal)",
-        "Ngoại tâm thu trên thất (SVEB)",
-        "Ngoại tâm thu thất (PVC)",
-        "Nhịp kết hợp (Fusion)",
-        "Không phân loại (Unknown)"
+        "Nhịp bình thường (N - Tham khảo)",
+        "Nghi ngờ nhịp sớm trên thất (SVEB)",
+        "Nghi ngờ ngoại tâm thu thất (PVC)",
+        "Nghi ngờ nhịp hợp nhất (Fusion)",
+        "Nhịp chưa xác định (Unknown)"
     )
 
     private val hrClassLabels = arrayOf(
-        "Nhịp xoang chuẩn (Normal)",
-        "Nhịp tim chậm (Bradycardia)",
-        "Nhịp tim nhanh (Tachycardia)",
-        "Xung nhịp không đều",
-        "Nhiễu cử động / Mất ổn định"
+        "Nhịp xoang ổn định (Tham khảo)",
+        "Gợi ý nhịp chậm (Bradycardia)",
+        "Gợi ý nhịp nhanh (Tachycardia)",
+        "Biến thiên nhịp không đều",
+        "Nhiễu cử động / Chưa rõ nhịp"
     )
 
     private val aamiClasses = arrayOf("N", "S", "V", "F", "Q")
@@ -254,9 +301,79 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
                 classId = finalClassId,
                 aamiClass = aamiClasses.getOrElse(finalClassId) { "N" },
                 label = finalLabel,
-                confidence = avgConfidence.coerceIn(50f, 99.9f),
+                confidence = avgConfidence.coerceIn(0f, 99.9f),
                 latencyMs = latencyMs,
                 isNormal = isNormalBeat,
+                probabilities = probabilities.clone()
+            )
+        }
+    }
+
+    /**
+     * Phân loại độc lập từng nhịp (Single-Beat Stateless Inference) dùng cho tổng hợp cuối phiên 30s,
+     * đảm bảo không làm méo thống kê số lượng nhịp PVC/SVEB bởi bộ lọc trượt 8 nhịp.
+     */
+    fun classifySingleBeat(signalPoints: FloatArray): EcgClassificationResult {
+        synchronized(modelLock) {
+            val tflite = interpreter ?: return EcgClassificationResult(
+                classId = 0,
+                aamiClass = "N",
+                label = "Mô hình đang khởi tạo...",
+                confidence = 0f,
+                latencyMs = 0L,
+                isNormal = true,
+                probabilities = floatArrayOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f)
+            )
+
+            val inputBuffer = ByteBuffer.allocateDirect(1 * 200 * 1 * 4).apply {
+                order(ByteOrder.nativeOrder())
+                rewind()
+                for (i in 0 until 200) {
+                    val value = if (i < signalPoints.size) signalPoints[i] else 0.0f
+                    putFloat(value)
+                }
+            }
+
+            val outputBuffer = ByteBuffer.allocateDirect(1 * 5 * 4).apply {
+                order(ByteOrder.nativeOrder())
+                rewind()
+            }
+
+            val startTime = SystemClock.elapsedRealtimeNanos()
+            tflite.run(inputBuffer, outputBuffer)
+            val endTime = SystemClock.elapsedRealtimeNanos()
+            val latencyMs = (endTime - startTime) / 1_000_000
+
+            outputBuffer.rewind()
+            val probabilities = FloatArray(5)
+            for (i in 0 until 5) {
+                probabilities[i] = outputBuffer.float
+            }
+
+            val normalProb = probabilities[0]
+            var rawIdx = 0
+            var rawProb = probabilities[0]
+            for (i in 1 until 5) {
+                if (probabilities[i] > rawProb) {
+                    rawProb = probabilities[i]
+                    rawIdx = i
+                }
+            }
+
+            val effectiveIdx = when {
+                rawIdx == 4 && (rawProb < 0.80f || normalProb >= 0.15f) -> 0
+                rawIdx != 0 && (rawProb < 0.60f || normalProb >= 0.30f) -> 0
+                else -> rawIdx
+            }
+
+            val currentClassLabels = if (activeModelId == "heart_rate_cnn") hrClassLabels else ecgClassLabels
+            return EcgClassificationResult(
+                classId = effectiveIdx,
+                aamiClass = aamiClasses.getOrElse(effectiveIdx) { "N" },
+                label = currentClassLabels.getOrElse(effectiveIdx) { currentClassLabels[0] },
+                confidence = (rawProb * 100f).coerceIn(0f, 99.9f),
+                latencyMs = latencyMs,
+                isNormal = effectiveIdx == 0,
                 probabilities = probabilities.clone()
             )
         }

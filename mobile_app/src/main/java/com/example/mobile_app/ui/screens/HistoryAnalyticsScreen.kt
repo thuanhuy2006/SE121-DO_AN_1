@@ -53,8 +53,8 @@ fun HistoryAnalyticsScreen(
 
     val filteredSessions = remember(displayBase, selectedFilter) {
         when (selectedFilter) {
-            "NORMAL" -> displayBase.filter { it.isNormal && it.aamiClass == "N" }
-            "ABNORMAL" -> displayBase.filter { !it.isNormal || it.aamiClass != "N" }
+            "NORMAL" -> displayBase.filter { it.isNormal && it.aamiClass == "N" && !it.isAfib }
+            "ABNORMAL" -> displayBase.filter { !it.isNormal || it.aamiClass != "N" || it.isAfib }
             else -> displayBase
         }
     }
@@ -84,7 +84,7 @@ fun HistoryAnalyticsScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val normalCount = displayBase.count { it.isNormal && it.aamiClass == "N" }
+            val normalCount = displayBase.count { it.isNormal && it.aamiClass == "N" && !it.isAfib }
             val abnormalCount = displayBase.size - normalCount
 
             FilterChipItem(
@@ -337,12 +337,14 @@ fun SessionHistoryCardItem(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
 
-                // Hàng 3: Chỉ số tóm tắt đọc lướt (Confidence, SQI, HRV)
+                // Hàng 3: Chỉ số tóm tắt đọc lướt (AFib, SQI, HRV)
+                val afibTag = if (session.isAfib) "⚠️ AFib (${"%.0f".format(session.afibProbability * 100)}%)" else "AFib: Âm tính"
                 Text(
-                    text = "Tin cậy ${"%.0f".format(session.confidence)}% • SQI ${session.sqiScore}% • HRV ${if (session.rmssdMs > 0) "${session.rmssdMs}ms" else "--"}",
-                    color = colors.textMuted,
+                    text = "$afibTag • SQI ${session.sqiScore}% • HRV ${if (session.rmssdMs > 0) "${session.rmssdMs}ms" else "--"}",
+                    color = if (session.isAfib) colors.alert else colors.textMuted,
                     fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = if (session.isAfib) FontWeight.Bold else FontWeight.Normal
                 )
             }
 

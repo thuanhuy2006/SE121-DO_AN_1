@@ -195,6 +195,47 @@ private fun LatestSessionReportCard(
             overflow = TextOverflow.Ellipsis
         )
 
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Hàng Sàng lọc Rung nhĩ (AFib) chuyên biệt
+        val isAfibDetected = session.isAfib
+        val afibPct = "%.1f".format(session.afibProbability * 100)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (isAfibDetected) colors.alertBg else colors.cardSubtle)
+                .border(
+                    1.dp,
+                    if (isAfibDetected) colors.alert.copy(alpha = 0.5f) else colors.cardBorder,
+                    RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (isAfibDetected) "⚠️" else "✓",
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(
+                    text = if (isAfibDetected) "Dấu hiệu nghi ngờ Rung nhĩ (AFib)" else "Sàng lọc Rung nhĩ (AFib): Nguy cơ thấp",
+                    color = if (isAfibDetected) colors.alert else colors.textPrimary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                text = "$afibPct%",
+                color = if (isAfibDetected) colors.alert else colors.vitalCyan,
+                fontSize = 11.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Black
+            )
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
 
         // Hàng 4: 4 chỉ số sinh tồn chính dạng bảng súc tích

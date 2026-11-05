@@ -103,6 +103,8 @@ fun BeatInspectorScreen(
         val totalBeats: Int
         val probabilities: List<Float>
         val classDist: Map<String, Int>
+        val isAfib: Boolean
+        val afibProbability: Float
 
         if (session != null) {
             timeFormatted = session.timeFormatted
@@ -120,6 +122,8 @@ fun BeatInspectorScreen(
             totalBeats = session.totalBeats
             probabilities = session.probabilities
             classDist = session.classDistribution
+            isAfib = session.isAfib
+            afibProbability = session.afibProbability
             val cId = when (aamiClass) {
                 "S" -> 1
                 "V" -> 2
@@ -155,6 +159,8 @@ fun BeatInspectorScreen(
             totalBeats = 1
             probabilities = listOf(1f, 0f, 0f, 0f, 0f)
             classDist = mapOf(aamiClass to 1)
+            isAfib = false
+            afibProbability = 0.0f
             waveformPoints = if (event.waveformSnippet.isNotEmpty()) {
                 event.waveformSnippet
             } else {
@@ -176,6 +182,8 @@ fun BeatInspectorScreen(
             totalBeats = 34
             probabilities = listOf(0.98f, 0.005f, 0.005f, 0.005f, 0.005f)
             classDist = mapOf("N" to 34, "S" to 0, "V" to 0, "F" to 0, "Q" to 0)
+            isAfib = false
+            afibProbability = 0.0f
             waveformPoints = WearableDataReceiver.generateSampleBeat(classId = 0)
         }
 
@@ -390,7 +398,7 @@ fun BeatInspectorScreen(
                                     .fillMaxWidth()
                                     .height(6.dp)
                                     .clip(RoundedCornerShape(3.dp))
-                                    .background(Color(0xFFE2E8F0))
+                                    .background(colors.cardBorder)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -402,6 +410,91 @@ fun BeatInspectorScreen(
                             }
                         }
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 2.5 Khối Sàng lọc Rung nhĩ (AFib) chuyên sâu từ Mô hình nhịp điệu R-R (TFLite)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.cardBg)
+                    .border(
+                        1.dp,
+                        if (isAfib) colors.alert.copy(alpha = 0.5f) else colors.cardBorder,
+                        RoundedCornerShape(18.dp)
+                    )
+                    .padding(14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "SÀNG LỌC RUNG NHĨ (AFIB - RHYTHM MODEL)",
+                            color = colors.vitalCyan,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.5.sp
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isAfib) colors.alertBg else colors.successBg)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = if (isAfib) "⚠️ Nghi ngờ AFib" else "✓ Nguy cơ thấp",
+                                color = if (isAfib) colors.alert else colors.success,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Xác suất AFib từ 12 đặc trưng R-R:",
+                            color = colors.textMuted,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = "${"%.1f".format(afibProbability * 100)}%",
+                            color = if (isAfib) colors.alert else colors.vitalCyan,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { afibProbability.coerceIn(0.01f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = if (isAfib) colors.alert else colors.vitalCyan,
+                        trackColor = colors.cardBorder
+                    )
+
+                    Text(
+                        text = if (isAfib) {
+                            "Mô hình phát hiện khoảng cách giữa các đỉnh R (R-R intervals) biến thiên hỗn loạn không đều hoàn toàn suốt 30 giây."
+                        } else {
+                            "Chuỗi khoảng cách R-R dao động nhịp nhàng, tính hỗn loạn (Entropy) thấp, không có dấu hiệu rung nhĩ."
+                        },
+                        color = colors.textSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
                 }
             }
 

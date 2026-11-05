@@ -54,3 +54,5 @@ ai_pipeline/data/mitdb_cache/
 *.dat
 *.hea
 *.atr
+
+ai_pipeline/data/
