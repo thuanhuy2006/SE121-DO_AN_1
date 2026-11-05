@@ -867,6 +867,20 @@ class HeartRateSensorManager(private val context: Context) :
             "/model_reset_default" -> {
                 handleModelResetDefault(sourceNodeId)
             }
+            "/session_ack" -> {
+                try {
+                    val ackJson = JSONObject(payloadStr)
+                    val sessionId = ackJson.optString("sessionId", "")
+                    if (sessionId.isNotEmpty()) {
+                        removePendingOfflineSessionById(sessionId)
+                        _heartRateData.update {
+                            it.copy(syncStatusMessage = "✓ Đã nhận ACK: Dữ liệu an toàn trên điện thoại")
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Lỗi đọc session_ack: ${e.message}")
+                }
+            }
         }
     }
 
@@ -1657,6 +1671,7 @@ class HeartRateSensorManager(private val context: Context) :
 
             val json = JSONObject().apply {
                 put("path", "/ecg_session_completed")
+                put("id", "session_$timestamp")
                 put("timestamp", timestamp)
                 put("timeFormatted", sdfTime.format(now))
                 put("dateFormatted", sdfDate.format(now))
@@ -1774,9 +1789,8 @@ class HeartRateSensorManager(private val context: Context) :
                     for (node in nodes) {
                         messageClient.sendMessage(node.id, "/ecg_session_completed", payload)
                             .addOnSuccessListener {
-                                removePendingOfflineSession(jsonString)
                                 _heartRateData.update {
-                                    it.copy(syncStatusMessage = "✓ Đã gửi báo cáo sang ${node.displayName} (Data Layer)")
+                                    it.copy(syncStatusMessage = "Đã gửi sang ${node.displayName} • Chờ Phone ACK...")
                                 }
                             }
                     }
@@ -1787,9 +1801,8 @@ class HeartRateSensorManager(private val context: Context) :
             val deliveredViaBridge = sendToDataLayerBridgeSockets(jsonString)
             broadcastSessionViaUdpLan(jsonString)
             if (deliveredViaBridge) {
-                removePendingOfflineSession(jsonString)
                 _heartRateData.update {
-                    it.copy(syncStatusMessage = "✓ Đã đồng bộ báo cáo sang Mobile (Data Layer Bridge)")
+                    it.copy(syncStatusMessage = "Đã truyền qua Bridge • Chờ Phone ACK...")
                 }
             }
         } catch (e: Exception) {
@@ -2046,6 +2059,29 @@ class HeartRateSensorManager(private val context: Context) :
             }
             offlinePrefs.edit().putStringSet("pending_sessions", trimmed).apply()
             Log.d(TAG, "Đã lưu phiên đo vào bộ nhớ đệm offline Watch. Tổng: ${trimmed.size} phiên chờ đồng bộ.")
+        } catch (_: Exception) {}
+    }
+
+    @Synchronized
+    private fun removePendingOfflineSessionById(sessionId: String) {
+        try {
+            val existing = offlinePrefs.getStringSet("pending_sessions", emptySet())?.toMutableSet() ?: mutableSetOf()
+            val iterator = existing.iterator()
+            var changed = false
+            while (iterator.hasNext()) {
+                val item = iterator.next()
+                try {
+                    val obj = JSONObject(item)
+                    if (obj.optString("id") == sessionId || obj.optLong("timestamp").toString() == sessionId || "session_${obj.optLong("timestamp")}" == sessionId) {
+                        iterator.remove()
+                        changed = true
+                    }
+                } catch (_: Exception) {}
+            }
+            if (changed) {
+                offlinePrefs.edit().putStringSet("pending_sessions", existing).apply()
+                Log.d(TAG, "Đã xóa phiên đo $sessionId khỏi offline cache sau khi nhận ACK. Còn lại: ${existing.size}")
+            }
         } catch (_: Exception) {}
     }
 

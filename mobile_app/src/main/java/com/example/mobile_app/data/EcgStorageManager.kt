@@ -151,7 +151,7 @@ class EcgStorageManager(private val context: Context) {
     // Chuyển đổi EcgSessionRecord <-> JSON
     // ==========================================
 
-    private fun sessionRecordToJson(record: EcgSessionRecord): JSONObject {
+    internal fun sessionRecordToJson(record: EcgSessionRecord): JSONObject {
         val obj = JSONObject()
         obj.put("id", record.id)
         obj.put("timestamp", record.timestamp)
@@ -164,6 +164,7 @@ class EcgStorageManager(private val context: Context) {
         obj.put("aamiClass", record.aamiClass)
         obj.put("confidence", record.confidence.toDouble())
         obj.put("isNormal", record.isNormal)
+        obj.put("isSimulated", record.isSimulated)
 
         val probArray = JSONArray()
         record.probabilities.forEach { probArray.put(it.toDouble()) }
@@ -182,11 +183,33 @@ class EcgStorageManager(private val context: Context) {
         obj.put("stressLevel", record.stressLevel)
         obj.put("stressScore", record.stressScore)
         obj.put("sqiScore", record.sqiScore)
+        obj.put("isAfib", record.isAfib)
+        obj.put("afibProbability", record.afibProbability.toDouble())
+
+        val fullWaveArray = JSONArray()
+        record.fullWaveform.forEach { fullWaveArray.put(it.toDouble()) }
+        obj.put("fullWaveform", fullWaveArray)
+
+        val abnormalArray = JSONArray()
+        record.abnormalBeats.forEach { beat ->
+            val bObj = JSONObject()
+            bObj.put("peakIndex", beat.peakSampleIndex)
+            bObj.put("timestampMs", beat.timestampMs)
+            bObj.put("classId", beat.classId)
+            bObj.put("aamiClass", beat.aamiClass)
+            bObj.put("confidence", beat.confidence.toDouble())
+            bObj.put("label", beat.label)
+            val snip = JSONArray()
+            beat.beatSnippet.forEach { snip.put(it.toDouble()) }
+            bObj.put("beatSnippet", snip)
+            abnormalArray.put(bObj)
+        }
+        obj.put("abnormalBeats", abnormalArray)
 
         return obj
     }
 
-    private fun parseSessionRecord(obj: JSONObject): EcgSessionRecord {
+    internal fun parseSessionRecord(obj: JSONObject): EcgSessionRecord {
         val probabilities = mutableListOf<Float>()
         val probArray = obj.optJSONArray("probabilities")
         if (probArray != null) {
@@ -225,14 +248,55 @@ class EcgStorageManager(private val context: Context) {
             aamiClass = obj.optString("aamiClass", "N"),
             confidence = obj.optDouble("confidence", 0.0).toFloat(),
             isNormal = obj.optBoolean("isNormal", true),
+            isSimulated = obj.optBoolean("isSimulated", false),
             probabilities = probabilities,
             classDistribution = classDistribution,
             sampleWaveformSnippet = sampleWaveformSnippet,
-            rmssdMs = obj.optInt("rmssdMs", 42),
-            sdnnMs = obj.optInt("sdnnMs", 46),
-            stressLevel = obj.optString("stressLevel", "Bình thường"),
-            stressScore = obj.optInt("stressScore", 38),
-            sqiScore = obj.optInt("sqiScore", 95)
+            rmssdMs = obj.optInt("rmssdMs", 0),
+            sdnnMs = obj.optInt("sdnnMs", 0),
+            stressLevel = obj.optString("stressLevel", "Chưa đủ dữ liệu"),
+            stressScore = obj.optInt("stressScore", 0),
+            sqiScore = obj.optInt("sqiScore", 0),
+            isAfib = obj.optBoolean("isAfib", false),
+            afibProbability = obj.optDouble("afibProbability", 0.0).toFloat(),
+            fullWaveform = run {
+                val list = mutableListOf<Float>()
+                val arr = obj.optJSONArray("fullWaveform")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        list.add(arr.optDouble(i, 0.0).toFloat())
+                    }
+                }
+                list
+            },
+            abnormalBeats = run {
+                val list = mutableListOf<AbnormalBeatMarker>()
+                val arr = obj.optJSONArray("abnormalBeats")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val bObj = arr.optJSONObject(i) ?: continue
+                        val snippetList = mutableListOf<Float>()
+                        val sArr = bObj.optJSONArray("beatSnippet")
+                        if (sArr != null) {
+                            for (j in 0 until sArr.length()) {
+                                snippetList.add(sArr.optDouble(j, 0.0).toFloat())
+                            }
+                        }
+                        list.add(
+                            AbnormalBeatMarker(
+                                peakSampleIndex = bObj.optInt("peakIndex", bObj.optInt("peakSampleIndex", 0)),
+                                timestampMs = bObj.optLong("timestampMs", 0L),
+                                classId = bObj.optInt("classId", 2),
+                                aamiClass = bObj.optString("aamiClass", "V"),
+                                confidence = bObj.optDouble("confidence", 0.0).toFloat(),
+                                label = bObj.optString("label", "Nhịp bất thường"),
+                                beatSnippet = snippetList
+                            )
+                        )
+                    }
+                }
+                list
+            }
         )
     }
 
