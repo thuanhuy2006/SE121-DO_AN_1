@@ -1,5 +1,12 @@
 package com.example.mobile_app.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.example.mobile_app.data.AbnormalBeatMarker
+import com.example.mobile_app.ui.theme.FusionPurple
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -78,41 +85,41 @@ fun RealtimeRollingEcgMonitor(
     modifier: Modifier = Modifier
 ) {
     val isOffBody = packet.isOffBody
+    val isContactActive = packet.isEcgLeadContact || packet.isSimulated
+    val isActivelyStreaming = packet.isWatchConnected && packet.isMeasuring && !isOffBody && isContactActive
+
+    val flatBaseline = remember { List(360) { 0.5f } }
+    val wavePath = remember { Path() }
+    val areaPath = remember { Path() }
+
     val displayBuffer = remember(packet.waveform, isOffBody) {
         if (!isOffBody && packet.waveform.isNotEmpty()) {
             packet.waveform
         } else {
-            List(360) { 0.5f }
+            flatBaseline
         }
     }
 
-    // Thời gian thực để hiển thị trục X
+    // Chỉ cập nhật đồng hồ trục X mỗi 1 giây KHI đang thực sự nhận luồng đo (tránh recompose ngầm khi nghỉ)
     var currentTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(Unit) {
-        while (isActive) {
+    LaunchedEffect(isActivelyStreaming) {
+        currentTimeMs = System.currentTimeMillis()
+        while (isActive && isActivelyStreaming) {
+            delay(1000)
             currentTimeMs = System.currentTimeMillis()
-            delay(500)
         }
     }
 
-    // Nhịp quét phát sáng cho con trỏ đầu sóng
-    val infiniteTransition = rememberInfiniteTransition(label = "PulseTransition")
-    val pulseGlowScale by infiniteTransition.animateFloat(
-        initialValue = 0.8f,
-        targetValue = if (!isOffBody && displayBuffer.size > 10) 1.5f else 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = 800,
-                easing = FastOutSlowInEasing
-            ),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "PulseGlowScale"
-    )
+    // Tính độ nở con trỏ đầu sóng theo nhịp gói tin thực tế (~10 FPS khi đo, 0 FPS khi nghỉ),
+    // loại bỏ hoàn toàn infiniteRepeatable 60-120 FPS gây nóng GPU/CPU điện thoại
+    val pulseGlowScale = if (isActivelyStreaming && displayBuffer.size > 10) {
+        1.0f + 0.4f * kotlin.math.abs(kotlin.math.sin((packet.timestamp % 900L) / 900.0 * Math.PI)).toFloat()
+    } else {
+        1.0f
+    }
 
     // Xác định trạng thái cảnh báo loạn nhịp
-    val isContactActive = packet.isEcgLeadContact || packet.isSimulated
     val isAbnormal = !packet.aiResult.isNormal && !isOffBody
     val samsungEcgOrange = Color(0xFFFA5A32)
 
@@ -204,10 +211,10 @@ fun RealtimeRollingEcgMonitor(
 
                     if (displayBuffer.size < 2) return@Canvas
 
-                    // C. Dựng đường sóng (Wave Path) và Vùng đổ bóng Gradient
+                    // C. Dựng đường sóng (Wave Path) và Vùng đổ bóng Gradient (tái sử dụng Path chống cấp phát GC)
                     val stepX = w / (displayBuffer.size - 1).coerceAtLeast(1)
-                    val wavePath = Path()
-                    val areaPath = Path()
+                    wavePath.rewind()
+                    areaPath.rewind()
 
                     displayBuffer.forEachIndexed { index, value ->
                         val x = index * stepX
@@ -352,5 +359,313 @@ fun RealtimeRollingEcgMonitor(
                 }
             }
         }
+    }
+}
+
+
+/**
+ * Hiển thị toàn bộ dải sóng ECG 30 giây (Lead I) thu nhận từ đồng hồ,
+ * hỗ trợ cuộn ngang mượt mà và tô màu highlight các vùng có nhịp tim bất thường (PVC, SVEB, Fusion).
+ */
+@Composable
+fun FullSessionEcgViewer(
+    waveform: List<Float>,
+    abnormalBeats: List<AbnormalBeatMarker> = emptyList(),
+    modifier: Modifier = Modifier,
+    onBeatSelected: ((AbnormalBeatMarker) -> Unit)? = null
+) {
+    if (waveform.isEmpty()) return
+
+    val scrollState = rememberScrollState()
+    val totalSamples = waveform.size
+    val durationSeconds = (totalSamples / 180f).coerceAtLeast(1f)
+    val canvasWidthDp = maxOf(340.dp, (durationSeconds * 50).dp)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CardSurface)
+            .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
+            .padding(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (abnormalBeats.isNotEmpty()) AlertRed else HealthyGreen)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "TOÀN DẢI SÓNG ECG 30S (LEAD I)",
+                    color = TextPrimary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.3.sp
+                )
+            }
+
+            Text(
+                text = "${totalSamples} mẫu • ${String.format(Locale.US, "%.1f", durationSeconds)}s",
+                color = TextMuted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFA5A32)))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(text = "Sóng Lead I", color = TextSecondary, fontSize = 9.5.sp)
+            }
+            if (abnormalBeats.any { it.aamiClass == "V" }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(AlertRed))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "PVC (Thất)", color = AlertRed, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (abnormalBeats.any { it.aamiClass == "S" }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(WarningOrange))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "SVEB (Trên thất)", color = WarningOrange, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (abnormalBeats.any { it.aamiClass == "F" }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(FusionPurple))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "Fusion", color = FusionPurple, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(180.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF0A0F1D))
+                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                .horizontalScroll(scrollState)
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .width(canvasWidthDp)
+                    .fillMaxHeight()
+            ) {
+                val w = size.width
+                val h = size.height
+
+                val gridColor = Color(0xFF16253B)
+                val minorGridColor = Color(0xFF0F1B2C)
+
+                val seconds = durationSeconds.toInt().coerceAtLeast(1)
+                for (s in 0..seconds) {
+                    val secX = w * (s / durationSeconds)
+                    drawLine(color = gridColor, start = Offset(secX, 0f), end = Offset(secX, h), strokeWidth = 1.2f)
+                    for (sub in 1..4) {
+                        val subX = secX + (w / durationSeconds) * (sub / 5f)
+                        if (subX < w) {
+                            drawLine(color = minorGridColor, start = Offset(subX, 0f), end = Offset(subX, h), strokeWidth = 0.5f)
+                        }
+                    }
+                }
+                for (r in 1..4) {
+                    val y = h * (r / 5f)
+                    drawLine(color = gridColor, start = Offset(0f, y), end = Offset(w, y), strokeWidth = 0.8f)
+                }
+
+                val stepX = w / (totalSamples - 1).coerceAtLeast(1)
+                abnormalBeats.forEach { beat ->
+                    val peakX = beat.peakSampleIndex * stepX
+                    val startX = (beat.peakSampleIndex - 45).coerceAtLeast(0) * stepX
+                    val endX = (beat.peakSampleIndex + 55).coerceAtMost(totalSamples - 1) * stepX
+                    val hlWidth = (endX - startX).coerceAtLeast(10f)
+
+                    val hlColor = when (beat.aamiClass) {
+                        "V" -> AlertRed
+                        "S" -> WarningOrange
+                        "F" -> FusionPurple
+                        else -> Color(0xFF64748B)
+                    }
+
+                    drawRect(
+                        color = hlColor.copy(alpha = 0.22f),
+                        topLeft = Offset(startX, 0f),
+                        size = androidx.compose.ui.geometry.Size(hlWidth, h)
+                    )
+                    drawRect(
+                        color = hlColor.copy(alpha = 0.75f),
+                        topLeft = Offset(startX, 0f),
+                        size = androidx.compose.ui.geometry.Size(hlWidth, h),
+                        style = Stroke(width = 1.2f)
+                    )
+                    drawLine(
+                        color = hlColor,
+                        start = Offset(peakX, 0f),
+                        end = Offset(peakX, h),
+                        strokeWidth = 1.5f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                    )
+                }
+
+                val wavePath = Path()
+                waveform.forEachIndexed { i, v ->
+                    val x = i * stepX
+                    val y = h * (1f - v.coerceIn(0f, 1f))
+                    if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                }
+                drawPath(
+                    path = wavePath,
+                    color = Color(0xFFFA5A32),
+                    style = Stroke(width = 2.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "← Vuốt ngang để duyệt toàn bộ 30 giây →",
+                color = TextMuted,
+                fontSize = 10.sp
+            )
+            if (abnormalBeats.isNotEmpty()) {
+                Text(
+                    text = "⚠️ ${abnormalBeats.size} nhịp ngoại tâm thu",
+                    color = AlertRed,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            } else {
+                Text(
+                    text = "✓ 100% nhịp xoang đều đặn",
+                    color = HealthyGreen,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Thẻ trạng thái trực tiếp hiển thị khi Galaxy Watch 7 đang tiến hành đo 30 giây
+ */
+@Composable
+fun WatchMeasuringProgressCard(
+    packet: LiveEcgPacket,
+    modifier: Modifier = Modifier
+) {
+    val progress = (packet.sessionElapsedSeconds.toFloat() / packet.sessionTargetSeconds.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CardSurface)
+            .border(1.5.dp, VitalCyan.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(VitalCyan)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "ĐANG ĐO TRÊN GALAXY WATCH 7",
+                    color = VitalCyan,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.5.sp
+                )
+            }
+
+            Text(
+                text = "${packet.sessionElapsedSeconds}s / ${packet.sessionTargetSeconds}s",
+                color = TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xFFE2E8F0))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(progress)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(VitalCyan, Color(0xFF0EA5E9))
+                        )
+                    )
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (packet.isEcgLeadContact) "BioActive: Đang đo tín hiệu Lead I..." else "Vui lòng giữ yên ngón tay trên phím...",
+                color = TextSecondary,
+                fontSize = 11.5.sp
+            )
+            if (packet.bpm > 0) {
+                Text(
+                    text = "♥ ${packet.bpm} BPM",
+                    color = AlertRed,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Text(
+            text = "ℹ️ Đồng hồ đang phân tích trực tiếp trên vi xử lý Exynos W1000. Kết quả tóm tắt sẽ hiện trên cổ tay trước, sau đó toàn bộ dải sóng 30s sẽ được chuyển sang điện thoại.",
+            color = TextMuted,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp
+        )
     }
 }
