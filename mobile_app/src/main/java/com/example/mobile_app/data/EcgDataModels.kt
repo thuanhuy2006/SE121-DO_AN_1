@@ -34,40 +34,57 @@ data class LiveEcgPacket(
     val stressLevel: String? = null,
     val stressScore: Int? = null,
     val sqiScore: Int? = null,
+    val isAfib: Boolean = false,
+    val afibProbability: Float = 0.0f,
     val activeModelId: String = "ecg_1d_cnn",
-    val activeModelName: String = "ECG 1D-CNN (Chẩn đoán loạn nhịp)"
+    val activeModelName: String = "ECG 1D-CNN (Sàng lọc nhịp AAMI)"
+)
+
+data class AbnormalBeatMarker(
+    val peakSampleIndex: Int = 0,
+    val timestampMs: Long = System.currentTimeMillis(),
+    val classId: Int = 2,
+    val aamiClass: String = "V",
+    val confidence: Float = 0.0f,
+    val label: String = "Gợi ý nhịp tim sớm",
+    val beatSnippet: List<Float> = emptyList()
 )
 
 data class EcgSessionRecord(
     val id: String = java.util.UUID.randomUUID().toString(),
     val timestamp: Long = System.currentTimeMillis(),
-    val timeFormatted: String = "14:30:15",
-    val dateFormatted: String = "22/09/2026",
+    val timeFormatted: String = "--:--:--",
+    val dateFormatted: String = "--/--/----",
     val durationSeconds: Int = 30,
-    val totalBeats: Int = 36,
-    val avgBpm: Int = 72,
-    val diagnosisLabel: String = "Nhịp tim bình thường",
+    val totalBeats: Int = 0,
+    val avgBpm: Int = 0,
+    val diagnosisLabel: String = "Nhịp xoang ổn định (Tham khảo)",
     val aamiClass: String = "N",
-    val confidence: Float = 96.5f,
+    val confidence: Float = 0.0f,
     val isNormal: Boolean = true,
-    val probabilities: List<Float> = listOf(0.965f, 0.01f, 0.015f, 0.005f, 0.005f),
-    val classDistribution: Map<String, Int> = mapOf("N" to 35, "V" to 1),
+    val isSimulated: Boolean = false,
+    val probabilities: List<Float> = listOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f),
+    val classDistribution: Map<String, Int> = emptyMap(),
     val sampleWaveformSnippet: List<Float> = emptyList(),
-    val rmssdMs: Int = 42,
-    val sdnnMs: Int = 46,
-    val stressLevel: String = "Bình thường",
-    val stressScore: Int = 38,
-    val sqiScore: Int = 95
+    val fullWaveform: List<Float> = emptyList(),
+    val abnormalBeats: List<AbnormalBeatMarker> = emptyList(),
+    val rmssdMs: Int = 0,
+    val sdnnMs: Int = 0,
+    val stressLevel: String = "Chưa đủ dữ liệu",
+    val stressScore: Int = 0,
+    val sqiScore: Int = 0,
+    val isAfib: Boolean = false,
+    val afibProbability: Float = 0.0f
 )
 
 data class ArrhythmiaEvent(
     val id: String = java.util.UUID.randomUUID().toString(),
     val timestamp: Long = System.currentTimeMillis(),
-    val timeFormatted: String = "14:32:10",
+    val timeFormatted: String = "--:--:--",
     val classId: Int = 2,
-    val label: String = "Nhịp tim đập sớm (Lỡ nhịp)",
-    val confidence: Float = 94.5f,
-    val bpm: Int = 88,
+    val label: String = "Gợi ý nhịp tim sớm (Tham khảo)",
+    val confidence: Float = 0.0f,
+    val bpm: Int = 0,
     val waveformSnippet: List<Float> = emptyList()
 )
 
@@ -76,42 +93,48 @@ fun getFriendlyDiagnosis(aamiClass: String, rawLabel: String = ""): Pair<String,
         "N" -> {
             when {
                 rawLabel.contains("chậm", ignoreCase = true) ->
-                    "Nhịp tim chậm" to "Nhịp tim dưới 50 lần/phút. Thường gặp khi đang nghỉ ngơi sâu hoặc ở người có rèn luyện thể thao."
+                    "Gợi ý nhịp tim chậm (Tham khảo)" to "Tần số tim ghi nhận dưới 50 lần/phút. Có thể gặp khi nghỉ ngơi sâu hoặc ở người tập luyện thể thao. Tham khảo ý kiến bác sĩ nếu có triệu chứng chóng mặt, mệt mỏi."
                 rawLabel.contains("nhanh", ignoreCase = true) ->
-                    "Nhịp tim nhanh" to "Nhịp tim trên 100 lần/phút. Bạn hãy ngồi nghỉ ngơi, uống nước và thở đều."
-                rawLabel.contains("đơn lẻ", ignoreCase = true) ->
-                    "Nhịp tim bình thường" to "Tim đập đều đặn, chỉ có 1-2 nhịp phụ nhỏ không đáng kể."
+                    "Gợi ý nhịp tim nhanh (Tham khảo)" to "Tần số tim ghi nhận trên 100 lần/phút. Hãy ngồi nghỉ ngơi, thở đều và tham khảo bác sĩ chuyên khoa nếu tình trạng kéo dài."
+                rawLabel.contains("đơn lẻ", ignoreCase = true) || rawLabel.contains("nhịp phụ", ignoreCase = true) ->
+                    "Nhịp xoang ổn định (Có nhịp phụ đơn lẻ)" to "Đa số nhịp tim đều đặn thuộc nhóm N (AAMI), có ghi nhận 1–2 nhịp phụ rải rác. Kết quả chỉ mang tính chất tham khảo kỹ thuật."
                 else ->
-                    "Nhịp tim bình thường" to "Tim đập đều đặn, không phát hiện dấu hiệu bất thường."
+                    "Nhịp xoang ổn định (Nhóm N - Tham khảo)" to "Hình thái sóng Q-R-S-T ổn định theo phân nhóm AAMI N trên đạo trình Lead I. Kết quả mang tính tham khảo sàng lọc, không thay thế chẩn đoán lâm sàng."
             }
         }
-        "V" -> "Nhịp tim đập sớm (Lỡ nhịp)" to "Phát hiện nhịp tim co bóp sớm hơn bình thường (cảm giác hẫng một nhịp). Hãy ngồi nghỉ ngơi thư giãn và hít thở sâu."
-        "S" -> "Nhịp tim nhanh bất thường" to "Phát hiện nhịp tim đập nhanh xuất phát sớm từ tâm nhĩ. Hãy ngồi nghỉ ngơi thư giãn."
-        "F" -> "Nhịp tim hỗn hợp" to "Phát hiện nhịp tim phối hợp bất thường giữa các buồng tim."
-        "Q" -> "Chưa xác định được nhịp" to "Tín hiệu tim chưa rõ ràng để xác định loại nhịp tim."
-        "I" -> "Tín hiệu bị nhiễu" to "Tay bị rung hoặc mất tiếp xúc. Vui lòng giữ yên ngón tay và đo lại."
+        "V" -> "Gợi ý nhịp sớm thất (Nhóm V - Tham khảo)" to "Ghi nhận hình thái sóng gợi ý nhịp co bóp thất sớm (PVC) theo phân nhóm AAMI. Đây là kết quả sàng lọc kỹ thuật trên 1 đạo trình, hãy nghỉ ngơi và tham vấn bác sĩ tim mạch."
+        "S" -> "Gợi ý nhịp sớm trên thất (Nhóm S - Tham khảo)" to "Ghi nhận hình thái sóng gợi ý nhịp sớm trên thất (SVEB) theo phân nhóm AAMI. Kết quả chỉ mang tính tham khảo sàng lọc, nên theo dõi thêm và hỏi ý kiến bác sĩ."
+        "F" -> "Gợi ý nhịp hợp nhất (Nhóm F - Tham khảo)" to "Ghi nhận dạng sóng giao thoa (Fusion) theo phân nhóm AAMI. Vui lòng giữ yên tư thế khi đo hoặc tham khảo ý kiến chuyên môn."
+        "Q" -> "Nhịp chưa phân loại rõ (Nhóm Q)" to "Hình thái tín hiệu chưa khớp rõ với các mẫu chuẩn AAMI. Hãy giữ yên cổ tay và thử đo lại."
+        "I" -> "Không thể kết luận (Tín hiệu nhiễu)" to "Tín hiệu bị nhiễu cử động hoặc chưa đủ nhịp QRS rõ ràng. Vui lòng đặt tay lên mặt phẳng, giữ yên ngón tay và đo lại."
         else -> {
-            if (rawLabel.contains("bình thường", ignoreCase = true) || rawLabel.contains("xoang", ignoreCase = true)) {
-                "Nhịp tim bình thường" to "Tim đập đều đặn, khỏe mạnh."
-            } else if (rawLabel.contains("ngoại tâm thu", ignoreCase = true)) {
-                "Nhịp tim đập sớm (Lỡ nhịp)" to "Phát hiện nhịp tim co bóp sớm. Hãy ngồi nghỉ ngơi thư giãn."
+            if (rawLabel.contains("Không thể kết luận", ignoreCase = true) || rawLabel.contains("nhiễu", ignoreCase = true)) {
+                "Không thể kết luận (Tín hiệu nhiễu)" to "Tín hiệu chưa đủ rõ để phân tích. Vui lòng giữ yên ngón tay và đo lại."
+            } else if (rawLabel.contains("bình thường", ignoreCase = true) || rawLabel.contains("xoang", ignoreCase = true)) {
+                "Nhịp xoang ổn định (Tham khảo)" to "Hình thái sóng ổn định theo phân nhóm AAMI N. Kết quả chỉ mang tính tham khảo kỹ thuật."
+            } else if (rawLabel.contains("ngoại tâm thu", ignoreCase = true) || rawLabel.contains("nhịp sớm", ignoreCase = true)) {
+                "Gợi ý nhịp tim sớm (Tham khảo)" to "Ghi nhận dấu hiệu nhịp co bóp sớm trên đạo trình Lead I. Hãy nghỉ ngơi và tham khảo ý kiến bác sĩ."
             } else {
-                "Cần theo dõi thêm" to "Phát hiện nhịp tim có dấu hiệu bất thường, hãy theo dõi thêm."
+                "Gợi ý theo dõi thêm (Tham khảo)" to "Ghi nhận dao động hình thái nhịp trên Lead I. Kết quả chỉ mang tính tham khảo sàng lọc."
             }
         }
     }
 }
 
 data class DailyHeartSummary(
-    val minBpm: Int = 58,
-    val avgBpm: Int = 74,
-    val maxBpm: Int = 126,
-    val normalCount: Int = 72450,
-    val pvcCount: Int = 184,
-    val svebCount: Int = 92,
-    val fusionCount: Int = 31,
-    val unknownCount: Int = 15,
-    val hrvRmssdMs: Int = 46,
+    val minBpm: Int = 0,
+    val avgBpm: Int = 0,
+    val maxBpm: Int = 0,
+    val restingBpm: Int = 0,
+    val totalBeatsToday: Int = 0,
+    val normalRatioPercent: Float = 100f,
+    val normalCount: Int = 0,
+    val pvcCount: Int = 0,
+    val svebCount: Int = 0,
+    val fusionCount: Int = 0,
+    val unknownCount: Int = 0,
+    val afibEpisodeCount: Int = 0,
+    val hrvRmssdMs: Int = 0,
     val hourlyBpmTrend: List<Pair<String, Int>> = listOf(
         "00h" to 62, "02h" to 58, "04h" to 60, "06h" to 68,
         "08h" to 82, "10h" to 76, "12h" to 79, "14h" to 85,
@@ -162,23 +185,22 @@ val DEFAULT_AI_MODELS = listOf(
     AiModelItem(
         id = "ecg_1d_cnn",
         name = "ECG 1D-CNN (Mặc định)",
-        function = "Chẩn đoán rối loạn nhịp tim",
+        function = "Sàng lọc 5 nhóm nhịp tim chuẩn AAMI (Lead I)",
         fileName = "ecg_1d_cnn.tflite",
         isDefault = true
     ),
     AiModelItem(
         id = "heart_rate_cnn",
         name = "Heart Rate CNN",
-        function = "Đo và theo dõi nhịp tim liên tục",
+        function = "Phân tích tần số nhịp & dao động xung nhịp",
         fileName = "heart_rate_cnn.tflite",
         isDefault = false
     ),
     AiModelItem(
         id = "ecg_tiny_cnn",
         name = "ECG Tiny-CNN",
-        function = "Đo nhịp tim tiết kiệm pin",
+        function = "Sàng lọc nhịp tim siêu nhẹ tiết kiệm pin",
         fileName = "ecg_tiny_cnn.tflite",
         isDefault = false
     )
 )
-
