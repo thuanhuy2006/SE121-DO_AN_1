@@ -52,6 +52,7 @@ dependencies {
     implementation(libs.wear.tooling.preview)
     implementation(files("libs/samsung-health-sensor-api-1.4.1.aar"))
     implementation(libs.litert)
+    testImplementation(libs.junit)
     androidTestImplementation(libs.ui.test.junit4)
     debugImplementation(libs.ui.test.manifest)
     debugImplementation(libs.ui.tooling)
