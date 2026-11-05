@@ -30,6 +30,8 @@ data class OneUiColors(
     val warningBg: Color,
     val purple: Color,
     val purpleBg: Color,
+    val vitalCyan: Color,
+    val vitalCyanBg: Color,
     val ecgGridMajor: Color,
     val ecgGridMinor: Color,
     val ecgPaperBg: Color
@@ -54,6 +56,8 @@ val OneUiLightPalette = OneUiColors(
     warningBg = OneUiWarningBgLight,
     purple = OneUiPurpleLight,
     purpleBg = OneUiPurpleBgLight,
+    vitalCyan = OneUiCyanLight,
+    vitalCyanBg = OneUiCyanBgLight,
     ecgGridMajor = EcgPaperGridLight,
     ecgGridMinor = EcgPaperSubGridLight,
     ecgPaperBg = EcgPaperBgLight
@@ -78,6 +82,8 @@ val OneUiDarkPalette = OneUiColors(
     warningBg = OneUiWarningBgDark,
     purple = OneUiPurpleDark,
     purpleBg = OneUiPurpleBgDark,
+    vitalCyan = OneUiCyanDark,
+    vitalCyanBg = OneUiCyanBgDark,
     ecgGridMajor = EcgPaperGridDark,
     ecgGridMinor = EcgPaperSubGridDark,
     ecgPaperBg = EcgPaperBgDark

@@ -109,7 +109,7 @@ fun ModelManagementSheet(
                     modifier = Modifier
                         .size(46.dp)
                         .clip(CircleShape)
-                        .background(VitalCyanLight),
+                        .background(colors.vitalCyanBg),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(text = "🧠", fontSize = 22.sp)
@@ -191,7 +191,7 @@ fun ModelManagementSheet(
                         Spacer(modifier = Modifier.height(10.dp))
                         OutlinedButton(
                             onClick = { onResetDefault() },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = VitalCyan),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.vitalCyan),
                             modifier = Modifier.height(34.dp)
                         ) {
                             Text("↺ Khôi phục mô hình mặc định", fontSize = 11.sp)
@@ -213,7 +213,7 @@ fun ModelManagementSheet(
                             when (transferState) {
                                 is ModelTransferState.Success -> HealthyGreenLight
                                 is ModelTransferState.Error -> AlertRedLight
-                                else -> VitalCyanLight
+                                else -> colors.vitalCyanBg
                             }
                         )
                         .border(
@@ -221,7 +221,7 @@ fun ModelManagementSheet(
                             when (transferState) {
                                 is ModelTransferState.Success -> HealthyGreen
                                 is ModelTransferState.Error -> AlertRed
-                                else -> VitalCyan
+                                else -> colors.vitalCyan
                             },
                             RoundedCornerShape(16.dp)
                         )
@@ -234,7 +234,7 @@ fun ModelManagementSheet(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(20.dp),
                                         strokeWidth = 2.dp,
-                                        color = VitalCyan
+                                        color = colors.vitalCyan
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
@@ -247,7 +247,7 @@ fun ModelManagementSheet(
                                         Text(
                                             text = "Gửi tín hiệu tháo model cũ trên Galaxy Watch...",
                                             fontSize = 11.sp,
-                                            color = TextSecondary
+                                            color = colors.textSecondary
                                         )
                                     }
                                 }
@@ -268,7 +268,7 @@ fun ModelManagementSheet(
                                             text = "${transferState.progressPercent}%",
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 13.sp,
-                                            color = VitalCyan
+                                            color = colors.vitalCyan
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(8.dp))
@@ -278,14 +278,14 @@ fun ModelManagementSheet(
                                             .fillMaxWidth()
                                             .height(6.dp)
                                             .clip(RoundedCornerShape(3.dp)),
-                                        color = VitalCyan,
-                                        trackColor = CardBorder
+                                        color = colors.vitalCyan,
+                                        trackColor = colors.cardBorder
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = "Khối ${transferState.currentChunk}/${transferState.totalChunks} • Đã gửi ${(transferState.bytesSent / 1024)} KB / ${(transferState.totalBytes / 1024)} KB",
                                         fontSize = 11.sp,
-                                        color = TextSecondary
+                                        color = colors.textSecondary
                                     )
                                 }
                             }
@@ -294,7 +294,7 @@ fun ModelManagementSheet(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(20.dp),
                                         strokeWidth = 2.dp,
-                                        color = VitalCyan
+                                        color = colors.vitalCyan
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
@@ -307,7 +307,7 @@ fun ModelManagementSheet(
                                         Text(
                                             text = "Khởi tạo TensorFlow Lite runtime trên Exynos W1000...",
                                             fontSize = 11.sp,
-                                            color = TextSecondary
+                                            color = colors.textSecondary
                                         )
                                     }
                                 }
@@ -443,7 +443,7 @@ fun ModelManagementSheet(
                                     confirmingModel = model
                                 },
                                 enabled = isConnected && transferState is ModelTransferState.Idle,
-                                colors = ButtonDefaults.buttonColors(containerColor = VitalCyan),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.vitalCyan),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(38.dp),
@@ -487,7 +487,7 @@ fun ModelManagementSheet(
                     Text(
                         text = "Chức năng: ${targetModel.function}",
                         fontSize = 13.sp,
-                        color = TextSecondary
+                        color = colors.textSecondary
                     )
                 }
             },
@@ -498,14 +498,14 @@ fun ModelManagementSheet(
                         confirmingModel = null
                         onDeployModel(m)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = VitalCyan)
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.vitalCyan)
                 ) {
                     Text("Đồng ý", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmingModel = null }) {
-                    Text("Hủy", color = TextMuted)
+                    Text("Hủy", color = colors.textMuted)
                 }
             }
         )

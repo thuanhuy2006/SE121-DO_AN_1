@@ -123,20 +123,20 @@ fun RealtimeRollingEcgMonitor(
         1.0f
     }
 
+    val colors = OneUiTheme.colors
     // Xác định trạng thái cảnh báo loạn nhịp
     val isAbnormal = !packet.aiResult.isNormal && !isOffBody
-    val samsungEcgOrange = Color(0xFFFA5A32)
+    val ecgAccentColor = colors.ecgCoral
 
     val themeColor by animateColorAsState(
         targetValue = when {
-            isOffBody -> TextMuted
-            isAbnormal -> AlertRed
-            else -> samsungEcgOrange
+            isOffBody -> colors.textMuted
+            isAbnormal -> colors.alert
+            else -> ecgAccentColor
         },
         animationSpec = tween(durationMillis = 350),
         label = "ThemeColor"
     )
-    val colors = OneUiTheme.colors
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -144,7 +144,7 @@ fun RealtimeRollingEcgMonitor(
             .background(colors.cardBg)
             .border(
                 width = 1.2.dp,
-                color = if (isAbnormal) AlertRed.copy(alpha = 0.6f) else CardBorder,
+                color = if (isAbnormal) colors.alert.copy(alpha = 0.6f) else colors.cardBorder,
                 shape = RoundedCornerShape(20.dp)
             )
             .padding(14.dp)
@@ -159,12 +159,12 @@ fun RealtimeRollingEcgMonitor(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (isAbnormal) AlertRed else samsungEcgOrange)
+                        .background(if (isAbnormal) colors.alert else ecgAccentColor)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "ĐỒ THỊ SÓNG ECG (LEAD I)",
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.3.sp
@@ -324,7 +324,7 @@ fun RealtimeRollingEcgMonitor(
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "Vui lòng đeo lại đồng hồ để tiếp tục theo dõi ECG thời gian thực",
-                                color = TextMuted,
+                                color = colors.textMuted,
                                 fontSize = 10.sp,
                                 textAlign = TextAlign.Center
                             )
@@ -348,15 +348,15 @@ fun RealtimeRollingEcgMonitor(
                     .padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(text = timeSdf.format(Date(tMinus3)), color = TextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                Text(text = timeSdf.format(Date(tMinus2)), color = TextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                Text(text = timeSdf.format(Date(tMinus1)), color = TextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                Text(text = timeSdf.format(Date(tMinus3)), color = colors.textMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                Text(text = timeSdf.format(Date(tMinus2)), color = colors.textMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                Text(text = timeSdf.format(Date(tMinus1)), color = colors.textMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(VitalCyan))
+                    Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(colors.vitalCyan))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = timeSdf.format(Date(tNow)),
-                        color = VitalCyan,
+                        color = colors.vitalCyan,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace

@@ -203,7 +203,7 @@ fun DevicePairingSheet(
                         onCheckedChange = { onToggleBluetooth() },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
-                            checkedTrackColor = VitalCyan,
+                            checkedTrackColor = colors.vitalCyan,
                             uncheckedThumbColor = Color.White,
                             uncheckedTrackColor = colors.cardBorder
                         )
@@ -223,7 +223,7 @@ fun DevicePairingSheet(
                     modifier = Modifier.weight(1f),
                     enabled = connectionState != ConnectionState.SCANNING && isBluetoothOn,
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = VitalCyan)
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.vitalCyan)
                 ) {
                     if (connectionState == ConnectionState.SCANNING) {
                         CircularProgressIndicator(
@@ -243,8 +243,8 @@ fun DevicePairingSheet(
                     modifier = Modifier.weight(1f),
                     enabled = connectionState == ConnectionState.CONNECTED,
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = VitalCyan),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, VitalCyan)
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.vitalCyan),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.vitalCyan)
                 ) {
                     Text(text = "🔔 Rung thử Watch", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -257,7 +257,7 @@ fun DevicePairingSheet(
                 text = "THIẾT BỊ TÌM THẤY (${discoveredDevices.size})",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = TextMuted,
+                color = colors.textMuted,
                 letterSpacing = 0.8.sp
             )
 
@@ -276,7 +276,7 @@ fun DevicePairingSheet(
                     Text(
                         text = if (!isBluetoothOn) "Hãy bật Bluetooth để tìm kiếm đồng hồ" else "Chưa thấy thiết bị • Bấm 'Quét thiết bị' để làm mới",
                         fontSize = 12.sp,
-                        color = TextMuted
+                        color = colors.textMuted
                     )
                 }
             } else {
@@ -327,7 +327,7 @@ fun DevicePairingSheet(
                         text = if (isMoreExpanded) "Thu gọn ▴" else "Mở rộng ▾",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = VitalCyan
+                        color = colors.vitalCyan
                     )
                 }
             }
@@ -368,7 +368,7 @@ fun DevicePairingSheet(
                                     text = if (isSystemInfoExpanded) "Thu gọn ▴" else "Xem ▾",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = VitalCyan
+                                    color = colors.vitalCyan
                                 )
                             }
 
@@ -385,7 +385,7 @@ fun DevicePairingSheet(
                                     DeviceSpecRow(
                                         "Trạng thái:",
                                         if (isConnected) "Đã kết nối" else "Chưa kết nối",
-                                        if (isConnected) HealthyGreen else TextMuted
+                                        if (isConnected) colors.success else colors.textMuted
                                     )
                                 }
                             }
@@ -423,13 +423,13 @@ fun DevicePairingSheet(
                                     Text(
                                         text = "10 dòng • ",
                                         fontSize = 10.sp,
-                                        color = TextMuted
+                                        color = colors.textMuted
                                     )
                                     Text(
                                         text = if (isLogsExpanded) "Thu gọn ▴" else "Xem ▾",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = VitalCyan
+                                        color = colors.vitalCyan
                                     )
                                 }
                             }
@@ -449,7 +449,7 @@ fun DevicePairingSheet(
                                         Text(
                                             text = "Chưa có sự kiện nhật ký nào.",
                                             fontSize = 11.sp,
-                                            color = TextMuted,
+                                            color = colors.textMuted,
                                             fontFamily = FontFamily.Monospace
                                         )
                                     } else {
@@ -460,10 +460,10 @@ fun DevicePairingSheet(
                                                     fontFamily = FontFamily.Monospace,
                                                     fontSize = 10.5.sp,
                                                     color = when {
-                                                        log.contains("thành công", ignoreCase = true) -> HealthyGreen
-                                                        log.contains("thất bại", ignoreCase = true) || log.contains("Lỗi", ignoreCase = true) -> AlertRed
-                                                        log.contains("bắt tay", ignoreCase = true) || log.contains("quét", ignoreCase = true) -> VitalCyan
-                                                        else -> TextSecondary
+                                                        log.contains("thành công", ignoreCase = true) -> colors.success
+                                                        log.contains("thất bại", ignoreCase = true) || log.contains("Lỗi", ignoreCase = true) -> colors.alert
+                                                        log.contains("bắt tay", ignoreCase = true) || log.contains("quét", ignoreCase = true) -> colors.vitalCyan
+                                                        else -> colors.textSecondary
                                                     },
                                                     lineHeight = 15.sp
                                                 )
@@ -499,7 +499,7 @@ fun DeviceItemCard(
             .background(colors.cardBg)
             .border(
                 1.dp,
-                if (isCurrentConnected) HealthyGreen.copy(alpha = 0.5f) else colors.cardBorder,
+                if (isCurrentConnected) colors.success.copy(alpha = 0.5f) else colors.cardBorder,
                 RoundedCornerShape(14.dp)
             )
             .padding(12.dp)
@@ -527,7 +527,7 @@ fun DeviceItemCard(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(if (isCurrentConnected) HealthyGreen else TextMuted)
+                                .background(if (isCurrentConnected) colors.success else colors.textMuted)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
@@ -538,7 +538,7 @@ fun DeviceItemCard(
                                 else -> "Đã ghép đôi Bluetooth"
                             },
                             fontSize = 11.sp,
-                            color = if (isCurrentConnected) HealthyGreen else TextMuted
+                            color = if (isCurrentConnected) colors.success else colors.textMuted
                         )
                     }
                 }
@@ -560,7 +560,7 @@ fun DeviceItemCard(
                     onClick = onConnect,
                     shape = RoundedCornerShape(8.dp),
                     enabled = connectionState != ConnectionState.CONNECTING,
-                    colors = ButtonDefaults.buttonColors(containerColor = VitalCyan)
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.vitalCyan)
                 ) {
                     if (connectionState == ConnectionState.CONNECTING) {
                         CircularProgressIndicator(
@@ -579,13 +579,14 @@ fun DeviceItemCard(
 
 @Composable
 fun DeviceSpecRow(title: String, value: String, valueColor: Color = Color.Unspecified) {
+    val colors = OneUiTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = title, color = TextMuted, fontSize = 11.sp)
-        Text(text = value, color = valueColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(text = title, color = colors.textMuted, fontSize = 11.sp)
+        Text(text = value, color = if (valueColor == Color.Unspecified) colors.textPrimary else valueColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }

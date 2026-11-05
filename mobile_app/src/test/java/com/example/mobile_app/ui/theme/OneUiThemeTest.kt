@@ -18,6 +18,8 @@ class OneUiThemeTest {
         assertEquals(0xFF039855.toInt(), OneUiSuccessLight.toArgb())
         assertEquals(0xFFD92D20.toInt(), OneUiAlertLight.toArgb())
         assertEquals(0xFF101828.toInt(), OneUiTextPrimaryLight.toArgb())
-        assertEquals(0xFFE2E8F0.toInt(), OneUiTextPrimaryDark.toArgb())
+        assertEquals(0xFFF1F5F9.toInt(), OneUiTextPrimaryDark.toArgb())
+        assertEquals(0xFF0284C7.toInt(), OneUiCyanLight.toArgb())
+        assertEquals(0xFF38BDF8.toInt(), OneUiCyanDark.toArgb())
     }
 }

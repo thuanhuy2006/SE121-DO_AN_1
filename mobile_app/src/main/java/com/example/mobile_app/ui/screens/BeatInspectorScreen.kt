@@ -193,15 +193,14 @@ fun BeatInspectorScreen(
 
         val (friendlyTitle, friendlyDesc) = getFriendlyDiagnosis(aamiClass, rawLabel)
 
-        val classItems = listOf(
-            Triple("N", "Nhịp xoang bình thường (Normal)", HealthyGreen),
-            Triple("S", "Ngoại tâm thu trên thất (SVEB)", WarningOrange),
-            Triple("V", "Ngoại tâm thu thất (PVC/VEB)", AlertRed),
-            Triple("F", "Nhịp hợp nhất (Fusion)", FusionPurple),
-            Triple("Q", "Nhịp chưa xác định (Unknown)", Color(0xFF64748B))
-        )
-
         val colors = OneUiTheme.colors
+        val classItems = listOf(
+            Triple("N", "Nhịp xoang bình thường (Normal)", colors.success),
+            Triple("S", "Ngoại tâm thu trên thất (SVEB)", colors.warning),
+            Triple("V", "Ngoại tâm thu thất (PVC/VEB)", colors.alert),
+            Triple("F", "Nhịp hợp nhất (Fusion)", colors.purple),
+            Triple("Q", "Nhịp chưa xác định (Unknown)", colors.textSecondary)
+        )
 
         Column(
             modifier = Modifier
@@ -332,7 +331,7 @@ fun BeatInspectorScreen(
                         Text(text = "Độ tin cậy mô hình 1D-CNN:", color = colors.textMuted, fontSize = 12.sp)
                         Text(
                             text = "${"%.1f".format(confidence)}%",
-                            color = VitalCyan,
+                            color = colors.vitalCyan,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -354,7 +353,7 @@ fun BeatInspectorScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "KẾT QUẢ 5 LỚP MÔ HÌNH 1D-CNN (ĐỒNG BỘ TỪ WATCH)",
-                        color = VitalCyan,
+                        color = colors.vitalCyan,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = 0.5.sp
@@ -456,7 +455,7 @@ fun BeatInspectorScreen(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = if (rmssdMs > 0) "$rmssdMs ms" else "--",
-                                    color = VitalCyan,
+                                    color = colors.vitalCyan,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Black
                                 )
@@ -484,7 +483,7 @@ fun BeatInspectorScreen(
                             }
                         }
 
-                        val stressColor = if (stressLevel.contains("Thấp") || stressLevel.contains("Bình thường")) HealthyGreen else if (stressLevel.contains("Chưa đủ")) TextMuted else AlertRed
+                        val stressColor = if (stressLevel.contains("Thấp") || stressLevel.contains("Bình thường")) colors.success else if (stressLevel.contains("Chưa đủ")) colors.textMuted else colors.alert
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -546,14 +545,14 @@ fun BeatInspectorScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (selectedBeatIndex == -1) VitalCyan else colors.cardSubtle)
-                                .border(1.dp, if (selectedBeatIndex == -1) VitalCyan else colors.cardBorder, RoundedCornerShape(10.dp))
+                                .background(if (selectedBeatIndex == -1) colors.vitalCyan else colors.cardSubtle)
+                                .border(1.dp, if (selectedBeatIndex == -1) colors.vitalCyan else colors.cardBorder, RoundedCornerShape(10.dp))
                                 .clickable { selectedBeatIndex = -1 }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
                             Text(
                                 text = "Nhịp đại diện (Trung bình)",
-                                color = if (selectedBeatIndex == -1) Color.White else TextPrimary,
+                                color = if (selectedBeatIndex == -1) Color.White else colors.textPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -562,10 +561,10 @@ fun BeatInspectorScreen(
                         abnormalBeatsList.forEachIndexed { idx, beat ->
                             val isSelected = selectedBeatIndex == idx
                             val chipColor = when (beat.aamiClass) {
-                                "V" -> AlertRed
-                                "S" -> WarningOrange
-                                "F" -> FusionPurple
-                                else -> TextPrimary
+                                "V" -> colors.alert
+                                "S" -> colors.warning
+                                "F" -> colors.purple
+                                else -> colors.textPrimary
                             }
                             val chipBg = if (isSelected) chipColor else colors.cardSubtle
                             val chipTextColor = if (isSelected) Color.White else chipColor
@@ -708,7 +707,7 @@ fun BeatInspectorScreen(
                 Column {
                     Text(
                         text = "NHẬN ĐỊNH & KHUYẾN NGHỊ THAM KHẢO",
-                        color = VitalCyan,
+                        color = colors.vitalCyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )

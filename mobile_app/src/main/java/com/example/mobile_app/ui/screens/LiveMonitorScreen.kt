@@ -57,13 +57,14 @@ fun LiveMonitorScreen(
     val scrollState = rememberScrollState()
     var inspectingSession by remember { mutableStateOf<EcgSessionRecord?>(null) }
 
-    val aamiMetaList = remember {
+    val colors = OneUiTheme.colors
+    val aamiMetaList = remember(colors) {
         listOf(
-            AamiSummaryMeta("N", "Nhịp xoang bình thường (Normal)", HealthyGreen),
-            AamiSummaryMeta("S", "Ngoại tâm thu trên thất (SVEB)", WarningAmber),
-            AamiSummaryMeta("V", "Ngoại tâm thu thất (PVC/VEB)", AlertRed),
-            AamiSummaryMeta("F", "Nhịp hợp nhất (Fusion)", FusionPurple),
-            AamiSummaryMeta("Q", "Nhịp chưa xác định (Unknown)", Color(0xFF64748B))
+            AamiSummaryMeta("N", "Nhịp xoang bình thường (Normal)", colors.success),
+            AamiSummaryMeta("S", "Ngoại tâm thu trên thất (SVEB)", colors.warning),
+            AamiSummaryMeta("V", "Ngoại tâm thu thất (PVC/VEB)", colors.alert),
+            AamiSummaryMeta("F", "Nhịp hợp nhất (Fusion)", colors.purple),
+            AamiSummaryMeta("Q", "Nhịp chưa xác định (Unknown)", colors.textSecondary)
         )
     }
 
@@ -90,8 +91,6 @@ fun LiveMonitorScreen(
         val valid = sessionHistory.map { it.sqiScore }.filter { it > 0 }
         if (valid.isNotEmpty()) valid.average().toInt() else 0
     }
-
-    val colors = OneUiTheme.colors
 
     Column(
         modifier = Modifier
@@ -148,7 +147,7 @@ fun LiveMonitorScreen(
         // 3. BÁO CÁO PHIÊN ĐO MỚI NHẤT TỪ GALAXY WATCH 7
         Text(
             text = "BÁO CÁO PHIÊN ĐO MỚI NHẤT (TỪ WATCH)",
-            color = TextPrimary,
+            color = colors.textPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = 0.5.sp
@@ -247,7 +246,7 @@ private fun DataLayerStatusBar(
                 modifier = Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(if (packet.isWatchConnected) HealthyGreen else WarningAmber)
+                    .background(if (packet.isWatchConnected) colors.success else colors.warning)
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column {
@@ -257,13 +256,13 @@ private fun DataLayerStatusBar(
                     } else {
                         "Wearable Data Layer • Chờ kết nối Watch"
                     },
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
                     text = packet.statusMessage,
-                    color = TextMuted,
+                    color = colors.textMuted,
                     fontSize = 11.sp,
                     maxLines = 1
                 )
@@ -276,14 +275,14 @@ private fun DataLayerStatusBar(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(VitalCyanLight)
-                    .border(1.dp, VitalCyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                    .background(colors.vitalCyanBg)
+                    .border(1.dp, colors.vitalCyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                     .clickable { onSyncNow() }
                     .padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
                 Text(
                     text = "Đồng bộ",
-                    color = VitalCyan,
+                    color = colors.vitalCyan,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -291,14 +290,14 @@ private fun DataLayerStatusBar(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(SurfaceMuted)
-                    .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                    .background(colors.cardSubtle)
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(10.dp))
                     .clickable { onOpenDevicePairing() }
                     .padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
                 Text(
                     text = "Kết nối",
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -414,7 +413,7 @@ private fun LatestSessionReportCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "${session.timeFormatted} • ${session.dateFormatted}",
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace
@@ -440,7 +439,7 @@ private fun LatestSessionReportCard(
 
         Text(
             text = "Mô hình suy luận trên Watch: $activeModelName",
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium
         )
@@ -477,7 +476,7 @@ private fun LatestSessionReportCard(
         ) {
             Text(
                 text = "KẾT QUẢ CHI TIẾT 5 LỚP 1D-CNN (PHIÊN ĐO MỚI NHẤT)",
-                color = VitalCyan,
+                color = colors.vitalCyan,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Black
             )
@@ -538,8 +537,8 @@ private fun LatestSessionReportCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFFFF8F6))
-                    .border(1.dp, Color(0xFFFFDCD5), RoundedCornerShape(14.dp))
+                    .background(colors.ecgPaperBg)
+                    .border(1.dp, colors.ecgGridMajor, RoundedCornerShape(14.dp))
                     .padding(10.dp)
             ) {
                 Row(
@@ -548,13 +547,13 @@ private fun LatestSessionReportCard(
                 ) {
                     Text(
                         text = "Phức hợp QRS đại diện (200 mẫu @ 360 Hz)",
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "Lead I • Đỉnh R tại mẫu 90",
-                        color = TextMuted,
+                        color = colors.textMuted,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace
                     )
@@ -726,7 +725,7 @@ private fun AggregatedHistoryOverviewCard(
             ) {
                 Text(
                     text = "TỔNG HỢP PHÂN BỐ 5 LỚP AAMI TOÀN LỊCH SỬ",
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Black
                 )
@@ -753,7 +752,7 @@ private fun AggregatedHistoryOverviewCard(
                     ) {
                         Text(
                             text = "Nhóm ${meta.key} • ${meta.label}",
-                            color = TextSecondary,
+                            color = colors.textSecondary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold
                         )

@@ -60,13 +60,13 @@ val OneUiCardSubtleDark = Color(0xFF262930)
 val OneUiCardBorderLight = Color(0xFFE5E7EB)
 val OneUiCardBorderDark = Color(0xFF2E323B)
 
-// 4. Chữ (Typography - Dịu Mắt Trong Đêm)
+// 4. Chữ (Typography - Dịu Mắt Trong Đêm, Độ Tương Phản Rõ Nét Chuẩn WCAG)
 val OneUiTextPrimaryLight = Color(0xFF101828)
-val OneUiTextPrimaryDark = Color(0xFFE2E8F0)      // Slate-200 trắng ngà dịu, không gây lóa mắt
+val OneUiTextPrimaryDark = Color(0xFFF1F5F9)      // Slate-100 trắng ngà dịu, tương phản sắc nét ~13:1 không lóa
 val OneUiTextSecondaryLight = Color(0xFF475467)
-val OneUiTextSecondaryDark = Color(0xFF94A3B8)    // Slate-400 trung tính êm ái
+val OneUiTextSecondaryDark = Color(0xFFCBD5E1)    // Slate-300 sáng rõ, đọc dễ chịu không mờ tối ~9.5:1
 val OneUiTextMutedLight = Color(0xFF667085)
-val OneUiTextMutedDark = Color(0xFF64748B)
+val OneUiTextMutedDark = Color(0xFF94A3B8)        // Slate-400 phụ đề rõ ràng, không bị chìm vào nền đen ~5.5:1
 
 // 5. Trạng thái ngữ nghĩa (Semantic Health Status - Pastel Dịu Nhẹ)
 val OneUiSuccessLight = Color(0xFF039855)
@@ -97,3 +97,9 @@ val EcgPaperBgLight = Color(0xFFFFF9F8)
 val EcgPaperGridDark = Color(0xFF2A3245)         // Lưới tối mờ dịu
 val EcgPaperSubGridDark = Color(0xFF1F2533)
 val EcgPaperBgDark = Color(0xFF161922)           // Nền giấy tối êm mắt
+
+// 7. Xanh lam ngọc y tế (Medical Vital Cyan)
+val OneUiCyanLight = Color(0xFF0284C7)           // Sky-600 đậm nét trên nền sáng
+val OneUiCyanDark = Color(0xFF38BDF8)            // Sky-400 xanh ngọc sáng rõ trên nền tối, tương phản 8.2:1
+val OneUiCyanBgLight = Color(0xFFE0F2FE)
+val OneUiCyanBgDark = Color(0xFF132D42)          // Nền xanh lam trầm
