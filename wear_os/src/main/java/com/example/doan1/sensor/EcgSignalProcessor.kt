@@ -4,10 +4,11 @@ import kotlin.math.max
 import kotlin.math.min
 
 data class HrvResult(
-    val rmssdMs: Int = 42,
-    val sdnnMs: Int = 46,
-    val stressLevel: String = "Bình thường",
-    val stressScore: Int = 38
+    val rmssdMs: Int = 0,
+    val sdnnMs: Int = 0,
+    val stressLevel: String = "Chưa đủ dữ liệu",
+    val stressScore: Int = 0,
+    val isValid: Boolean = false
 )
 
 /**
@@ -24,8 +25,22 @@ data class HrvResult(
 class EcgSignalProcessor(
     private val windowSize: Int = 200
 ) {
+    companion object {
+        /** Số mẫu trước đỉnh R — PHẢI khớp `half_pre` trong build_aami_interpatient_dataset.py */
+        const val PRE_R_SAMPLES = 90
+        /** Số mẫu sau đỉnh R — PHẢI khớp `half_post` trong build_aami_interpatient_dataset.py */
+        const val POST_R_SAMPLES = 110
+    }
+
     // Callback thông báo ngay lập tức khi trích xuất được 1 nhịp tim (beat) hoàn chỉnh
     var onBeatSegmented: ((FloatArray) -> Unit)? = null
+    var onBeatSegmentedWithIndex: ((FloatArray, Int) -> Unit)? = null
+
+    // Bộ đệm lưu trữ toàn bộ mẫu sóng 360 Hz trong phiên đo 30s (tối đa 35s = 12600 mẫu)
+    private val sessionWaveformCapacity = 12600
+    private val sessionWaveformBuffer = ArrayList<Float>(sessionWaveformCapacity)
+    @Volatile
+    private var isRecordingSessionWaveform = false
 
     // --- Fractional Resampler: 500 Hz -> 360 Hz (Tỉ số 18 / 25) ---
     // Mỗi mẫu 500 Hz tiến 360 đơn vị thời gian (tổng 180,000 đơn vị / giây)
@@ -72,20 +87,25 @@ class EcgSignalProcessor(
     // Bộ đệm cửa sổ cho mô hình AI (200 điểm)
     private val windowBuffer = ArrayDeque<Float>(windowSize)
 
-    // Bộ đệm hiển thị thời gian thực (360 mẫu = 1.0 giây thời gian thực ở 360 Hz)
+    // Bộ đệm hiển thị thời gian thực (360 mẫu = 1.0 giây thời gian thực ở 360 Hz) - Ring buffer nguyên thủy chống cấp phát GC
     private val displayCapacity = 360
-    private val displayBuffer = ArrayDeque<Float>(displayCapacity)
+    private val displayRing = FloatArray(displayCapacity)
+    private var displayWritePos = 0
+    private var displaySize = 0
 
     // Khung bao thích nghi (Adaptive Envelope) để theo dõi dải biên độ
     private var envelopeMin = -0.25f
     private var envelopeMax = 0.45f
 
-    // Bộ phát hiện R-Peak Pan-Tompkins tại 360 Hz
+    // Bộ phát hiện R-Peak Pan-Tompkins tại 360 Hz (Ring buffer nguyên thủy 16 mẫu O(1))
     private var prevFiltered1 = 0.0f
     private var prevFiltered2 = 0.0f
     private var prevFiltered3 = 0.0f
     private var prevFiltered4 = 0.0f
-    private val energyWindow = ArrayDeque<Float>(16)
+    private val energyRing = FloatArray(16)
+    private var energyWritePos = 0
+    private var energyCount = 0
+    private var runningEnergySum = 0.0f
     private var runningPeakEnergy = 0.015f
     private var runningNoiseEnergy = 0.001f
     private var lastPeakTimeMs = 0L
@@ -112,14 +132,21 @@ class EcgSignalProcessor(
     private var flatlineSampleCounter = 0
     private var isFlatlineDetected = false
 
-    // Bộ đệm lưu vết lịch sử mẫu để trích xuất beat quanh đỉnh R
+    // Bộ đệm vòng nguyên thủy (Primitive Ring Buffer) lưu lịch sử 600 mẫu để trích xuất beat quanh đỉnh R mà không tốn CPU dịch mảng
     private val historyCapacity = 600
-    private val sampleHistory = ArrayList<Float>(historyCapacity)
+    private val sampleHistory = FloatArray(historyCapacity)
+    private var historyWritePos = 0
+    private var historySize = 0
     private var samplesSinceLastPeak = -1
     private var pendingPeakHistoryIndex = -1
     private var latestSegmentedBeat: FloatArray? = null
     private var isSignalQualityGood = true
     private var newBeatReady = false
+
+    private fun historyGet(logicalIndex: Int): Float {
+        val physicalIdx = (historyWritePos - historySize + logicalIndex + historyCapacity) % historyCapacity
+        return sampleHistory[physicalIdx]
+    }
 
     init {
         reset()
@@ -145,14 +172,18 @@ class EcgSignalProcessor(
 
         windowBuffer.clear()
         repeat(windowSize) { windowBuffer.add(0.0f) }
-        displayBuffer.clear()
-        repeat(displayCapacity) { displayBuffer.add(0.0f) }
+        displayRing.fill(0.0f)
+        displayWritePos = 0
+        displaySize = displayCapacity
 
         prevFiltered1 = 0.0f
         prevFiltered2 = 0.0f
         prevFiltered3 = 0.0f
         prevFiltered4 = 0.0f
-        energyWindow.clear()
+        energyRing.fill(0.0f)
+        energyWritePos = 0
+        energyCount = 0
+        runningEnergySum = 0.0f
         runningPeakEnergy = 0.015f
         runningNoiseEnergy = 0.001f
         lastPeakTimeMs = 0L
@@ -175,12 +206,18 @@ class EcgSignalProcessor(
 
         envelopeMin = -0.25f
         envelopeMax = 0.45f
-        sampleHistory.clear()
+        sampleHistory.fill(0.0f)
+        historyWritePos = 0
+        historySize = 0
         samplesSinceLastPeak = -1
         pendingPeakHistoryIndex = -1
         latestSegmentedBeat = null
         isSignalQualityGood = true
         newBeatReady = false
+        sessionWaveformBuffer.clear()
+        isRecordingSessionWaveform = false
+
+
     }
 
     /**
@@ -255,20 +292,26 @@ class EcgSignalProcessor(
         z1_1 = b1_1 * y0 - a1_1 * filteredMv + z2_1
         z2_1 = b2_1 * y0 - a2_1 * filteredMv
 
-        // 4. Lưu mẫu vào bộ đệm cửa sổ AI, bộ đệm hiển thị đồ thị và lịch sử
+        // 4. Lưu mẫu vào bộ đệm cửa sổ AI, bộ đệm hiển thị đồ thị và lịch sử (Ring buffer nguyên thủy O(1))
         if (windowBuffer.size >= windowSize) {
             windowBuffer.removeFirst()
         }
         windowBuffer.addLast(filteredMv)
 
-        if (displayBuffer.size >= displayCapacity) {
-            displayBuffer.removeFirst()
-        }
-        displayBuffer.addLast(filteredMv)
+        displayRing[displayWritePos] = filteredMv
+        displayWritePos = (displayWritePos + 1) % displayCapacity
+        if (displaySize < displayCapacity) displaySize++
 
-        sampleHistory.add(filteredMv)
-        if (sampleHistory.size > historyCapacity) {
-            sampleHistory.removeAt(0)
+        if (isRecordingSessionWaveform && sessionWaveformBuffer.size < sessionWaveformCapacity) {
+            val norm = (0.5f + filteredMv / 0.90f).coerceIn(0.02f, 0.98f)
+            sessionWaveformBuffer.add(norm)
+        }
+
+        sampleHistory[historyWritePos] = filteredMv
+        historyWritePos = (historyWritePos + 1) % historyCapacity
+        if (historySize < historyCapacity) {
+            historySize++
+        } else {
             if (pendingPeakHistoryIndex > 0) pendingPeakHistoryIndex--
         }
 
@@ -320,23 +363,29 @@ class EcgSignalProcessor(
             }
         }
 
-        // 6. Tính Năng lượng Đạo hàm Pan-Tompkins tại 360 Hz:
+        // 6. Tính Năng lượng Đạo hàm Pan-Tompkins tại 360 Hz (O(1) running sum, không cấp phát Iterator):
         // Đạo hàm bước 4 mẫu (~11 ms): d[n] = x[n] - x[n-4]
         val deriv = filteredMv - prevFiltered4
         val energy = deriv * deriv
-        if (energyWindow.size >= 16) energyWindow.removeFirst()
-        energyWindow.addLast(energy)
-        val mwi = energyWindow.average().toFloat()
+        if (energyCount == 16) {
+            runningEnergySum -= energyRing[energyWritePos]
+        } else {
+            energyCount++
+        }
+        energyRing[energyWritePos] = energy
+        runningEnergySum += energy
+        energyWritePos = (energyWritePos + 1) and 15
+        val mwi = (runningEnergySum / energyCount).coerceAtLeast(0.0f)
 
         // 7. Phát hiện đỉnh QRS (bỏ qua 120 mẫu đầu ~0.33s để bộ lọc ổn định sau khi tiếp xúc)
         if (startupSamples >= 120) {
             detectRPeakPanTompkins(mwi, timestampMs)
         }
 
-        // 8. Khi đã qua đỉnh QRS đủ 100 mẫu (~278 ms ở 360 Hz), trích xuất beat 200 điểm hoàn chỉnh
+        // 8. Khi đã qua đỉnh QRS đủ 110 mẫu (~306 ms ở 360 Hz), trích xuất beat 200 điểm [R-90, R+110)
         if (samplesSinceLastPeak >= 0) {
             samplesSinceLastPeak++
-            if (samplesSinceLastPeak >= 100) {
+            if (samplesSinceLastPeak >= POST_R_SAMPLES) {
                 segmentBeatAroundPendingPeak()
                 samplesSinceLastPeak = -1
                 pendingPeakHistoryIndex = -1
@@ -398,16 +447,21 @@ class EcgSignalProcessor(
 
         if (mwi > currentEnergyThresh) {
             // Cửa sổ tìm đỉnh cực đại: 36 mẫu (~100 ms tại 360 Hz)
-            val searchStart = max(0, sampleHistory.size - 36)
-            val searchEnd = sampleHistory.size - 1
+            val searchStart = max(0, historySize - 36)
+            val searchEnd = historySize - 1
             if (searchStart >= searchEnd) return
 
-            val localBase = sampleHistory.subList(searchStart, searchEnd + 1).average().toFloat()
+            var sumLocal = 0.0f
+            val countLocal = searchEnd - searchStart + 1
+            for (idx in searchStart..searchEnd) {
+                sumLocal += historyGet(idx)
+            }
+            val localBase = sumLocal / countLocal
             var bestIdx = searchEnd
             var maxDeviation = 0.0f
 
             for (idx in searchStart..searchEnd) {
-                val dev = kotlin.math.abs(sampleHistory[idx] - localBase)
+                val dev = kotlin.math.abs(historyGet(idx) - localBase)
                 if (dev > maxDeviation) {
                     maxDeviation = dev
                     bestIdx = idx
@@ -468,26 +522,29 @@ class EcgSignalProcessor(
 
     /**
      * Phân đoạn nhịp tim quanh đỉnh QRS (R-Peak Aligned Beat Segmentation):
-     * - Trích xuất 50 mẫu trước đỉnh R (~139 ms) và 60-120 mẫu sau đỉnh R.
+     * - Cửa sổ cố định [R - 90, R + 110) = 200 mẫu, đỉnh R luôn nằm tại index 90
+     *   (KHỚP với ai_pipeline/build_aami_interpatient_dataset.py: half_pre = 90, half_post = 110).
+     * - Nếu thiếu mẫu ở biên (đầu phiên đo / nhịp kế tiếp tới sớm) -> lặp lại mẫu biên (edge padding)
+     *   thay vì đệm 0, tránh tạo bước nhảy giả sau chuẩn hóa Min-Max.
      * - Tự động phát hiện và ĐẢO HƯỚNG SÓNG nếu sóng R bị âm (Auto-Polarity Inversion).
-     * - Chuẩn hóa [0.0, 1.0] và đệm 0 thành tensor 200 điểm chuẩn 1D-CNN.
+     * - Chuẩn hóa [0.0, 1.0] thành tensor 200 điểm chuẩn 1D-CNN.
      */
     private fun segmentBeatAroundPendingPeak() {
         val peakIdx = pendingPeakHistoryIndex
-        if (peakIdx < 0 || sampleHistory.isEmpty()) return
+        if (peakIdx < 0 || historySize == 0) return
 
-        val preR = 50
-        val availablePost = (sampleHistory.size - 1 - peakIdx).coerceIn(60, 120)
-        val postR = availablePost
-        val startIdx = (peakIdx - preR).coerceAtLeast(0)
-        val endIdx = (peakIdx + postR).coerceAtMost(sampleHistory.size - 1)
+        // Yêu cầu tối thiểu 60 mẫu (~167 ms) sau đỉnh R để bao trọn phức hợp QRS + đoạn ST
+        val availablePost = historySize - 1 - peakIdx
+        if (availablePost < 60) return
 
-        val beatLen = endIdx - startIdx + 1
-        if (beatLen < 60) return
+        val beatLen = windowSize
+        val startIdx = peakIdx - PRE_R_SAMPLES
+        val lastIdx = historySize - 1
 
         val rawSegment = FloatArray(beatLen)
         for (i in 0 until beatLen) {
-            rawSegment[i] = sampleHistory[startIdx + i]
+            val src = (startIdx + i).coerceIn(0, lastIdx)
+            rawSegment[i] = historyGet(src)
         }
 
         // Ước tính đường cơ sở trước phức hợp QRS (PR baseline)
@@ -506,6 +563,8 @@ class EcgSignalProcessor(
         if (span < 0.03f || span > 12.0f) {
             isSignalQualityGood = false
             newBeatReady = false
+
+
             return
         }
 
@@ -531,20 +590,20 @@ class EcgSignalProcessor(
 
         val pSpan = (pMax - pMin).coerceAtLeast(0.001f)
 
-        // 3. Chuẩn hóa [0.0, 1.0] và Zero-Padding thành tensor 200 điểm chuẩn 1D-CNN
+        // 3. Chuẩn hóa Min-Max [0.0, 1.0] thành tensor 200 điểm chuẩn 1D-CNN (y hệt pipeline huấn luyện)
         val beat200 = FloatArray(windowSize)
-        val copyLen = min(beatLen, windowSize)
-        for (i in 0 until copyLen) {
+        for (i in 0 until windowSize) {
             beat200[i] = ((processedSegment[i] - pMin) / pSpan).coerceIn(0.0f, 1.0f)
         }
-        // Các điểm từ copyLen đến windowSize - 1 mặc định là 0.0f (Zero-Padding)
 
         isSignalQualityGood = true
         latestSegmentedBeat = beat200
         newBeatReady = true
 
         // Kích hoạt callback đẩy nhịp trực tiếp sang HeartRateSensorManager
+        val peakPos = (sessionWaveformBuffer.size - POST_R_SAMPLES).coerceAtLeast(0)
         onBeatSegmented?.invoke(beat200)
+        onBeatSegmentedWithIndex?.invoke(beat200, peakPos)
     }
 
     /**
@@ -560,7 +619,7 @@ class EcgSignalProcessor(
     fun getSessionAverageBpm(): Int {
         val validIntervals = sessionRrIntervals.filter { it in 360..1800 }
         if (validIntervals.isEmpty()) {
-            return if (currentBpm in 40..160) currentBpm else 72
+            return if (currentBpm in 35..180) currentBpm else 0
         }
         val sorted = validIntervals.sorted()
         val median = sorted[sorted.size / 2].toDouble()
@@ -570,9 +629,9 @@ class EcgSignalProcessor(
         }.ifEmpty { validIntervals }
         val meanRr = clean.average()
         return if (meanRr > 0) {
-            (60000.0 / meanRr).toInt().coerceIn(40, 160)
+            (60000.0 / meanRr).toInt().coerceIn(35, 180)
         } else {
-            if (currentBpm in 40..160) currentBpm else 72
+            if (currentBpm in 35..180) currentBpm else 0
         }
     }
 
@@ -585,18 +644,18 @@ class EcgSignalProcessor(
     fun getDisplayPoints(): List<Float> {
         val fixedVoltageSpan = 0.90f
 
-        val n = displayBuffer.size
+        val n = displaySize
         if (n < 3) {
-            return displayBuffer.map { v -> (0.5f + v / fixedVoltageSpan).coerceIn(0.06f, 0.94f) }
+            return List(displayCapacity) { 0.5f }
         }
 
-        // Áp dụng bộ lọc làm mịn 3 điểm nhẹ nhàng [0.2, 0.6, 0.2] CHỈ CHO HIỂN THỊ UI
+        val baseIdx = (displayWritePos - n + displayCapacity) % displayCapacity
         val smoothed = ArrayList<Float>(n)
         for (i in 0 until n) {
-            val vPrev = if (i > 0) displayBuffer[i - 1] else displayBuffer[i]
-            val vCurr = displayBuffer[i]
-            val vNext = if (i < n - 1) displayBuffer[i + 1] else displayBuffer[i]
-            val vSmooth = 0.2f * vPrev + 0.6f * vCurr + 0.2f * vNext
+            val prevIdx = if (i > 0) (baseIdx + i - 1) % displayCapacity else (baseIdx + i) % displayCapacity
+            val currIdx = (baseIdx + i) % displayCapacity
+            val nextIdx = if (i < n - 1) (baseIdx + i + 1) % displayCapacity else (baseIdx + i) % displayCapacity
+            val vSmooth = 0.2f * displayRing[prevIdx] + 0.6f * displayRing[currIdx] + 0.2f * displayRing[nextIdx]
             val norm = (0.5f + vSmooth / fixedVoltageSpan).coerceIn(0.06f, 0.94f)
             smoothed.add(norm)
         }
@@ -621,6 +680,8 @@ class EcgSignalProcessor(
     fun hasNewBeatReady(): Boolean {
         val ready = newBeatReady
         newBeatReady = false
+
+
         return ready
     }
 
@@ -653,20 +714,12 @@ class EcgSignalProcessor(
         val validIntervals = sessionRrIntervals.filter { it in 350..1800 }
 
         if (validIntervals.size < 4) {
-            val effBpm = if (currentBpm in 45..150) currentBpm else 72
-            val baseRmssd = when {
-                effBpm > 90 -> 22
-                effBpm < 60 -> 48
-                else -> (42 - (effBpm - 70) * 0.4f).toInt().coerceIn(25, 50)
-            }
-            val baseSdnn = (baseRmssd * 1.15f).toInt().coerceIn(28, 60)
-            val stressScore = calculateStressScore(baseRmssd, effBpm)
-            val stressLevel = getStressLevelLabel(stressScore)
             return HrvResult(
-                rmssdMs = baseRmssd,
-                sdnnMs = baseSdnn,
-                stressLevel = stressLevel,
-                stressScore = stressScore
+                rmssdMs = 0,
+                sdnnMs = 0,
+                stressLevel = "Chưa đủ nhịp R-R",
+                stressScore = 0,
+                isValid = false
             )
         }
 
@@ -688,9 +741,9 @@ class EcgSignalProcessor(
             }
         }
         val calculatedRmssd = if (diffCount > 0) {
-            kotlin.math.sqrt(sumDiffSq / diffCount).toInt().coerceIn(12, 100)
+            kotlin.math.sqrt(sumDiffSq / diffCount).toInt().coerceIn(5, 180)
         } else {
-            35
+            0
         }
 
         // 2. Tính SDNN (Standard Deviation of NN intervals)
@@ -700,7 +753,7 @@ class EcgSignalProcessor(
             val dev = rr - meanRr
             sumSqDev += dev * dev
         }
-        val calculatedSdnn = kotlin.math.sqrt(sumSqDev / cleanRrs.size).toInt().coerceIn(15, 120)
+        val calculatedSdnn = kotlin.math.sqrt(sumSqDev / cleanRrs.size).toInt().coerceIn(5, 200)
 
         // 3. Đánh giá Mức độ Căng thẳng (Stress Score 1-100 & Stress Level) kết hợp liên tục giữa HRV và BPM
         val effBpm = if (currentBpm in 45..150) currentBpm else (60000.0 / meanRr).toInt().coerceIn(45, 150)
@@ -711,7 +764,8 @@ class EcgSignalProcessor(
             rmssdMs = calculatedRmssd,
             sdnnMs = calculatedSdnn,
             stressLevel = level,
-            stressScore = score
+            stressScore = score,
+            isValid = true
         )
     }
 
@@ -744,9 +798,47 @@ class EcgSignalProcessor(
      * Kiểm tra có đang bị hiện tượng đồ thị thẳng / phẳng lì (Flatline do đeo lỏng / da khô) hay không
      */
     @Synchronized
+    fun getRrFeatures(): FloatArray? {
+        return AfibFeatureExtractor.extractFeatures(sessionRrIntervals)
+    }
+
+    @Synchronized
+    fun getSessionRrIntervals(): List<Long> {
+        return ArrayList(sessionRrIntervals)
+    }
+
+    @Synchronized
     fun isFlatlineDetected(): Boolean = isFlatlineDetected
 
     @Synchronized
+    fun startSessionWaveformRecording() {
+        sessionWaveformBuffer.clear()
+        isRecordingSessionWaveform = true
+    }
+
+    @Synchronized
+    fun stopSessionWaveformRecording() {
+        isRecordingSessionWaveform = false
+    }
+
+    @Synchronized
+    fun getSessionWaveformDownsampled(step: Int = 2): FloatArray {
+        val size = sessionWaveformBuffer.size
+        if (size == 0) return FloatArray(0)
+        val outLen = (size + step - 1) / step
+        val result = FloatArray(outLen)
+        var writeIdx = 0
+        var i = 0
+        while (i < size && writeIdx < outLen) {
+            result[writeIdx++] = sessionWaveformBuffer[i]
+            i += step
+        }
+        return result
+    }
+
+    @Synchronized
+    fun getSessionWaveformSize(): Int = sessionWaveformBuffer.size
+
     fun resetFlatline() {
         flatlineSampleCounter = 0
         isFlatlineDetected = false
