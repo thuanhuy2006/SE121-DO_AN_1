@@ -1,5 +1,10 @@
 package com.example.mobile_app.ui.screens
 
+import com.example.mobile_app.ui.components.OneUiCard
+import com.example.mobile_app.ui.components.OneUiPillBadge
+import com.example.mobile_app.ui.components.OneUiPillButton
+import com.example.mobile_app.ui.theme.OneUiTheme
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -197,33 +202,42 @@ fun BeatInspectorScreen(
             Triple("Q", "Nhịp chưa xác định (Unknown)", Color(0xFF64748B))
         )
 
+        val colors = OneUiTheme.colors
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MedicalWhiteBg)
+                .background(colors.background)
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            // Thanh tiêu đề & Nút quay lại
+            // Thanh tiêu đề & Nút quay lại chuẩn One UI
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Button(
-                    onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = VitalCyanLight),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(text = "← Đóng báo cáo", color = VitalCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "BÁO CÁO PHÂN TÍCH CHI TIẾT",
-                    color = TextPrimary,
-                    fontSize = 14.5.sp,
+                    text = "BÁO CÁO CHI TIẾT",
+                    color = colors.textPrimary,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 0.5.sp
+                    letterSpacing = (-0.3).sp
                 )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.cardSubtle)
+                        .clickable { onDismiss() }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "✕ Đóng",
+                        color = colors.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -708,6 +722,14 @@ fun BeatInspectorScreen(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OneUiPillButton(
+                text = "HOÀN TẤT & ĐÓNG BÁO CÁO",
+                onClick = onDismiss,
+                isPrimary = true
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
         }
