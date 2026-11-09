@@ -1096,7 +1096,7 @@ class HeartRateSensorManager(private val context: Context) :
         )
     }
 
-    private fun startSimulation() {
+    fun startSimulation() {
         simulationJob?.cancel()
         stopSamsungEcgTracker()
         _heartRateData.update {

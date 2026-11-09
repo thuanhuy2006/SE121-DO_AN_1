@@ -281,7 +281,8 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
             }
             heartRateData.isPoorFitOrFlatline -> {
                 FlatlineFitGuideScreen(
-                    onDismiss = { currentSensorManager.dismissFitGuide() }
+                    onDismiss = { currentSensorManager.dismissFitGuide() },
+                    onStartSimulation = { currentSensorManager.startSimulation() }
                 )
             }
             heartRateData.isSessionCompleted -> {
@@ -299,7 +300,8 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
                 SamsungEcgMeasuringScreen(
                     heartRateData = heartRateData,
                     waveformPoints = waveformPoints,
-                    classificationResult = classificationResult
+                    classificationResult = classificationResult,
+                    onShowFitGuide = { currentSensorManager.mockTriggerFlatlineGuide() }
                 )
             }
         }
@@ -369,7 +371,8 @@ fun SamsungDevModeGuideScreen(
 
 @Composable
 fun FlatlineFitGuideScreen(
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onStartSimulation: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     Box(
@@ -382,44 +385,195 @@ fun FlatlineFitGuideScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Top
         ) {
-            Text(text = "⌚", fontSize = 22.sp)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Tín hiệu điện cực yếu",
-                color = WarningOrange,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Black,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Đeo chặt đồng hồ cách xương cổ tay 1 ngón tay, làm ẩm nhẹ ngón tay và đặt nhẹ lên phím trên.",
-                color = TextMuted,
-                fontSize = 9.5.sp,
-                textAlign = TextAlign.Center,
-                lineHeight = 12.5.sp
-            )
+
+            // 1. Tiêu đề cảnh báo ngắn gọn
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(WarningOrange.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("!", color = WarningOrange, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Không có tín hiệu đo",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Center
+                )
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
+
+            // 2. Thẻ minh họa 1: Thoa ít nước (Làm ẩm da)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CardSurface)
+                    .border(1.dp, VitalCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(VitalCyan.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("💧", fontSize = 14.sp)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "1. Thoa ít nước",
+                            color = VitalCyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Làm ẩm ngón tay & cổ tay",
+                            color = TextMuted,
+                            fontSize = 8.5.sp,
+                            lineHeight = 10.5.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(5.dp))
+
+            // 3. Thẻ minh họa 2: Lùi đồng hồ lên
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CardSurface)
+                    .border(1.dp, WarningOrange.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(WarningOrange.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("⌚↑", fontSize = 13.sp)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "2. Lùi đồng hồ lên",
+                            color = WarningOrange,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Cách khớp cổ tay 1–2 cm",
+                            color = TextMuted,
+                            fontSize = 8.5.sp,
+                            lineHeight = 10.5.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(5.dp))
+
+            // 4. Thẻ minh họa 3: Chạm nhẹ, không ấn
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CardSurface)
+                    .border(1.dp, Color(0xFFFA5A32).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFA5A32).copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("👆", fontSize = 13.sp)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "3. Chạm nhẹ, không ấn",
+                            color = Color(0xFFFA5A32),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Chỉ đặt nhẹ ngón trỏ lên phím",
+                            color = TextMuted,
+                            fontSize = 8.5.sp,
+                            lineHeight = 10.5.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 5. Nút thử đo lại
             Button(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = VitalCyan,
-                    contentColor = Color.Black
+                    containerColor = Color(0xFFFA5A32),
+                    contentColor = Color.White
                 ),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
-                    .fillMaxWidth(0.82f)
-                    .height(34.dp)
+                    .fillMaxWidth(0.86f)
+                    .height(33.dp)
             ) {
                 Text(
                     text = "THỬ ĐO LẠI",
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Black
                 )
             }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // 6. Nút chế độ mô phỏng kiểm tra app
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable {
+                        onDismiss()
+                        onStartSimulation()
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "Thử chế độ mô phỏng ❯",
+                    color = TextMuted,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
@@ -428,9 +582,11 @@ fun FlatlineFitGuideScreen(
 fun SamsungEcgMeasuringScreen(
     heartRateData: com.example.doan1.sensor.HeartRateData,
     waveformPoints: List<Float>,
-    classificationResult: EcgClassificationResult
+    classificationResult: EcgClassificationResult,
+    onShowFitGuide: () -> Unit = {}
 ) {
     val progress = (heartRateData.sessionElapsedSeconds / 30f).coerceIn(0f, 1f)
+    val isContact = heartRateData.isEcgLeadContact || heartRateData.isSimulated
 
     Box(
         modifier = Modifier
@@ -473,7 +629,42 @@ fun SamsungEcgMeasuringScreen(
             }
         }
 
-        // ECG canvas chiếm phần lớn màn hình
+        // Header phía trên: Đếm giây hoặc BPM hoặc thông báo trạng thái
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (heartRateData.isSessionActive && heartRateData.sessionElapsedSeconds > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "${30 - heartRateData.sessionElapsedSeconds}s",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                    if (heartRateData.bpm > 0) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "•  ${heartRateData.bpm} BPM",
+                            color = Color(0xFFFA5A32),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = if (isContact) "Đang giữ tiếp xúc..." else "Chạm nhẹ phím trên",
+                    color = if (isContact) VitalCyan else TextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        // ECG canvas chiếm phần trung tâm màn hình (bấm vào khi đồ thị phẳng để mở mẹo)
         val isAbnormal = !classificationResult.isNormal && heartRateData.isMeasuring
         RealtimeEcgCanvas(
             points = waveformPoints,
@@ -485,7 +676,37 @@ fun SamsungEcgMeasuringScreen(
             modifier = Modifier
                 .fillMaxWidth(0.88f)
                 .height(90.dp)
+                .clickable {
+                    if (!isContact) {
+                        onShowFitGuide()
+                    }
+                }
         )
+
+        // Pill chỉ báo thông minh phía dưới khi chưa có tiếp xúc / đồ thị phẳng
+        if (!isContact) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CardSurface.copy(alpha = 0.92f))
+                    .border(1.dp, VitalCyan.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+                    .clickable { onShowFitGuide() }
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("💧", fontSize = 10.sp)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Đồ thị phẳng? Xem mẹo",
+                        color = VitalCyan,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
     }
 }
 
