@@ -11,6 +11,9 @@ import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
@@ -285,6 +288,9 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
                 EcgSessionResultScreen(
                     result = classificationResult,
                     heartRateData = heartRateData,
+                    onSymptomsChanged = { symptoms ->
+                        currentSensorManager.updateSessionSymptoms(symptoms)
+                    },
                     onDismiss = { currentSensorManager.dismissSessionResult() }
                 )
             }
@@ -493,6 +499,7 @@ fun SamsungEcgMeasuringScreen(
 fun EcgSessionResultScreen(
     result: EcgClassificationResult,
     heartRateData: com.example.doan1.sensor.HeartRateData,
+    onSymptomsChanged: (List<String>) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val scrollState = rememberScrollState()
@@ -603,9 +610,23 @@ fun EcgSessionResultScreen(
                 textAlign = TextAlign.Center
             )
 
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 4.5. Ghi nhận triệu chứng sau đo (Symptom Logging)
+            Text(
+                text = "Triệu chứng lúc này:",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            SymptomSelectorSection(
+                onSymptomsChanged = onSymptomsChanged
+            )
+
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 5. Hành động duy nhất
+            // 5. Hành động
             Button(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(
@@ -764,5 +785,79 @@ fun RealtimeEcgCanvas(
 fun HeartRatePreview() {
     DoAn1Theme {
         HeartRateApp()
+    }
+}
+
+
+@Composable
+fun SymptomSelectorSection(
+    onSymptomsChanged: (List<String>) -> Unit
+) {
+    val symptomsList = remember {
+        listOf(
+            "Không có triệu chứng",
+            "Đánh trống ngực",
+            "Mệt mỏi",
+            "Chóng mặt",
+            "Khó thở",
+            "Tức ngực"
+        )
+    }
+    var selectedSymptoms by remember { mutableStateOf(setOf<String>()) }
+
+    fun toggleSymptom(symptom: String) {
+        val updated = selectedSymptoms.toMutableSet()
+        if (symptom == "Không có triệu chứng") {
+            if (updated.contains(symptom)) {
+                updated.remove(symptom)
+            } else {
+                updated.clear()
+                updated.add(symptom)
+            }
+        } else {
+            updated.remove("Không có triệu chứng")
+            if (updated.contains(symptom)) {
+                updated.remove(symptom)
+            } else {
+                updated.add(symptom)
+            }
+        }
+        selectedSymptoms = updated
+        onSymptomsChanged(updated.toList())
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        symptomsList.chunked(2).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+            ) {
+                rowItems.forEach { item ->
+                    val isSelected = selectedSymptoms.contains(item)
+                    val bg = if (isSelected) VitalCyan else Color(0xFF1E2638)
+                    val textColor = if (isSelected) Color.Black else Color(0xFFD0D6E2)
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(bg)
+                            .clickable { toggleSymptom(item) }
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = item,
+                            color = textColor,
+                            fontSize = 9.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
     }
 }
