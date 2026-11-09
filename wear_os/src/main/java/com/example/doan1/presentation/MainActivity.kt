@@ -1,4 +1,4 @@
-package com.example.doan1.presentation
+﻿package com.example.doan1.presentation
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -130,6 +130,10 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this) {
             if (::sensorManager.isInitialized) {
+                if (sensorManager.heartRateData.value.isDevModeRequired) {
+                    sensorManager.dismissDevModeGuide()
+                    return@addCallback
+                }
                 if (sensorManager.heartRateData.value.isPoorFitOrFlatline) {
                     sensorManager.dismissFitGuide()
                     return@addCallback
@@ -185,6 +189,10 @@ class MainActivity : ComponentActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (::sensorManager.isInitialized) {
+                if (sensorManager.heartRateData.value.isDevModeRequired) {
+                    sensorManager.dismissDevModeGuide()
+                    return true
+                }
                 if (sensorManager.heartRateData.value.isPoorFitOrFlatline) {
                     sensorManager.dismissFitGuide()
                     return true
@@ -263,6 +271,11 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
 
     AppScaffold {
         when {
+            heartRateData.isDevModeRequired -> {
+                SamsungDevModeGuideScreen(
+                    onDismiss = { currentSensorManager.dismissDevModeGuide() }
+                )
+            }
             heartRateData.isPoorFitOrFlatline -> {
                 FlatlineFitGuideScreen(
                     onDismiss = { currentSensorManager.dismissFitGuide() }
@@ -281,6 +294,67 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
                     heartRateData = heartRateData,
                     waveformPoints = waveformPoints,
                     classificationResult = classificationResult
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SamsungDevModeGuideScreen(
+    onDismiss: () -> Unit
+) {
+    val scrollState = rememberScrollState()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MedicalDarkBg),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(text = "⚙️", fontSize = 20.sp)
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "Bật Developer Mode",
+                color = WarningOrange,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "1. Cài đặt đồng hồ ➔ Ứng dụng\n2. Mở Samsung Health Sensor Service\n3. Chạm 10 lần vào Phiên bản (Version)\n4. Bật Developer mode & cấp quyền",
+                color = Color(0xFFD0D6E2),
+                fontSize = 9.sp,
+                textAlign = TextAlign.Start,
+                lineHeight = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF1E2638))
+                    .padding(8.dp)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VitalCyan,
+                    contentColor = Color.Black
+                ),
+                modifier = Modifier
+                    .fillMaxWidth(0.85f)
+                    .height(34.dp)
+            ) {
+                Text(
+                    text = "ĐÃ BẬT • THỬ LẠI",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Black
                 )
             }
         }

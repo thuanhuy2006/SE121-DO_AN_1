@@ -1,4 +1,4 @@
-package com.example.doan1.sensor
+﻿package com.example.doan1.sensor
 
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
@@ -80,6 +80,7 @@ data class HeartRateData(
     val isSessionActive: Boolean = false,
     val isSessionCompleted: Boolean = false,
     val isPoorFitOrFlatline: Boolean = false,
+    val isDevModeRequired: Boolean = false,
     val hrvResult: HrvResult? = null,
     val afibResult: AfibResult? = null,
     val activeModelId: String = "ecg_1d_cnn",
@@ -351,6 +352,7 @@ class HeartRateSensorManager(private val context: Context) :
         override fun onError(trackerError: HealthTracker.TrackerError) {
             Log.e(TAG, "samsungEcgListener onError: ${trackerError.name}")
             stopSamsungEcgTracker()
+            val isPolicyError = trackerError == HealthTracker.TrackerError.SDK_POLICY_ERROR
             val errorMsg = when (trackerError) {
                 HealthTracker.TrackerError.SDK_POLICY_ERROR ->
                     "Chưa bật Developer Mode trong Health Sensor Service!"
@@ -359,6 +361,7 @@ class HeartRateSensorManager(private val context: Context) :
             }
             _heartRateData.value = _heartRateData.value.copy(
                 isSamsungBioActiveActive = false,
+                isDevModeRequired = isPolicyError,
                 statusMessage = errorMsg
             )
         }
@@ -511,6 +514,16 @@ class HeartRateSensorManager(private val context: Context) :
             startListening(forceSimulation = false)
         }
         broadcastMeasurementState()
+    }
+
+    fun dismissDevModeGuide() {
+        _heartRateData.update {
+            it.copy(
+                isDevModeRequired = false,
+                statusMessage = "Đang kết nối lại cảm biến BioActive..."
+            )
+        }
+        connectSamsungHealthService()
     }
 
     fun dismissFitGuide() {
