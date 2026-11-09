@@ -196,6 +196,7 @@ class HeartRateSensorManager(private val context: Context) :
     private val sessionBeats = mutableListOf<SessionBeatEntry>()
     private var sessionSampleBeat: FloatArray? = null
     private val lastSessionAbnormalBeats = mutableListOf<JSONObject>()
+    private val currentSessionSymptoms = mutableListOf<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Volatile
@@ -514,6 +515,44 @@ class HeartRateSensorManager(private val context: Context) :
             startListening(forceSimulation = false)
         }
         broadcastMeasurementState()
+    }
+
+    fun updateSessionSymptoms(symptoms: List<String>) {
+        synchronized(currentSessionSymptoms) {
+            currentSessionSymptoms.clear()
+            currentSessionSymptoms.addAll(symptoms)
+        }
+        val lastJson = lastCompletedSessionJson
+        val sessionId = if (lastJson != null) {
+            try { JSONObject(lastJson).optString("id", "") } catch (_: Exception) { "" }
+        } else ""
+
+        scope.launch(Dispatchers.IO) {
+            val payloadObj = JSONObject().apply {
+                put("path", "/update_symptoms")
+                put("sessionId", sessionId)
+                put("timestamp", System.currentTimeMillis())
+                val arr = JSONArray()
+                symptoms.forEach { arr.put(it) }
+                put("symptoms", arr)
+            }
+            val jsonStr = payloadObj.toString()
+            val payload = jsonStr.toByteArray(Charsets.UTF_8)
+            sendToDataLayerBridgeSockets(jsonStr)
+
+            val targetId = cachedTargetNodeId
+            try {
+                if (targetId != null) {
+                    messageClient.sendMessage(targetId, "/update_symptoms", payload)
+                } else {
+                    nodeClient.connectedNodes.addOnSuccessListener { nodes ->
+                        for (node in nodes) {
+                            messageClient.sendMessage(node.id, "/update_symptoms", payload)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     fun dismissDevModeGuide() {
@@ -1276,6 +1315,7 @@ class HeartRateSensorManager(private val context: Context) :
         signalProcessor.reset()
         signalProcessor.startSessionWaveformRecording()
         lastSessionAbnormalBeats.clear()
+        synchronized(currentSessionSymptoms) { currentSessionSymptoms.clear() }
 
         _heartRateData.update {
             it.copy(
@@ -1421,6 +1461,7 @@ class HeartRateSensorManager(private val context: Context) :
         val beatsToAnalyze = synchronized(sessionBeats) { sessionBeats.toList() }
         var totalBeats = beatsToAnalyze.size
         lastSessionAbnormalBeats.clear()
+        synchronized(currentSessionSymptoms) { currentSessionSymptoms.clear() }
 
         val classCounts = IntArray(5)
         val probSums = FloatArray(5)
@@ -1751,6 +1792,11 @@ class HeartRateSensorManager(private val context: Context) :
                 put("afibProbability", afibResult?.probability?.let { (kotlin.math.round(it * 1000f) / 1000f).toDouble() } ?: 0.0)
                 put("afibValid", afibResult?.isValid ?: false)
                 put("sqiScore", signalProcessor.getSignalQualityScore())
+                val sympArray = JSONArray()
+                synchronized(currentSessionSymptoms) {
+                    currentSessionSymptoms.forEach { sympArray.put(it) }
+                }
+                put("symptoms", sympArray)
             }
 
             val jsonString = json.toString()

@@ -1,4 +1,4 @@
-package com.example.mobile_app.data
+﻿package com.example.mobile_app.data
 
 data class AiDiagnosticResult(
     val classId: Int = 0,
@@ -74,7 +74,8 @@ data class EcgSessionRecord(
     val stressScore: Int = 0,
     val sqiScore: Int = 0,
     val isAfib: Boolean = false,
-    val afibProbability: Float = 0.0f
+    val afibProbability: Float = 0.0f,
+    val symptoms: List<String> = emptyList()
 )
 
 data class ArrhythmiaEvent(

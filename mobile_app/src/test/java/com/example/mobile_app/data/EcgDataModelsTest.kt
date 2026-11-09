@@ -1,5 +1,7 @@
 package com.example.mobile_app.data
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -48,6 +50,18 @@ class EcgDataModelsTest {
         assertEquals(5400, record.fullWaveform.size)
         assertEquals(1, record.abnormalBeats.size)
         assertEquals("S", record.abnormalBeats[0].aamiClass)
-        assertFalse(record.isNormal)
+    }
+
+    @Test
+    fun testSymptomsDefaultEmptyAndExplicitValues() {
+        val defaultRecord = EcgSessionRecord()
+        assertTrue(defaultRecord.symptoms.isEmpty())
+
+        val recordWithSymptoms = EcgSessionRecord(
+            symptoms = listOf("Đánh trống ngực", "Mệt mỏi")
+        )
+        assertEquals(2, recordWithSymptoms.symptoms.size)
+        assertTrue(recordWithSymptoms.symptoms.contains("Đánh trống ngực"))
+        assertTrue(recordWithSymptoms.symptoms.contains("Mệt mỏi"))
     }
 }

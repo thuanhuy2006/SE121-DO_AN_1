@@ -1,4 +1,4 @@
-package com.example.mobile_app.data
+﻿package com.example.mobile_app.data
 
 import android.content.Context
 import android.util.Log
@@ -185,6 +185,9 @@ class EcgStorageManager(private val context: Context) {
         obj.put("sqiScore", record.sqiScore)
         obj.put("isAfib", record.isAfib)
         obj.put("afibProbability", record.afibProbability.toDouble())
+        val sympArray = JSONArray()
+        record.symptoms.forEach { sympArray.put(it) }
+        obj.put("symptoms", sympArray)
 
         val fullWaveArray = JSONArray()
         record.fullWaveform.forEach { fullWaveArray.put(it.toDouble()) }
@@ -259,6 +262,17 @@ class EcgStorageManager(private val context: Context) {
             sqiScore = obj.optInt("sqiScore", 0),
             isAfib = obj.optBoolean("isAfib", false),
             afibProbability = obj.optDouble("afibProbability", 0.0).toFloat(),
+            symptoms = run {
+                val list = mutableListOf<String>()
+                val arr = obj.optJSONArray("symptoms")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i)
+                        if (s.isNotBlank()) list.add(s)
+                    }
+                }
+                list
+            },
             fullWaveform = run {
                 val list = mutableListOf<Float>()
                 val arr = obj.optJSONArray("fullWaveform")
