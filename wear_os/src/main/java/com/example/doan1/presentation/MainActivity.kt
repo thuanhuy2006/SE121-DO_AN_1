@@ -301,7 +301,7 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
                     heartRateData = heartRateData,
                     waveformPoints = waveformPoints,
                     classificationResult = classificationResult,
-                    onShowFitGuide = { currentSensorManager.mockTriggerFlatlineGuide() }
+                    onStartMeasure = { currentSensorManager.startFreshMeasurementSession() }
                 )
             }
         }
@@ -583,7 +583,7 @@ fun SamsungEcgMeasuringScreen(
     heartRateData: com.example.doan1.sensor.HeartRateData,
     waveformPoints: List<Float>,
     classificationResult: EcgClassificationResult,
-    onShowFitGuide: () -> Unit = {}
+    onStartMeasure: () -> Unit = {}
 ) {
     val progress = (heartRateData.sessionElapsedSeconds / 30f).coerceIn(0f, 1f)
     val isContact = heartRateData.isEcgLeadContact || heartRateData.isSimulated
@@ -664,7 +664,7 @@ fun SamsungEcgMeasuringScreen(
             }
         }
 
-        // ECG canvas chiếm phần trung tâm màn hình (bấm vào khi đồ thị phẳng để mở mẹo)
+        // ECG canvas chiếm phần trung tâm màn hình (chạm để bắt đầu đo nếu chưa đo)
         val isAbnormal = !classificationResult.isNormal && heartRateData.isMeasuring
         RealtimeEcgCanvas(
             points = waveformPoints,
@@ -677,36 +677,11 @@ fun SamsungEcgMeasuringScreen(
                 .fillMaxWidth(0.88f)
                 .height(90.dp)
                 .clickable {
-                    if (!isContact) {
-                        onShowFitGuide()
+                    if (!heartRateData.isSessionActive) {
+                        onStartMeasure()
                     }
                 }
         )
-
-        // Pill chỉ báo thông minh phía dưới khi chưa có tiếp xúc / đồ thị phẳng
-        if (!isContact) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(CardSurface.copy(alpha = 0.92f))
-                    .border(1.dp, VitalCyan.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
-                    .clickable { onShowFitGuide() }
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("💧", fontSize = 10.sp)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Đồ thị phẳng? Xem mẹo",
-                        color = VitalCyan,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
     }
 }
 

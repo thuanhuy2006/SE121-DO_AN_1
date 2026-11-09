@@ -339,9 +339,23 @@ class HeartRateSensorManager(private val context: Context) :
                         )
                         broadcastMeasurementState()
                     }
-                    if (timeSinceContact >= 2500L) {
+                    if (timeSinceContact >= 3000L) {
                         if (_heartRateData.value.isSessionActive || _heartRateData.value.sessionElapsedSeconds > 0) {
-                            resetSessionTimer("Mất tiếp xúc điện cực quá 2.5s - Đặt lại bộ đếm")
+                            sessionJob?.cancel()
+                            sessionJob = null
+                            _heartRateData.update {
+                                it.copy(
+                                    isMeasuring = false,
+                                    isSessionActive = false,
+                                    isSessionCompleted = false,
+                                    isPoorFitOrFlatline = true,
+                                    isEcgLeadContact = false,
+                                    bpm = 0,
+                                    statusMessage = "Đồ thị phẳng trong 3 giây: Kiểm tra tiếp xúc"
+                                )
+                            }
+                            vibrateDouble()
+                            broadcastMeasurementState()
                         }
                     }
                 }
@@ -1362,8 +1376,20 @@ class HeartRateSensorManager(private val context: Context) :
                 }
                 if (!current.isSimulated && !current.isEcgLeadContact) {
                     val timeSince = System.currentTimeMillis() - lastLeadContactTimeMs
-                    if (timeSince >= 2500L) {
-                        resetSessionTimer("Mất tiếp xúc điện cực quá 2.5s - Đặt lại bộ đếm về 0s")
+                    if (timeSince >= 3000L) {
+                        _heartRateData.update {
+                            it.copy(
+                                isMeasuring = false,
+                                isSessionActive = false,
+                                isSessionCompleted = false,
+                                isPoorFitOrFlatline = true,
+                                isEcgLeadContact = false,
+                                bpm = 0,
+                                statusMessage = "Không có tín hiệu đo trong 3 giây"
+                            )
+                        }
+                        vibrateDouble()
+                        broadcastMeasurementState()
                         break
                     }
                     continue
@@ -1378,7 +1404,7 @@ class HeartRateSensorManager(private val context: Context) :
                             isPoorFitOrFlatline = true,
                             isEcgLeadContact = false,
                             bpm = 0,
-                            statusMessage = "Tín hiệu yếu: Kiểm tra lại độ chặt dây đeo"
+                            statusMessage = "Đồ thị phẳng trong 3 giây: Kiểm tra tiếp xúc"
                         )
                     }
                     vibrateDouble()

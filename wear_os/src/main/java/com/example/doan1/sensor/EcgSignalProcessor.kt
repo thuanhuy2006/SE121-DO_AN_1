@@ -346,13 +346,15 @@ class EcgSignalProcessor(
 
         // 5.5. Nhận diện đồ thị phẳng (Flatline):
         // Khi người dùng chạm nút Home nhưng đồng hồ đeo quá lỏng hoặc da quá khô -> Đồ thị phẳng lì, không có sóng tim
-        if (startupSamples >= 120) {
+        // Nhận diện đồ thị phẳng (Flatline trong đúng 3 giây):
+        // Khi người dùng đang đo nhưng da quá khô hoặc mất tiếp xúc -> Đồ thị phẳng lì 1080 mẫu (3.0s ở 360 Hz)
+        if (startupSamples >= 80) {
             val sampleAbs = kotlin.math.abs(filteredMv)
             val envelopeSpan = envelopeMax - envelopeMin
-            if (sampleAbs < 0.025f && envelopeSpan < 0.065f) {
+            if (sampleAbs < 0.035f && envelopeSpan < 0.075f) {
                 flatlineSampleCounter++
-                // 360 mẫu/giây * 3.5 giây = 1260 mẫu liên tục phẳng lì
-                if (flatlineSampleCounter >= 1260) {
+                // 360 mẫu/giây * 3.0 giây = 1080 mẫu liên tục phẳng lì
+                if (flatlineSampleCounter >= 1080) {
                     isFlatlineDetected = true
                 }
             } else if (sampleAbs > 0.045f) {
