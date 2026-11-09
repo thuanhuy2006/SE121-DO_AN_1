@@ -1,4 +1,4 @@
-package com.example.mobile_app
+﻿package com.example.mobile_app
 
 import com.example.mobile_app.ui.components.EcgPulseIcon
 import com.example.mobile_app.ui.components.HistoryChartIcon
@@ -134,52 +134,46 @@ fun MainAppContainer() {
         }
     }
 
-    fun checkPermissionsAndScan() {
+    fun getMissingPermissions(): List<String> {
+        val missing = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val connectGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-            val scanGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
-            if (!connectGranted || !scanGranted) {
-                requestPermissionsLauncher.launch(
-                    arrayOf(
-                        android.Manifest.permission.BLUETOOTH_CONNECT,
-                        android.Manifest.permission.BLUETOOTH_SCAN
-                    )
-                )
-                return
+            if (context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(android.Manifest.permission.BLUETOOTH_CONNECT)
             }
+            if (context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(android.Manifest.permission.BLUETOOTH_SCAN)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        return missing
+    }
+
+    fun checkPermissionsAndScan() {
+        val missing = getMissingPermissions()
+        if (missing.isNotEmpty()) {
+            requestPermissionsLauncher.launch(missing.toTypedArray())
+            return
         }
         receiver.refreshBluetoothStatus()
         receiver.scanDevices()
     }
 
     LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val connectGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-            val scanGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
-            if (!connectGranted || !scanGranted) {
-                requestPermissionsLauncher.launch(
-                    arrayOf(
-                        android.Manifest.permission.BLUETOOTH_CONNECT,
-                        android.Manifest.permission.BLUETOOTH_SCAN
-                    )
-                )
-            }
+        val missing = getMissingPermissions()
+        if (missing.isNotEmpty()) {
+            requestPermissionsLauncher.launch(missing.toTypedArray())
         }
     }
 
     fun handleToggleBluetooth() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val connectGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-            val scanGranted = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
-            if (!connectGranted || !scanGranted) {
-                requestPermissionsLauncher.launch(
-                    arrayOf(
-                        android.Manifest.permission.BLUETOOTH_CONNECT,
-                        android.Manifest.permission.BLUETOOTH_SCAN
-                    )
-                )
-                return
-            }
+        val missing = getMissingPermissions()
+        if (missing.isNotEmpty()) {
+            requestPermissionsLauncher.launch(missing.toTypedArray())
+            return
         }
 
         if (!receiver.isBluetoothEnabled()) {

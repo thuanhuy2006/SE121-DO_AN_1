@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"
@@ -27,6 +28,26 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Dịch vụ nền nhận dữ liệu từ Galaxy Watch qua Google Play Services Wearable Data Layer -->
+        <service
+            android:name=".service.EcgWearableListenerService"
+            android:exported="true">
+            <intent-filter>
+                <!-- Nhận dữ liệu bền vững (DataClient) -->
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <!-- Nhận thông điệp tức thời (MessageClient) -->
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:scheme="wear"
+                    android:host="*"
+                    android:pathPrefix="/ecg_session" />
+                <data
+                    android:scheme="wear"
+                    android:host="*"
+                    android:pathPrefix="/watch_status" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>
