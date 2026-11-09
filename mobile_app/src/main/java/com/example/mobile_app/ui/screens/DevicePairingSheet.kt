@@ -1,4 +1,4 @@
-package com.example.mobile_app.ui.screens
+﻿package com.example.mobile_app.ui.screens
 
 import com.example.mobile_app.ui.theme.OneUiTheme
 
@@ -379,6 +379,7 @@ fun DevicePairingSheet(
                                     DeviceSpecRow("Thiết bị:", watchName)
                                     DeviceSpecRow("Hệ điều hành:", "Wear OS (Samsung Galaxy Watch)")
                                     DeviceSpecRow("Cảm biến:", "BioActive Sensor (ECG Lead I)")
+                                    DeviceSpecRow("Developer Mode:", "Cần bật trong Health Sensor Service")
                                     DeviceSpecRow("Tần số lấy mẫu:", "360 Hz (Resampled từ 500 Hz)")
                                     DeviceSpecRow("Mô hình AI:", "1D-CNN (TensorFlow Lite)")
                                     DeviceSpecRow("Độ trễ suy luận:", "< 15 ms")

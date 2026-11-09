@@ -1,4 +1,4 @@
-package com.example.mobile_app.ui.screens
+﻿package com.example.mobile_app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,7 +59,10 @@ fun ReportsAndSettingsScreen(
             subtitle = "Đồng bộ Wearable Data Layer & Quản lý mô hình AI"
         )
 
-        // 2. Thẻ 1: CẤU HÌNH ĐỒNG BỘ WEARABLE DATA LAYER API
+        // 2. Thẻ HƯỚNG DẪN KÍCH HOẠT SENSOR BIOACTIVE
+        BioActiveSetupGuideCard()
+
+        // 3. Thẻ 1: CẤU HÌNH ĐỒNG BỘ WEARABLE DATA LAYER API
         OneUiCard(
             cornerRadius = 24.dp,
             onClick = onOpenBluetoothConfig
@@ -291,4 +294,103 @@ fun ReportsAndSettingsScreen(
         )
     }
 
+}
+
+@Composable
+fun BioActiveSetupGuideCard() {
+    var isExpanded by remember { mutableStateOf(false) }
+    val colors = OneUiTheme.colors
+
+    OneUiCard(
+        cornerRadius = 24.dp,
+        onClick = { isExpanded = !isExpanded }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(colors.cardSubtle),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = "⚡", fontSize = 22.sp)
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "Kích hoạt cảm biến BioActive",
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Hướng dẫn Developer Mode trên Galaxy Watch 7",
+                        color = colors.vitalCyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            Text(
+                text = if (isExpanded) "▲" else "▼",
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+        }
+
+        if (isExpanded) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.cardSubtle)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GuideStepItem(number = "1", title = "Mở Cài đặt trên đồng hồ", desc = "Vào Cài đặt ➔ Ứng dụng.")
+                GuideStepItem(number = "2", title = "Tìm dịch vụ cảm biến", desc = "Chọn 'Samsung Health Sensor Service'.")
+                GuideStepItem(number = "3", title = "Mở khóa Developer Mode", desc = "Cuộn xuống mục 'Phiên bản' (Version) và chạm liên tục 10 lần.")
+                GuideStepItem(number = "4", title = "Cấp quyền cho ứng dụng", desc = "Bật Developer mode và chọn cấp quyền cho gói 'com.example.doan1'.")
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "💡 Lưu ý: Khi đo, ngồi thư giãn, đặt cổ tay lên bàn và chạm nhẹ đầu ngón tay vào phím Home (phím trên) trong 30 giây.",
+                color = colors.textMuted,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuideStepItem(number: String, title: String, desc: String) {
+    val colors = OneUiTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(colors.vitalCyan),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text = number, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+            Text(text = title, color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            Text(text = desc, color = colors.textSecondary, fontSize = 11.5.sp, lineHeight = 15.sp)
+        }
+    }
 }
