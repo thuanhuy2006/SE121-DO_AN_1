@@ -66,4 +66,62 @@ class EcgSignalProcessorTest {
         // Tín hiệu phẳng không được kích hoạt nhận diện R-peak giả
         assertEquals(0, beats.size)
     }
+
+    @Test
+    fun testDisplayPointsAlwaysReturns360Points() {
+        val processor = EcgSignalProcessor()
+        assertEquals(360, processor.getDisplayPoints().size)
+
+        for (i in 0 until 200) {
+            processor.processSample(0.5f)
+        }
+        val pointsHalf = processor.getDisplayPoints()
+        assertEquals(360, pointsHalf.size)
+
+        for (i in 0 until 2000) {
+            processor.processSample(0.5f)
+        }
+        val pointsFull = processor.getDisplayPoints()
+        assertEquals(360, pointsFull.size)
+        for (p in pointsFull) {
+            assertTrue("Điểm hiển thị phải trong [0.0, 1.0]", p in 0.0f..1.0f)
+        }
+    }
+
+    @Test
+    fun testBpmRestingHeartRateAccurateNoDoubleCount() {
+        val processor = EcgSignalProcessor()
+        processor.startSessionWaveformRecording()
+
+        // Tạo chu kỳ tim 75 BPM chuẩn (chu kỳ 800 ms = 400 mẫu tại 500 Hz)
+        val cycleSamples = 400
+        val totalCycles = 16 // ~12.8 giây
+
+        for (cycle in 0 until totalCycles) {
+            for (idx in 0 until cycleSamples) {
+                val mv = when (idx) {
+                    in 10..25 -> 0.08f * kotlin.math.sin((idx - 10) / 15.0 * Math.PI).toFloat() // P-wave
+                    in 45..49 -> -0.06f // Q-wave
+                    in 50..62 -> { // Sharp R-peak (+0.75 mV)
+                        val frac = (idx - 50) / 12.0
+                        (0.75 * kotlin.math.sin(frac * Math.PI)).toFloat()
+                    }
+                    in 63..72 -> -0.20f * kotlin.math.sin((idx - 63) / 9.0 * Math.PI).toFloat() // S-wave
+                    in 150..220 -> { // Prominent T-wave (biên độ cao 0.22 mV, cách đỉnh R ~200-300 ms)
+                        val frac = (idx - 150) / 70.0
+                        (0.22 * kotlin.math.sin(frac * Math.PI)).toFloat()
+                    }
+                    else -> 0.0f // Đoạn đẳng điện
+                }
+                processor.processSample(mv)
+            }
+        }
+
+        val estimatedBpm = processor.getEstimatedBpm()
+        val averageBpm = processor.getSessionAverageBpm()
+
+        // Nhịp tim đo được phải nằm ở dải sinh lý 70-80 BPM, tuyệt đối không bị nhân đôi > 120 BPM do sóng T!
+        assertTrue("BPM tức thời phải trong 70..80 BPM (thực tế: $estimatedBpm)", estimatedBpm in 68..82)
+        assertTrue("BPM trung bình phải trong 70..80 BPM (thực tế: $averageBpm)", averageBpm in 68..82)
+    }
 }
