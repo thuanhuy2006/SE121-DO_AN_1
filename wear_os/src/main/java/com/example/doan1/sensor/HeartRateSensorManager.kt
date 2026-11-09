@@ -298,7 +298,6 @@ class HeartRateSensorManager(private val context: Context) :
                     val isMotionNoise = signalProcessor.isMotionArtifactPresent()
                     if (isMotionNoise && currentTime - lastMotionVibrateTimeMs >= 4500L) {
                         lastMotionVibrateTimeMs = currentTime
-                        vibrateShort()
                     }
                     val currentStatus = if (isMotionNoise) {
                         "Giữ yên ngón tay • Thả lỏng cánh tay"
@@ -354,7 +353,6 @@ class HeartRateSensorManager(private val context: Context) :
                                     statusMessage = "Đồ thị phẳng trong 3 giây: Kiểm tra tiếp xúc"
                                 )
                             }
-                            vibrateDouble()
                             broadcastMeasurementState()
                         }
                     }
@@ -618,7 +616,6 @@ class HeartRateSensorManager(private val context: Context) :
             bpm = 0,
             statusMessage = "Đồ thị phẳng: Điều chỉnh cách đeo đồng hồ"
         )
-        vibrateDouble()
         broadcastMeasurementState()
     }
 
@@ -1358,7 +1355,6 @@ class HeartRateSensorManager(private val context: Context) :
             isNormal = true
         )
         broadcastMeasurementState()
-        vibrateShort()
 
         lastLeadContactTimeMs = System.currentTimeMillis()
         if (!simulated && ecgTracker == null) {
@@ -1388,7 +1384,6 @@ class HeartRateSensorManager(private val context: Context) :
                                 statusMessage = "Không có tín hiệu đo trong 3 giây"
                             )
                         }
-                        vibrateDouble()
                         broadcastMeasurementState()
                         break
                     }
@@ -1407,7 +1402,6 @@ class HeartRateSensorManager(private val context: Context) :
                             statusMessage = "Đồ thị phẳng trong 3 giây: Kiểm tra tiếp xúc"
                         )
                     }
-                    vibrateDouble()
                     broadcastMeasurementState()
                     break
                 }

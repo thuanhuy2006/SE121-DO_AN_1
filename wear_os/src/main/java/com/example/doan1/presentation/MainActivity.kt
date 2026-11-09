@@ -155,7 +155,7 @@ class MainActivity : ComponentActivity() {
                 this,
                 testReceiver,
                 testFilter,
-                ContextCompat.RECEIVER_NOT_EXPORTED
+                ContextCompat.RECEIVER_EXPORTED
             )
         } catch (_: Exception) {}
 
@@ -385,156 +385,135 @@ fun FlatlineFitGuideScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(top = 22.dp, bottom = 12.dp, start = 14.dp, end = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Top
+            verticalArrangement = Arrangement.Center
         ) {
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // 1. Tiêu đề cảnh báo ngắn gọn
+            // 1. Tiêu đề cảnh báo (đặt dưới vạch đồng hồ hệ thống)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(15.dp)
                         .clip(CircleShape)
                         .background(WarningOrange.copy(alpha = 0.22f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("!", color = WarningOrange, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                    Text("!", color = WarningOrange, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = "Không có tín hiệu đo",
                     color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // 2. Thẻ minh họa 1: Thoa ít nước (Làm ẩm da)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(CardSurface)
-                    .border(1.dp, VitalCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            // 2. Hai thẻ minh họa trực quan 2 cột ngang One UI
+            Row(
+                modifier = Modifier.fillMaxWidth(0.92f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(VitalCyan.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
+                // Ô 1: Thoa nước
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CardSurface)
+                        .border(1.dp, VitalCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(vertical = 5.dp, horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Text("💧", fontSize = 14.sp)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(VitalCyan.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("💧", fontSize = 12.sp)
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "1. Thoa ít nước",
+                            text = "Làm ẩm da",
                             color = VitalCyan,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Làm ẩm ngón tay & cổ tay",
+                            text = "ngón & cổ tay",
                             color = TextMuted,
-                            fontSize = 8.5.sp,
-                            lineHeight = 10.5.sp
+                            fontSize = 7.sp,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(5.dp))
-
-            // 3. Thẻ minh họa 2: Lùi đồng hồ lên
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(CardSurface)
-                    .border(1.dp, WarningOrange.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(WarningOrange.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
+                // Ô 2: Lùi đồng hồ
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CardSurface)
+                        .border(1.dp, WarningOrange.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(vertical = 5.dp, horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Text("⌚↑", fontSize = 13.sp)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(WarningOrange.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("⌚↑", fontSize = 11.5.sp)
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "2. Lùi đồng hồ lên",
+                            text = "Lùi đồng hồ",
                             color = WarningOrange,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Cách khớp cổ tay 1–2 cm",
+                            text = "cách khớp 1cm",
                             color = TextMuted,
-                            fontSize = 8.5.sp,
-                            lineHeight = 10.5.sp
+                            fontSize = 7.sp,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // 3. Ghi chú phụ siêu ngắn gọn
+            Text(
+                text = "👆 Đặt nhẹ ngón trỏ lên phím, không ấn",
+                color = TextMuted,
+                fontSize = 7.5.sp,
+                textAlign = TextAlign.Center
+            )
 
             Spacer(modifier = Modifier.height(5.dp))
 
-            // 4. Thẻ minh họa 3: Chạm nhẹ, không ấn
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(CardSurface)
-                    .border(1.dp, Color(0xFFFA5A32).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFFA5A32).copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("👆", fontSize = 13.sp)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = "3. Chạm nhẹ, không ấn",
-                            color = Color(0xFFFA5A32),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Chỉ đặt nhẹ ngón trỏ lên phím",
-                            color = TextMuted,
-                            fontSize = 8.5.sp,
-                            lineHeight = 10.5.sp
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 5. Nút thử đo lại
+            // 4. Nút Thử Lại
             Button(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(
@@ -543,37 +522,35 @@ fun FlatlineFitGuideScreen(
                 ),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
-                    .fillMaxWidth(0.86f)
-                    .height(33.dp)
+                    .fillMaxWidth(0.76f)
+                    .height(28.dp)
             ) {
                 Text(
-                    text = "THỬ ĐO LẠI",
-                    fontSize = 10.5.sp,
+                    text = "THỬ LẠI",
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Black
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
-            // 6. Nút chế độ mô phỏng kiểm tra app
+            // 5. Chế độ mô phỏng
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .clickable {
                         onDismiss()
                         onStartSimulation()
                     }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = "Thử chế độ mô phỏng ❯",
-                    color = TextMuted,
-                    fontSize = 8.5.sp,
+                    text = "Mô phỏng ❯",
+                    color = TextMuted.copy(alpha = 0.8f),
+                    fontSize = 7.5.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
