@@ -1,4 +1,4 @@
-package com.example.mobile_app.service
+﻿package com.example.mobile_app.service
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -40,8 +40,9 @@ object EcgWearableListenerNotificationHelper {
             .trim()
         val bpmStr = if (session.avgBpm > 0) "${session.avgBpm} bpm" else "-- bpm"
         val afibAlert = if (session.isAfib) " • ⚠️ Nghi ngờ Rung nhĩ" else ""
+        val sympAlert = if (session.symptoms.isNotEmpty()) " • [${session.symptoms.joinToString(", ")}]" else ""
 
-        return "$cleanLabel • $bpmStr$afibAlert"
+        return "$cleanLabel • $bpmStr$afibAlert$sympAlert"
     }
 
     fun createNotificationChannel(context: Context) {
@@ -149,6 +150,32 @@ class EcgWearableListenerService : WearableListenerService() {
             } catch (e: Exception) {
                 Log.w(TAG, "Lỗi xử lý onMessageReceived background: ${e.message}")
             }
+        } else if (path == "/update_symptoms") {
+            try {
+                val jsonStr = String(event.data, Charsets.UTF_8)
+                if (jsonStr.isNotBlank()) {
+                    val json = JSONObject(jsonStr)
+                    val sessionId = json.optString("sessionId", "")
+                    val sympArray = json.optJSONArray("symptoms")
+                    val newSymptoms = mutableListOf<String>()
+                    if (sympArray != null) {
+                        for (i in 0 until sympArray.length()) {
+                            val s = sympArray.optString(i)
+                            if (s.isNotBlank()) newSymptoms.add(s)
+                        }
+                    }
+                    if (sessionId.isNotBlank()) {
+                        scope.launch {
+                            val currentList = storageManager.loadSessions().map { session ->
+                                if (session.id == sessionId) session.copy(symptoms = newSymptoms) else session
+                            }
+                            storageManager.saveSessions(currentList)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Lỗi cập nhật symptoms background: ${e.message}")
+            }
         }
     }
 
@@ -246,6 +273,14 @@ class EcgWearableListenerService : WearableListenerService() {
                 val sqiScore = json.optInt("sqiScore", 95)
                 val isAfib = json.optBoolean("isAfib", false)
                 val afibProbability = json.optDouble("afibProbability", 0.0).toFloat()
+                val sympJson = json.optJSONArray("symptoms")
+                val symptomsList = mutableListOf<String>()
+                if (sympJson != null) {
+                    for (i in 0 until sympJson.length()) {
+                        val s = sympJson.optString(i)
+                        if (s.isNotBlank()) symptomsList.add(s)
+                    }
+                }
 
                 val sessionRecord = EcgSessionRecord(
                     id = sessionId,
@@ -271,7 +306,8 @@ class EcgWearableListenerService : WearableListenerService() {
                     stressScore = stressScore,
                     sqiScore = sqiScore,
                     isAfib = isAfib,
-                    afibProbability = afibProbability
+                    afibProbability = afibProbability,
+                    symptoms = symptomsList
                 )
 
                 val updatedSessions = (listOf(sessionRecord) + existingSessions)

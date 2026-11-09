@@ -1,4 +1,4 @@
-package com.example.mobile_app.service
+﻿package com.example.mobile_app.service
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -751,6 +751,27 @@ class WearableDataReceiver(private val context: Context) :
             val json = JSONObject(jsonStr)
             val path = json.optString("path", "")
             when {
+                path == "/update_symptoms" -> {
+                    val sessionId = json.optString("sessionId", "")
+                    val sympArray = json.optJSONArray("symptoms")
+                    val newSymptoms = mutableListOf<String>()
+                    if (sympArray != null) {
+                        for (i in 0 until sympArray.length()) {
+                            val s = sympArray.optString(i)
+                            if (s.isNotBlank()) newSymptoms.add(s)
+                        }
+                    }
+                    if (sessionId.isNotBlank()) {
+                        val currentList = _sessionHistory.value.map { session ->
+                            if (session.id == sessionId) session.copy(symptoms = newSymptoms) else session
+                        }
+                        _sessionHistory.value = currentList
+                        scope.launch(Dispatchers.IO) {
+                            storageManager.saveSessions(currentList)
+                        }
+                        addLog("Đã cập nhật triệu chứng cho phiên: ${newSymptoms.joinToString()}")
+                    }
+                }
                 path == "/ecg_session_completed" || json.has("diagnosisLabel") -> {
                     parseCompletedSession(json)
                 }
@@ -893,6 +914,14 @@ class WearableDataReceiver(private val context: Context) :
         val sqiScore = json.optInt("sqiScore", 95)
         val isAfib = json.optBoolean("isAfib", false)
         val afibProbability = json.optDouble("afibProbability", 0.0).toFloat()
+        val sympJson = json.optJSONArray("symptoms")
+        val symptomsList = mutableListOf<String>()
+        if (sympJson != null) {
+            for (i in 0 until sympJson.length()) {
+                val s = sympJson.optString(i)
+                if (s.isNotBlank()) symptomsList.add(s)
+            }
+        }
         val sessionId = json.optString("id", if (json.has("timestamp")) "session_${json.optLong("timestamp")}" else UUID.randomUUID().toString())
 
         val fullWaveJson = json.optJSONArray("fullWaveform")
@@ -955,7 +984,8 @@ class WearableDataReceiver(private val context: Context) :
             stressScore = stressScore,
             sqiScore = sqiScore,
             isAfib = isAfib,
-            afibProbability = afibProbability
+            afibProbability = afibProbability,
+            symptoms = symptomsList
         )
 
         val currentSessions = _sessionHistory.value.toMutableList()

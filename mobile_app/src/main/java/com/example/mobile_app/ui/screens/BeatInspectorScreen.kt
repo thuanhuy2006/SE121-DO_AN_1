@@ -1,4 +1,5 @@
-package com.example.mobile_app.ui.screens
+﻿package com.example.mobile_app.ui.screens
+import com.example.mobile_app.ui.components.SymptomBadgesRow
 
 import com.example.mobile_app.ui.components.OneUiCard
 import com.example.mobile_app.ui.components.OneUiPillBadge
@@ -338,11 +339,48 @@ fun BeatInspectorScreen(
                     ) {
                         Text(text = "Độ tin cậy mô hình 1D-CNN:", color = colors.textMuted, fontSize = 12.sp)
                         Text(
-                            text = "${"%.1f".format(confidence)}%",
+                            text = "%",
                             color = colors.vitalCyan,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+
+                    val symptomsList = session?.symptoms ?: emptyList()
+                    if (symptomsList.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Triệu chứng người dùng báo cáo:",
+                            color = colors.textMuted,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        SymptomBadgesRow(symptoms = symptomsList)
+
+                        val hasChestPainOrDyspnea = symptomsList.any { it.contains("Tức ngực") || it.contains("Đau ngực") || it.contains("Khó thở") }
+                        if (hasChestPainOrDyspnea && (!isNormal || isAfib)) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.alertBg)
+                                    .border(1.dp, colors.alert.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(text = "🚨", fontSize = 14.sp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Ghi nhận triệu chứng tức ngực/khó thở kèm bất thường nhịp tim. Hãy ngồi nghỉ ngơi ngay và tham vấn cơ sở y tế gần nhất.",
+                                    color = colors.alert,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }

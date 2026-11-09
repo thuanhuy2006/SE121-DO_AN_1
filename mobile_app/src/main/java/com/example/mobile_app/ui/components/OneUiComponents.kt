@@ -1,4 +1,4 @@
-package com.example.mobile_app.ui.components
+﻿package com.example.mobile_app.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -276,5 +276,58 @@ fun SettingsGearIcon(color: Color, modifier: Modifier = Modifier.size(22.dp)) {
                 pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5f, 6f), 0f)
             )
         )
+    }
+}
+
+
+/**
+ * Hiển thị danh sách huy hiệu triệu chứng người dùng ghi nhận sau khi đo (Symptom Badges)
+ */
+@Composable
+fun SymptomBadgesRow(
+    symptoms: List<String>,
+    modifier: Modifier = Modifier
+) {
+    if (symptoms.isEmpty()) return
+    val colors = OneUiTheme.colors
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        symptoms.forEach { symptom ->
+            val isUrgent = symptom.contains("Tức ngực") || symptom.contains("Đau ngực") || symptom.contains("Khó thở")
+            val isNone = symptom.contains("Không có triệu chứng")
+            val bg = when {
+                isUrgent -> colors.alertBg
+                isNone -> colors.cardSubtle
+                else -> colors.vitalCyanBg
+            }
+            val textColor = when {
+                isUrgent -> colors.alert
+                isNone -> colors.textSecondary
+                else -> colors.vitalCyan
+            }
+            val icon = when {
+                isUrgent -> "⚠️ "
+                isNone -> "✓ "
+                else -> "🩺 "
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(bg)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = "$icon$symptom",
+                    color = textColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
 }

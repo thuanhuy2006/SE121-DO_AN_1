@@ -1,4 +1,4 @@
-package com.example.mobile_app.ui.screens
+﻿package com.example.mobile_app.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -28,6 +28,7 @@ import com.example.mobile_app.data.DailyHeartSummary
 import com.example.mobile_app.data.EcgSessionRecord
 import com.example.mobile_app.data.LiveEcgPacket
 import com.example.mobile_app.ui.components.OneUiCard
+import com.example.mobile_app.ui.components.SymptomBadgesRow
 import com.example.mobile_app.ui.components.OneUiLargeHeader
 import com.example.mobile_app.ui.components.OneUiPillBadge
 import com.example.mobile_app.ui.components.OneUiPillButton
@@ -234,6 +235,11 @@ private fun LatestSessionReportCard(
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Black
             )
+        }
+
+        if (session.symptoms.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            SymptomBadgesRow(symptoms = session.symptoms)
         }
 
         Spacer(modifier = Modifier.height(10.dp))

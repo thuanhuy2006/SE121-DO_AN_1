@@ -1,4 +1,5 @@
-package com.example.mobile_app.ui.screens
+﻿package com.example.mobile_app.ui.screens
+import com.example.mobile_app.ui.components.SymptomBadgesRow
 
 import com.example.mobile_app.ui.components.OneUiCard
 import com.example.mobile_app.ui.components.OneUiLargeHeader
