@@ -1,4 +1,4 @@
-﻿package com.example.doan1.presentation
+package com.example.doan1.presentation
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -685,11 +685,21 @@ fun EcgSessionResultScreen(
         else -> AlertRed
     }
 
-    // Bỏ hậu tố "(Tham khảo)" khỏi tiêu đề – đã có dòng lưu ý riêng bên dưới
-    val title = result.label
-        .replace(Regex("\\s*\\((N - )?Tham khảo\\)"), "")
-        .trim()
-        .ifBlank { result.label }
+    // Hiển thị trực diện tên chẩn đoán súc tích (Nhịp xoang bình thường / Ngoại tâm thu thất / ...)
+    val displayTitle = when {
+        isInconclusive -> "Không thể kết luận"
+        result.aamiClass == "AF" || result.label.contains("rung nhĩ", ignoreCase = true) -> "Nghi ngờ Rung nhĩ"
+        result.aamiClass == "V" || result.label.contains("ngoại tâm thu thất", ignoreCase = true) || result.label.contains("sớm thất", ignoreCase = true) -> "Ngoại tâm thu thất"
+        result.aamiClass == "S" || result.label.contains("ngoại tâm thu trên thất", ignoreCase = true) || result.label.contains("sớm trên thất", ignoreCase = true) -> "Ngoại tâm thu trên thất"
+        result.aamiClass == "F" || result.label.contains("hợp nhất", ignoreCase = true) -> "Nhịp hợp nhất"
+        result.label.contains("chậm", ignoreCase = true) -> "Nhịp tim chậm"
+        result.label.contains("nhanh", ignoreCase = true) -> "Nhịp tim nhanh"
+        isNormal -> "Nhịp xoang bình thường"
+        else -> result.label
+            .replace(Regex("\\s*\\([^)]*\\)"), "")
+            .trim()
+            .ifBlank { "Nhịp xoang bình thường" }
+    }
 
     Box(
         modifier = Modifier
@@ -701,14 +711,14 @@ fun EcgSessionResultScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                .padding(start = 14.dp, top = 38.dp, end = 14.dp, bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Top
         ) {
             // 1. Biểu tượng trạng thái
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(statusColor.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
@@ -716,19 +726,19 @@ fun EcgSessionResultScreen(
                 Text(
                     text = if (isInconclusive) "!" else "♥",
                     color = statusColor,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-            // 2. Kết luận
+            // 2. Kết luận chính (Gọn gàng, không ghi chú nhóm N hay Tham khảo)
             Text(
-                text = title,
+                text = displayTitle,
                 color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 lineHeight = 18.sp,
                 maxLines = 2
@@ -736,85 +746,88 @@ fun EcgSessionResultScreen(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // 3. Nhịp tim trung bình
-            Row(verticalAlignment = Alignment.Bottom) {
+            // 3. Số BPM ở bên dưới
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.Center
+            ) {
                 Text(
                     text = if (heartRateData.bpm > 0) "${heartRateData.bpm}" else "--",
                     color = statusColor,
-                    fontSize = 30.sp,
+                    fontSize = 32.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(modifier = Modifier.width(3.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "bpm",
+                    text = "BPM",
                     color = TextMuted,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
             }
 
-            // 3.5 Chỉ số sàng lọc Rung nhĩ (AFib)
+            // 3.5. Chỉ số Rung nhĩ (AFib) ở dưới BPM
             val afib = heartRateData.afibResult
-            if (afib != null && afib.isValid) {
-                val isAfibDetected = afib.isAfib
-                val afibColor = if (isAfibDetected) AlertRed else HealthyGreen
-                val afibText = if (isAfibDetected) "⚠️ Nghi ngờ Rung nhĩ" else "✓ AFib: Âm tính"
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(afibColor.copy(alpha = 0.2f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = afibText,
-                        color = afibColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+            val isAfibDetected = !isInconclusive && ((afib != null && afib.isValid && afib.isAfib) || result.aamiClass == "AF")
+            val afibColor = when {
+                isInconclusive -> WarningOrange
+                isAfibDetected -> AlertRed
+                else -> HealthyGreen
+            }
+            val afibText = when {
+                isInconclusive -> "Rung nhĩ: Không xác định"
+                isAfibDetected -> "⚠️ Nghi ngờ Rung nhĩ"
+                else -> "✓ Rung nhĩ: Âm tính"
             }
 
-            // 4. Lưu ý an toàn (không khẳng định chẩn đoán)
-            Text(
-                text = "Chỉ mang tính tham khảo",
-                color = TextMuted,
-                fontSize = 10.sp,
-                textAlign = TextAlign.Center
-            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(afibColor.copy(alpha = 0.18f))
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = afibText,
+                    color = afibColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // 4.5. Ghi nhận triệu chứng sau đo (Symptom Logging)
+            // 4. Ghi nhận triệu chứng sau đo (Symptom Logging)
             Text(
                 text = "Triệu chứng lúc này:",
                 color = Color.White,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             SymptomSelectorSection(
                 onSymptomsChanged = onSymptomsChanged
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // 5. Hành động
+            // 5. Nút Đo lại
             Button(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF202124),
+                    containerColor = Color(0xFF2C3240),
                     contentColor = Color.White
                 ),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
-                    .fillMaxWidth(0.7f)
+                    .fillMaxWidth(0.78f)
                     .height(36.dp)
             ) {
                 Text(
                     text = "Đo lại",
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.fillMaxWidth(),
+                    fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
             }
@@ -966,16 +979,6 @@ fun HeartRatePreview() {
 fun SymptomSelectorSection(
     onSymptomsChanged: (List<String>) -> Unit
 ) {
-    val symptomsList = remember {
-        listOf(
-            "Không có triệu chứng",
-            "Đánh trống ngực",
-            "Mệt mỏi",
-            "Chóng mặt",
-            "Khó thở",
-            "Tức ngực"
-        )
-    }
     var selectedSymptoms by remember { mutableStateOf(setOf<String>()) }
 
     fun toggleSymptom(symptom: String) {
@@ -1000,37 +1003,93 @@ fun SymptomSelectorSection(
     }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth(0.92f),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        symptomsList.chunked(2).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
-            ) {
-                rowItems.forEach { item ->
-                    val isSelected = selectedSymptoms.contains(item)
-                    val bg = if (isSelected) VitalCyan else Color(0xFF1E2638)
-                    val textColor = if (isSelected) Color.Black else Color(0xFFD0D6E2)
+        // Hàng 1: Không có triệu chứng (full width nổi bật)
+        SymptomChipItem(
+            text = "Không có triệu chứng",
+            isSelected = selectedSymptoms.contains("Không có triệu chứng"),
+            onClick = { toggleSymptom("Không có triệu chứng") },
+            modifier = Modifier.fillMaxWidth()
+        )
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(bg)
-                            .clickable { toggleSymptom(item) }
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = item,
-                            color = textColor,
-                            fontSize = 9.5.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                        )
-                    }
-                }
-            }
+        // Hàng 2: 2 cột bằng nhau (Hồi hộp & Tức ngực)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            SymptomChipItem(
+                text = "Hồi hộp",
+                isSelected = selectedSymptoms.contains("Hồi hộp") || selectedSymptoms.contains("Đánh trống ngực"),
+                onClick = { toggleSymptom("Hồi hộp") },
+                modifier = Modifier.weight(1f)
+            )
+            SymptomChipItem(
+                text = "Tức ngực",
+                isSelected = selectedSymptoms.contains("Tức ngực"),
+                onClick = { toggleSymptom("Tức ngực") },
+                modifier = Modifier.weight(1f)
+            )
         }
+
+        // Hàng 3: 2 cột bằng nhau (Khó thở & Chóng mặt)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            SymptomChipItem(
+                text = "Khó thở",
+                isSelected = selectedSymptoms.contains("Khó thở"),
+                onClick = { toggleSymptom("Khó thở") },
+                modifier = Modifier.weight(1f)
+            )
+            SymptomChipItem(
+                text = "Chóng mặt",
+                isSelected = selectedSymptoms.contains("Chóng mặt"),
+                onClick = { toggleSymptom("Chóng mặt") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Hàng 4: Mệt mỏi (full width cân đối)
+        SymptomChipItem(
+            text = "Mệt mỏi",
+            isSelected = selectedSymptoms.contains("Mệt mỏi"),
+            onClick = { toggleSymptom("Mệt mỏi") },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun SymptomChipItem(
+    text: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bg = if (isSelected) VitalCyan else Color(0xFF1E2638)
+    val textColor = if (isSelected) Color.Black else Color(0xFFD0D6E2)
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = textColor,
+            fontSize = 9.sp,
+            lineHeight = 11.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            softWrap = true
+        )
     }
 }

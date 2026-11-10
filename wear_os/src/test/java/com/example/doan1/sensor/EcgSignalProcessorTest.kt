@@ -124,4 +124,51 @@ class EcgSignalProcessorTest {
         assertTrue("BPM tức thời phải trong 70..80 BPM (thực tế: $estimatedBpm)", estimatedBpm in 68..82)
         assertTrue("BPM trung bình phải trong 70..80 BPM (thực tế: $averageBpm)", averageBpm in 68..82)
     }
+
+    @Test
+    fun testEmgNoiseAndMotionArtifactRejection() {
+        val processor = EcgSignalProcessor()
+        processor.startSessionWaveformRecording()
+
+        // 75 BPM chuẩn (chu kỳ 800 ms = 400 mẫu tại 500 Hz), kèm nhiễu run ngón tay tần số 30 Hz (biên độ 0.14 mV)
+        val cycleSamples = 400
+        val totalCycles = 20
+
+        for (cycle in 0 until totalCycles) {
+            for (idx in 0 until cycleSamples) {
+                // Nhiễu run cơ tay 30 Hz đặc trưng trên nút Home
+                val emgNoise = 0.14f * kotlin.math.sin(2.0 * Math.PI * 30.0 * idx / 500.0).toFloat()
+                val mv = when (idx) {
+                    in 10..30 -> 0.10f * kotlin.math.sin((idx - 10) / 20.0 * Math.PI).toFloat() // Sóng P
+                    in 45..49 -> -0.06f
+                    in 50..62 -> {
+                        val frac = (idx - 50) / 12.0
+                        (0.75 * kotlin.math.sin(frac * Math.PI)).toFloat() // Đỉnh R
+                    }
+                    in 63..72 -> -0.20f * kotlin.math.sin((idx - 63) / 9.0 * Math.PI).toFloat()
+                    in 150..220 -> {
+                        val frac = (idx - 150) / 70.0
+                        (0.18 * kotlin.math.sin(frac * Math.PI)).toFloat() // Sóng T
+                    }
+                    else -> 0.0f
+                } + emgNoise
+                processor.processSample(mv)
+            }
+        }
+
+        val intervals = processor.getSessionRrIntervals()
+        val features = processor.getRrFeatures()
+        println("EMG TEST INTERVALS: $intervals")
+        println("EMG TEST FEATURES: ${features?.contentToString()}")
+
+        // Các khoảng R-R không được bị chẻ thành các khoảng ngắn bất thường < 600ms do nhiễu run tay
+        assertTrue("Số khoảng R-R phải >= 15 (thực tế: ${intervals.size})", intervals.size >= 15)
+        for (rr in intervals) {
+            assertTrue("Khoảng R-R không được bị chẻ nhỏ bởi nhiễu 30Hz: $rr", rr in 450..950)
+        }
+        assertNotNull(features)
+        // SDNN của nhịp 75 BPM có nhiễu run tay phải < 50 ms (không bị vỡ thành AFib > 100 ms)
+        val sdnn = features!![1]
+        assertTrue("SDNN phải nhỏ hơn 50ms khi chỉ có nhiễu cơ tay (thực tế: $sdnn)", sdnn < 50.0f)
+    }
 }

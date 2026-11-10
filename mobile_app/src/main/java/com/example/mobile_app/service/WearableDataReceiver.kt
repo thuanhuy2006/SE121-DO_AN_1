@@ -1,4 +1,4 @@
-﻿package com.example.mobile_app.service
+package com.example.mobile_app.service
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -199,7 +199,7 @@ class WearableDataReceiver(private val context: Context) :
             normalRatioPercent = kotlin.math.round(normalRatio * 10f) / 10f,
             pvcCount = totalV,
             svebCount = totalS,
-            afibEpisodeCount = totalF,
+            afibEpisodeCount = sessions.count { it.isAfib },
             hourlyBpmTrend = if (hourlyTrend.size >= 2) hourlyTrend else listOf("08h" to avgBpm.coerceAtLeast(68), "12h" to maxBpm.coerceAtLeast(75))
         )
     }

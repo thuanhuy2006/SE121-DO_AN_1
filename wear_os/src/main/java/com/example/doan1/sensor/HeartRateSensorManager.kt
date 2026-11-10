@@ -1,4 +1,4 @@
-﻿package com.example.doan1.sensor
+package com.example.doan1.sensor
 
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
@@ -1579,76 +1579,79 @@ class HeartRateSensorManager(private val context: Context) :
         val afibRes = afibClassifier.classify(rrFeatures)
         val noiseRatio = signalProcessor.getNoiseRatioInSession()
 
+        val normalCount = classCounts[0]
+        val normalRatio = if (evaluatedCount > 0) normalCount.toFloat() / evaluatedCount else 1.0f
+
         if (evaluatedCount < 5 || noiseRatio >= 0.35f) {
             finalClassId = 0
             finalAami = "I"
-            finalLabel = "Không thể kết luận (Nhiễu tín hiệu)"
+            finalLabel = "Không thể kết luận"
             simpleDesc = if (noiseRatio >= 0.35f)
                 "Tín hiệu bị nhiễu do cử động hoặc rung tay trong quá trình đo."
             else
                 "Chưa trích xuất đủ nhịp QRS rõ ràng do tiếp xúc điện cực kém."
             advice = "Tựa cẳng tay lên bàn phẳng, giữ ngón tay yên trên nút Home và thử đo lại."
             isNormalSession = false
-        } else if (afibRes.isValid && afibRes.isAfib) {
+        } else if (afibRes.isValid && afibRes.isAfib && normalRatio < 0.85f) {
             finalClassId = 0
             finalAami = "AF"
-            finalLabel = "Dấu hiệu nghi rung nhĩ (Tham khảo)"
+            finalLabel = "Nghi ngờ Rung nhĩ"
             simpleDesc = "Phát hiện nhịp tim không đều hoàn toàn (khoảng cách R-R biến thiên hỗn loạn, độ tin cậy " + "%.1f".format(afibRes.probability * 100) + "%)."
             advice = "Dấu hiệu nghi rung nhĩ (AFib) chỉ mang tính sàng lọc tham khảo, không khẳng định bệnh lý. Bạn nên nghỉ ngơi và đi khám chuyên khoa tim mạch."
             isNormalSession = false
         } else if (pvcCount >= 3 || (evaluatedCount >= 10 && pvcCount.toFloat() / evaluatedCount >= 0.10f)) {
             finalClassId = 2
             finalAami = "V"
-            finalLabel = "Gợi ý nhịp sớm thất (Nhóm V - Tham khảo)"
+            finalLabel = "Ngoại tâm thu thất"
             simpleDesc = "Ghi nhận $pvcCount/$evaluatedCount nhịp có hình thái gợi ý ngoại tâm thu thất (PVC)."
             advice = "Kết quả chỉ mang tính sàng lọc tham khảo. Nên nghỉ ngơi và tham vấn bác sĩ chuyên khoa tim mạch."
             isNormalSession = false
         } else if (svebCount >= 3 || (evaluatedCount >= 10 && svebCount.toFloat() / evaluatedCount >= 0.10f)) {
             finalClassId = 1
             finalAami = "S"
-            finalLabel = "Gợi ý nhịp sớm trên thất (Nhóm S - Tham khảo)"
+            finalLabel = "Ngoại tâm thu trên thất"
             simpleDesc = "Ghi nhận $svebCount/$evaluatedCount nhịp có hình thái gợi ý nhịp sớm trên thất (SVEB)."
             advice = "Kết quả chỉ mang tính sàng lọc tham khảo. Hãy nghỉ ngơi thư giãn và tham khảo ý kiến bác sĩ nếu cần."
             isNormalSession = false
         } else if (fusionCount >= 3) {
             finalClassId = 3
             finalAami = "F"
-            finalLabel = "Gợi ý nhịp hợp nhất (Nhóm F - Tham khảo)"
+            finalLabel = "Nhịp hợp nhất"
             simpleDesc = "Ghi nhận $fusionCount/$evaluatedCount nhịp có dạng sóng giao thoa (Fusion)."
             advice = "Kết quả mang tính tham khảo kỹ thuật. Giữ yên tư thế và đo lại hoặc hỏi ý kiến bác sĩ."
             isNormalSession = false
         } else if (unknownCount.toFloat() / evaluatedCount >= 0.50f) {
             finalClassId = 0
             finalAami = "I"
-            finalLabel = "Không thể kết luận (Nhiễu hình thái)"
+            finalLabel = "Không thể kết luận"
             simpleDesc = "Hơn 50% số nhịp bị biến dạng hoặc không rõ phức hợp QRS chuẩn."
             advice = "Vui lòng làm sạch ngón tay, tựa tay lên mặt phẳng và thử đo lại."
             isNormalSession = false
         } else if (avgBpm in 30..49) {
             finalClassId = 0
             finalAami = "N"
-            finalLabel = "Nhịp tim chậm (Tham khảo)"
+            finalLabel = "Nhịp tim chậm"
             simpleDesc = "Nhịp tim trung bình $avgBpm BPM thấp hơn mức sinh lý thông thường khi nghỉ ngơi (< 50 BPM)."
             advice = "Nếu bạn không phải vận động viên thể thao và cảm thấy mệt mỏi, hãy tham khảo ý kiến bác sĩ."
             isNormalSession = false
         } else if (avgBpm >= 115) {
             finalClassId = 0
             finalAami = "N"
-            finalLabel = "Nhịp tim nhanh (Tham khảo)"
+            finalLabel = "Nhịp tim nhanh"
             simpleDesc = "Nhịp tim trung bình $avgBpm BPM cao hơn mức bình thường khi nghỉ ngơi (> 110 BPM)."
             advice = "Hãy ngồi thư giãn, hít thở sâu và đo lại sau vài phút nghỉ ngơi."
             isNormalSession = false
         } else if (pvcCount in 1..2) {
             finalClassId = 0
             finalAami = "N"
-            finalLabel = "Nhịp xoang (Có $pvcCount nhịp phụ đơn lẻ)"
+            finalLabel = "Nhịp xoang (Vài nhịp phụ đơn lẻ)"
             simpleDesc = "Đa số nhịp đều đặn thuộc nhóm N, ghi nhận $pvcCount nhịp sớm rải rác (Tham khảo)."
             advice = "Kết quả sàng lọc tham khảo trên đạo trình Lead I, không thay thế chẩn đoán y khoa."
             isNormalSession = true
         } else {
             finalClassId = 0
             finalAami = "N"
-            finalLabel = "Nhịp xoang ổn định (Nhóm N - Tham khảo)"
+            finalLabel = "Nhịp xoang bình thường"
             simpleDesc = "Hình thái phức hợp QRS ổn định trong 30 giây đo theo phân loại AAMI."
             advice = "Kết quả chỉ mang tính tham khảo sàng lọc, không thay thế thiết bị điện tim y tế 12 đạo trình."
             isNormalSession = true

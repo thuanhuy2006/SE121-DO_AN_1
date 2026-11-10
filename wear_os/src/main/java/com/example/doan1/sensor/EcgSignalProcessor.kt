@@ -442,11 +442,11 @@ class EcgSignalProcessor(
         }
 
         val minDeviationRequired = if (isTWaveZone) {
-            // Trong vùng sóng T, biên độ phải vượt ít nhất 75% đỉnh QRS trước đó và >= 0.18 mV
-            max(0.18f, lastPeakDeviation * 0.75f)
+            // Trong vùng sóng T, biên độ phải vượt ít nhất 75% đỉnh QRS trước đó và >= 0.22 mV
+            max(0.22f, lastPeakDeviation * 0.75f)
         } else {
-            // Ngoài vùng sóng T: Ngưỡng biên độ lệch tối thiểu >= 0.11 mV
-            max(0.11f, lastPeakDeviation * 0.40f)
+            // Ngoài vùng sóng T: Ngưỡng biên độ lệch tối thiểu >= 0.18 mV (hoặc 50% đỉnh trước) để miễn nhiễm với sóng P và nhiễu run cơ
+            max(0.18f, lastPeakDeviation * 0.50f)
         }
 
         if (mwi > currentEnergyThresh) {
@@ -485,11 +485,11 @@ class EcgSignalProcessor(
                     // Khoảng RR sinh lý hợp lệ: 400 ms (150 BPM) đến 2000 ms (30 BPM)
                     if (interval in 400..2000) {
                         // Kiểm tra bảo vệ chống Double-Counting:
-                        // Nếu đã có lịch sử RR và khoảng này đột ngột ngắn < 55% trung vị trước đó (dấu hiệu điển hình của việc bắt nhầm sóng T)
+                        // Nếu đã có lịch sử RR và khoảng này đột ngột ngắn < 60% trung vị trước đó (dấu hiệu điển hình của việc bắt nhầm sóng T/P)
                         val isLikelyDoubleCount = if (rrIntervals.size >= 3) {
                             val sortedPrev = rrIntervals.sorted()
                             val prevMedian = sortedPrev[sortedPrev.size / 2]
-                            prevMedian >= 600 && interval < (prevMedian * 0.55).toLong()
+                            prevMedian >= 500 && interval < (prevMedian * 0.60).toLong()
                         } else {
                             false
                         }
@@ -523,12 +523,14 @@ class EcgSignalProcessor(
                 flatlineSampleCounter = 0
                 isFlatlineDetected = false
             } else {
-                // Năng lượng vượt nhưng biên độ không đạt chuẩn (ví dụ sóng T hoặc nhiễu): cập nhật noise energy
-                runningNoiseEnergy = (runningNoiseEnergy * 0.99f + clampedMwi * 0.01f).coerceIn(0.0005f, 0.015f)
+                // Năng lượng vượt nhưng biên độ không đạt chuẩn (ví dụ sóng T hoặc nhiễu): cập nhật noise energy với giới hạn an toàn
+                val maxNoise = min(0.008f, runningPeakEnergy * 0.45f)
+                runningNoiseEnergy = (runningNoiseEnergy * 0.99f + clampedMwi * 0.01f).coerceIn(0.0005f, maxNoise)
             }
         } else {
             // Cập nhật nền năng lượng nhiễu / sóng T chậm rãi với giá trị clampedMwi an toàn
-            runningNoiseEnergy = (runningNoiseEnergy * 0.995f + clampedMwi * 0.005f).coerceIn(0.0005f, 0.015f)
+            val maxNoise = min(0.008f, runningPeakEnergy * 0.45f)
+            runningNoiseEnergy = (runningNoiseEnergy * 0.995f + clampedMwi * 0.005f).coerceIn(0.0005f, maxNoise)
             if (sampleBasedTimeSinceLastMs > 2200L) {
                 // Nếu quá 2.2s không thấy đỉnh, hạ dần ngưỡng peak để nhạy hơn
                 runningPeakEnergy = max(0.005f, runningPeakEnergy * 0.98f)
@@ -838,7 +840,22 @@ class EcgSignalProcessor(
      */
     @Synchronized
     fun getRrFeatures(): FloatArray? {
-        return AfibFeatureExtractor.extractFeatures(sessionRrIntervals)
+        val raw = sessionRrIntervals
+        if (raw.size < AfibFeatureExtractor.MIN_RR_COUNT) return null
+
+        // Lọc khử ngoại lai đột biến đơn lẻ (Spike rejection) trước khi trích xuất đặc trưng AFib:
+        // Loại trừ các khoảng R-R bất thường do gián đoạn tiếp xúc điện cực ngón tay
+        val sorted = raw.sorted()
+        val median = sorted[sorted.size / 2]
+        val sanitized = ArrayList<Long>(raw.size)
+        for (v in raw) {
+            if (v < median * 0.55 || v > median * 1.85) {
+                sanitized.add(v.coerceIn((median * 0.65).toLong(), (median * 1.50).toLong()))
+            } else {
+                sanitized.add(v)
+            }
+        }
+        return AfibFeatureExtractor.extractFeatures(sanitized)
     }
 
     @Synchronized

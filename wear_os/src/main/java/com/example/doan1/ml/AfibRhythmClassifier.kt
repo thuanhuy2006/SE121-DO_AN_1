@@ -29,8 +29,8 @@ class AfibRhythmClassifier(
     companion object {
         private const val TAG = "AfibClassifier"
         const val NUM_FEATURES = 12
-        // Ngưỡng quyết định mặc định (được tối ưu để đạt Specificity >= 92% trên tập test inter-patient)
-        const val DEFAULT_THRESHOLD = 0.50f
+        // Ngưỡng quyết định mặc định (nâng lên 0.75f để triệt tiêu dương tính giả trên thiết bị đeo Lead I)
+        const val DEFAULT_THRESHOLD = 0.75f
     }
 
     private var interpreter: Interpreter? = null
