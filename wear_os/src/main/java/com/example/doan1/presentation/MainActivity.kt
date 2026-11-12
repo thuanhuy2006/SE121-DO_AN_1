@@ -703,6 +703,7 @@ fun EcgSessionResultScreen(
     onSymptomsChanged: (List<String>) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val scrollState = rememberScrollState()
     val isQuickBpmMode = heartRateData.activeModelId == "quick_heart_rate"
     val bpm = heartRateData.bpm
     val bpmColor = when {
@@ -798,20 +799,40 @@ fun EcgSessionResultScreen(
     } else {
         // UI CHUẨN ECG 30S CHO CÁC MODEL CHẨN ĐOÁN (ECG 1D-CNN, Tiny-CNN, SQI):
         val isInconclusive = result.aamiClass == "I" || result.label.contains("Không thể kết luận")
-        val isNormal = result.isNormal && !isInconclusive
+        val afib = heartRateData.afibResult
+        val isAfibDetected = !isInconclusive && ((afib != null && afib.isValid && afib.isAfib) || result.aamiClass == "AF")
+        val isNormal = result.isNormal && !isInconclusive && !isAfibDetected
+
         val statusColor = when {
             isInconclusive -> WarningOrange
             isNormal -> HealthyGreen
             else -> AlertRed
         }
+
+        // 1. Chỉ hiển thị 1 kết luận duy nhất, loại bỏ trùng lặp 2 cái "Nghi ngờ Rung nhĩ"
         val displayTitle = when {
             isInconclusive -> "Không thể kết luận"
-            result.aamiClass == "AF" || result.label.contains("rung nhĩ", ignoreCase = true) -> "Nghi ngờ Rung nhĩ"
+            isAfibDetected -> "Nghi ngờ Rung nhĩ"
             result.aamiClass == "V" || result.label.contains("ngoại tâm thu thất", ignoreCase = true) || result.label.contains("sớm thất", ignoreCase = true) -> "Ngoại tâm thu thất"
             result.aamiClass == "S" || result.label.contains("ngoại tâm thu trên thất", ignoreCase = true) || result.label.contains("sớm trên thất", ignoreCase = true) -> "Ngoại tâm thu trên thất"
             result.aamiClass == "F" || result.label.contains("hợp nhất", ignoreCase = true) -> "Nhịp hợp nhất"
             isNormal -> "Nhịp xoang bình thường"
             else -> result.label.replace(Regex("\\s*\\([^)]*\\)"), "").trim().ifBlank { "Nhịp xoang bình thường" }
+        }
+
+        // Quản lý trạng thái triệu chứng: mặc định không có triệu chứng (sáng xanh)
+        var isEditingSymptoms by remember { mutableStateOf(false) }
+        var selectedSymptoms by remember { mutableStateOf(setOf<String>()) }
+
+        fun toggleSymptom(sym: String) {
+            val updated = selectedSymptoms.toMutableSet()
+            if (sym == "Không có triệu chứng") {
+                updated.clear()
+            } else {
+                if (updated.contains(sym)) updated.remove(sym) else updated.add(sym)
+            }
+            selectedSymptoms = updated
+            onSymptomsChanged(if (updated.isEmpty()) listOf("Không có triệu chứng") else updated.toList())
         }
 
         Box(
@@ -823,10 +844,12 @@ fun EcgSessionResultScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 14.dp, top = 28.dp, end = 14.dp, bottom = 20.dp),
+                    .verticalScroll(scrollState)
+                    .padding(start = 14.dp, top = 26.dp, end = 14.dp, bottom = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                verticalArrangement = Arrangement.Top
             ) {
+                // Biểu tượng trạng thái
                 Box(
                     modifier = Modifier
                         .size(24.dp)
@@ -844,6 +867,7 @@ fun EcgSessionResultScreen(
 
                 Spacer(modifier = Modifier.height(3.dp))
 
+                // Kết luận chẩn đoán duy nhất (Không trùng lặp AFib)
                 Text(
                     text = displayTitle,
                     color = Color.White,
@@ -856,6 +880,7 @@ fun EcgSessionResultScreen(
 
                 Spacer(modifier = Modifier.height(2.dp))
 
+                // Số nhịp tim BPM
                 Row(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.Center
@@ -876,8 +901,127 @@ fun EcgSessionResultScreen(
                     )
                 }
 
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 2. Phần Triệu chứng lúc này: nếu không có thì để "Không có" (sáng xanh), có thì chỉ hiện cái đó
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "Triệu chứng:",
+                        color = TextMuted,
+                        fontSize = 10.5.sp
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (isEditingSymptoms) "✕ Đóng" else "✎ Thay đổi",
+                        color = VitalCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { isEditingSymptoms = !isEditingSymptoms }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                if (isEditingSymptoms) {
+                    // Khi mở chọn triệu chứng
+                    Column(
+                        modifier = Modifier.fillMaxWidth(0.92f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        SymptomChipItem(
+                            text = "Không có triệu chứng",
+                            isSelected = selectedSymptoms.isEmpty(),
+                            onClick = { 
+                                toggleSymptom("Không có triệu chứng")
+                                isEditingSymptoms = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SymptomChipItem(
+                                text = "Hồi hộp",
+                                isSelected = selectedSymptoms.contains("Hồi hộp"),
+                                onClick = { toggleSymptom("Hồi hộp") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SymptomChipItem(
+                                text = "Mệt mỏi",
+                                isSelected = selectedSymptoms.contains("Mệt mỏi"),
+                                onClick = { toggleSymptom("Mệt mỏi") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SymptomChipItem(
+                                text = "Tức ngực",
+                                isSelected = selectedSymptoms.contains("Tức ngực"),
+                                onClick = { toggleSymptom("Tức ngực") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SymptomChipItem(
+                                text = "Chóng mặt",
+                                isSelected = selectedSymptoms.contains("Chóng mặt"),
+                                onClick = { toggleSymptom("Chóng mặt") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                } else {
+                    // Mặc định hoặc sau khi chọn: Chỉ hiện đúng triệu chứng đó
+                    if (selectedSymptoms.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(HealthyGreen.copy(alpha = 0.18f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "✓ Không có",
+                                color = HealthyGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            selectedSymptoms.forEach { sym ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(WarningOrange.copy(alpha = 0.18f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = sym,
+                                        color = WarningOrange,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(10.dp))
 
+                // 3. Nút Đo lại (Giữ nguyên)
                 Button(
                     onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(
