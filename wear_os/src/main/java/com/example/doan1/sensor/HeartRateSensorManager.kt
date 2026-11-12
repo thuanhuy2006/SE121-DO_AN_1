@@ -154,7 +154,7 @@ class HeartRateSensorManager(private val context: Context) :
             isSensorAvailable = true,
             isOffBody = false,
             bpm = 0,
-            statusMessage = "Sẵn sàng đo ECG",
+            statusMessage = if (classifier.activeModelId == "quick_heart_rate") "Sẵn sàng đo nhịp tim nhanh" else "Sẵn sàng đo ECG",
             activeModelId = classifier.activeModelId,
             activeModelName = classifier.activeModelName
         )
@@ -226,7 +226,9 @@ class HeartRateSensorManager(private val context: Context) :
         override fun onConnectionSuccess() {
             Log.i(TAG, "Samsung HealthTrackingService kết nối THÀNH CÔNG!")
             isSamsungServiceConnected = true
-            startSamsungEcgTracker()
+            if (classifier.activeModelId != "quick_heart_rate" && _heartRateData.value.activeModelId != "quick_heart_rate") {
+                startSamsungEcgTracker()
+            }
         }
 
         override fun onConnectionEnded() {
@@ -255,6 +257,10 @@ class HeartRateSensorManager(private val context: Context) :
 
     private val samsungEcgListener = object : HealthTracker.TrackerEventListener {
         override fun onDataReceived(dataPoints: List<DataPoint>) {
+            // NẾU ĐANG Ở MODEL ĐO NHỊP TIM NHANH (QUICK BPM) -> HOÀN TOÀN BỎ QUA ECG SENSOR
+            if (classifier.activeModelId == "quick_heart_rate" || _heartRateData.value.activeModelId == "quick_heart_rate") {
+                return
+            }
             if (_heartRateData.value.isSessionCompleted) {
                 return
             }
@@ -512,6 +518,7 @@ class HeartRateSensorManager(private val context: Context) :
             repeat(maxPoints) { fallbackBuffer.add(0.5f) }
             _waveformPoints.value = fallbackBuffer.toList()
         }
+        val isQuick = _heartRateData.value.activeModelId == "quick_heart_rate"
         _heartRateData.value = _heartRateData.value.copy(
             isSessionCompleted = false,
             isPoorFitOrFlatline = false,
@@ -520,8 +527,8 @@ class HeartRateSensorManager(private val context: Context) :
             sessionElapsedSeconds = 0,
             bpm = 0,
             totalBeatsAnalyzed = 0,
-            isEcgLeadContact = false,
-            statusMessage = "Sẵn sàng đo ECG",
+            isEcgLeadContact = isQuick,
+            statusMessage = if (isQuick) "Sẵn sàng đo nhịp tim nhanh" else "Sẵn sàng đo ECG",
             hrvResult = null,
             afibResult = null,
             classCounts = listOf(0, 0, 0, 0, 0),
@@ -702,19 +709,24 @@ class HeartRateSensorManager(private val context: Context) :
         startDataLayerBridgeServers()
         refreshConnectedNodes()
 
+        val isQuick = _heartRateData.value.activeModelId == "quick_heart_rate" || classifier.activeModelId == "quick_heart_rate"
         _heartRateData.value = _heartRateData.value.copy(
             isMeasuring = true,
             isSimulated = false,
             isOffBody = false,
-            isEcgLeadContact = false,
+            isEcgLeadContact = isQuick,
             bpm = 0,
-            statusMessage = "Sẵn sàng đo ECG"
+            statusMessage = if (isQuick) "Sẵn sàng đo nhịp tim nhanh" else "Sẵn sàng đo ECG"
         )
 
-        connectSamsungHealthService()
+        if (!isQuick) {
+            connectSamsungHealthService()
+        }
         startStandardSensors()
-        startWatchdog()
-        startInferenceLoop()
+        if (!isQuick) {
+            startWatchdog()
+            startInferenceLoop()
+        }
         broadcastMeasurementState()
     }
 
@@ -774,6 +786,11 @@ class HeartRateSensorManager(private val context: Context) :
     }
 
     private fun startSamsungEcgTracker() {
+        if (classifier.activeModelId == "quick_heart_rate" || _heartRateData.value.activeModelId == "quick_heart_rate") {
+            Log.i(TAG, "Đang ở chế độ Đo nhịp tim nhanh (Quick BPM) -> Không kích hoạt BioActive ECG Tracker")
+            stopSamsungEcgTracker()
+            return
+        }
         val service = healthTrackingService ?: return
         try {
             stopSamsungEcgTracker()
@@ -1075,6 +1092,9 @@ class HeartRateSensorManager(private val context: Context) :
         watchdogJob = scope.launch {
             while (isActive) {
                 delay(1000)
+                if (_heartRateData.value.activeModelId == "quick_heart_rate" || classifier.activeModelId == "quick_heart_rate") {
+                    continue
+                }
                 val isBioActive = _heartRateData.value.isSamsungBioActiveActive
                 if (!_heartRateData.value.isSimulated && _heartRateData.value.isMeasuring && isBioActive) {
                     val timeSinceContact = System.currentTimeMillis() - lastLeadContactTimeMs
@@ -1236,6 +1256,10 @@ class HeartRateSensorManager(private val context: Context) :
         inferenceJob = scope.launch {
             while (isActive) {
                 val hrData = _heartRateData.value
+                if (hrData.activeModelId == "quick_heart_rate" || classifier.activeModelId == "quick_heart_rate") {
+                    delay(500)
+                    continue
+                }
                 val isOff = hrData.isOffBody
                 val isBioActive = hrData.isSamsungBioActiveActive && hrData.isEcgLeadContact
 
@@ -1346,12 +1370,14 @@ class HeartRateSensorManager(private val context: Context) :
     }
 
     private fun startQuickHeartRateMeasurement(simulated: Boolean = false) {
+        stopSamsungEcgTracker()
         sessionJob?.cancel()
         sessionJob = null
         simulationJob?.cancel()
         simulationJob = null
         inferenceJob?.cancel()
         inferenceJob = null
+        signalProcessor.reset()
 
         heartRateSensor?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST)
@@ -1367,13 +1393,14 @@ class HeartRateSensorManager(private val context: Context) :
                 isSimulated = simulated,
                 isEcgLeadContact = true,
                 isSamsungBioActiveActive = false,
+                isPoorFitOrFlatline = false,
                 sessionElapsedSeconds = 0,
                 sessionTargetSeconds = targetSeconds,
                 isSessionActive = true,
                 isSessionCompleted = false,
                 totalBeatsAnalyzed = 0,
                 bpm = initialBpm,
-                statusMessage = "Đang đo nhịp tim nhanh (PPG)...",
+                statusMessage = "Đang đo nhịp tim: 0/${targetSeconds}s",
                 classCounts = listOf(0, 0, 0, 0, 0),
                 sampleBeat = emptyList(),
                 syncStatusMessage = ""
@@ -2548,6 +2575,12 @@ class HeartRateSensorManager(private val context: Context) :
 
                 val switched = classifier.switchModelFromFile(activeModelFile, modelId, modelName)
                 if (switched) {
+                    if (modelId == "quick_heart_rate") {
+                        stopSamsungEcgTracker()
+                        signalProcessor.reset()
+                    } else {
+                        startSamsungEcgTracker()
+                    }
                     val prefs = context.getSharedPreferences("active_ai_model_prefs", Context.MODE_PRIVATE)
                     prefs.edit()
                         .putString("active_model_id", modelId)
@@ -2597,6 +2630,7 @@ class HeartRateSensorManager(private val context: Context) :
     private fun handleModelResetDefault(fromNodeId: String?) {
         try {
             classifier.resetToDefaultAssetModel()
+            startSamsungEcgTracker()
             vibrateShort()
             _heartRateData.update {
                 it.copy(
