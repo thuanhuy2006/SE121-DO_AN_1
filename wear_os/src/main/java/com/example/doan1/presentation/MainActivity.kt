@@ -659,14 +659,39 @@ fun SamsungEcgMeasuringScreen(
                     }
                 }
         )
+
+        // Nút BẮT ĐẦU lớn khi chưa kích hoạt phiên đo
+        if (!heartRateData.isSessionActive) {
+            Button(
+                onClick = onStartMeasure,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VitalCyan,
+                    contentColor = Color.Black
+                ),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 20.dp)
+                    .fillMaxWidth(0.68f)
+                    .height(38.dp)
+            ) {
+                Text(
+                    text = "BẮT ĐẦU",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Black
+                )
+            }
+        }
     }
 }
 
 /**
- * Màn hình kết quả tối giản theo phong cách app sức khỏe mặc định (Samsung Health ECG):
- * biểu tượng trạng thái → kết luận → nhịp tim TB → lưu ý tham khảo → 1 nút ĐO LẠI.
- * Chi tiết kỹ thuật (xác suất 5 lớp AAMI, SQI, latency, HRV, QRS mẫu) được đồng bộ
- * tự động sang ứng dụng điện thoại qua Wearable Data Layer để xem chi tiết.
+ * Màn hình kết quả tối giản chuẩn One UI Watch:
+ * Chỉ hiển thị con số nhịp tim kết quả (BPM) với màu sắc trực quan:
+ * - Nhịp tim thấp (< 60): Màu Vàng
+ * - Nhịp tim vừa (60 - 100): Màu Xanh
+ * - Nhịp tim cao (> 100): Màu Đỏ
+ * Ở dưới có nút "Đo lại" lớn, dễ thao tác.
  */
 @Composable
 fun EcgSessionResultScreen(
@@ -675,30 +700,16 @@ fun EcgSessionResultScreen(
     onSymptomsChanged: (List<String>) -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val scrollState = rememberScrollState()
-    val isInconclusive = result.aamiClass == "I" || result.label.contains("Không thể kết luận")
-    val isNormal = result.isNormal && !isInconclusive
-
-    val statusColor = when {
-        isInconclusive -> WarningOrange
-        isNormal -> HealthyGreen
+    val bpm = heartRateData.bpm
+    val bpmColor = when {
+        bpm < 60 -> WarningOrange
+        bpm <= 100 -> HealthyGreen
         else -> AlertRed
     }
-
-    // Hiển thị trực diện tên chẩn đoán súc tích (Nhịp xoang bình thường / Ngoại tâm thu thất / ...)
-    val displayTitle = when {
-        isInconclusive -> "Không thể kết luận"
-        result.aamiClass == "AF" || result.label.contains("rung nhĩ", ignoreCase = true) -> "Nghi ngờ Rung nhĩ"
-        result.aamiClass == "V" || result.label.contains("ngoại tâm thu thất", ignoreCase = true) || result.label.contains("sớm thất", ignoreCase = true) -> "Ngoại tâm thu thất"
-        result.aamiClass == "S" || result.label.contains("ngoại tâm thu trên thất", ignoreCase = true) || result.label.contains("sớm trên thất", ignoreCase = true) -> "Ngoại tâm thu trên thất"
-        result.aamiClass == "F" || result.label.contains("hợp nhất", ignoreCase = true) -> "Nhịp hợp nhất"
-        result.label.contains("chậm", ignoreCase = true) -> "Nhịp tim chậm"
-        result.label.contains("nhanh", ignoreCase = true) -> "Nhịp tim nhanh"
-        isNormal -> "Nhịp xoang bình thường"
-        else -> result.label
-            .replace(Regex("\\s*\\([^)]*\\)"), "")
-            .trim()
-            .ifBlank { "Nhịp xoang bình thường" }
+    val bpmLabel = when {
+        bpm < 60 -> "Nhịp tim thấp"
+        bpm <= 100 -> "Nhịp tim vừa"
+        else -> "Nhịp tim cao"
     }
 
     Box(
@@ -710,123 +721,67 @@ fun EcgSessionResultScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(start = 14.dp, top = 38.dp, end = 14.dp, bottom = 32.dp),
+                .padding(horizontal = 14.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Top
+            verticalArrangement = Arrangement.Center
         ) {
-            // 1. Biểu tượng trạng thái
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(statusColor.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isInconclusive) "!" else "♥",
-                    color = statusColor,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // 2. Kết luận chính (Gọn gàng, không ghi chú nhóm N hay Tham khảo)
+            // Icon tim nhỏ màu đồng bộ
             Text(
-                text = displayTitle,
-                color = Color.White,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                lineHeight = 18.sp,
-                maxLines = 2
+                text = "♥",
+                color = bpmColor,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
-            // 3. Số BPM ở bên dưới
+            // Con số nhịp tim kết quả to ở trung tâm
             Row(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = if (heartRateData.bpm > 0) "${heartRateData.bpm}" else "--",
-                    color = statusColor,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold
+                    text = if (bpm > 0) "$bpm" else "--",
+                    color = bpmColor,
+                    fontSize = 46.sp,
+                    fontWeight = FontWeight.Black,
+                    lineHeight = 48.sp
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = "BPM",
-                    color = TextMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    color = bpmColor.copy(alpha = 0.85f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
             }
 
-            // 3.5. Chỉ số Rung nhĩ (AFib) ở dưới BPM
-            val afib = heartRateData.afibResult
-            val isAfibDetected = !isInconclusive && ((afib != null && afib.isValid && afib.isAfib) || result.aamiClass == "AF")
-            val afibColor = when {
-                isInconclusive -> WarningOrange
-                isAfibDetected -> AlertRed
-                else -> HealthyGreen
-            }
-            val afibText = when {
-                isInconclusive -> "Rung nhĩ: Không xác định"
-                isAfibDetected -> "⚠️ Nghi ngờ Rung nhĩ"
-                else -> "✓ Rung nhĩ: Âm tính"
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(afibColor.copy(alpha = 0.18f))
-                    .padding(horizontal = 10.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = afibText,
-                    color = afibColor,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 4. Ghi nhận triệu chứng sau đo (Symptom Logging)
+            // Nhãn nhịp tim (Thấp / Vừa / Cao)
             Text(
-                text = "Triệu chứng lúc này:",
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            SymptomSelectorSection(
-                onSymptomsChanged = onSymptomsChanged
+                text = bpmLabel,
+                color = bpmColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // 5. Nút Đo lại
+            // Nút Đo lại
             Button(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color(0xFF2C3240),
                     contentColor = Color.White
                 ),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
-                    .fillMaxWidth(0.78f)
-                    .height(36.dp)
+                    .fillMaxWidth(0.72f)
+                    .height(38.dp)
             ) {
                 Text(
                     text = "Đo lại",
-                    fontSize = 13.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )

@@ -105,22 +105,25 @@ private fun LatestSessionReportCard(
     onInspect: () -> Unit
 ) {
     val colors = OneUiTheme.colors
-    val isInconclusive = session.aamiClass == "I" || session.diagnosisLabel.contains("Không thể kết luận")
-    val isNormal = session.isNormal && !isInconclusive
-    val accentColor = when {
-        isInconclusive -> colors.warning
-        isNormal -> colors.success
+    val bpmColor = when {
+        session.avgBpm < 60 -> colors.warning
+        session.avgBpm <= 100 -> colors.success
         else -> colors.alert
     }
-    val badgeBg = when {
-        isInconclusive -> colors.warningBg
-        isNormal -> colors.successBg
+    val bpmLabel = when {
+        session.avgBpm < 60 -> "Nhịp tim chậm"
+        session.avgBpm <= 100 -> "Nhịp tim bình thường"
+        else -> "Nhịp tim nhanh"
+    }
+    val bpmBadgeBg = when {
+        session.avgBpm < 60 -> colors.warningBg
+        session.avgBpm <= 100 -> colors.successBg
         else -> colors.alertBg
     }
 
     OneUiCard(
         cornerRadius = 24.dp,
-        borderColor = accentColor.copy(alpha = 0.35f)
+        borderColor = bpmColor.copy(alpha = 0.35f)
     ) {
         // Hàng 1: Tiêu đề nhỏ + Ngày giờ đo
         Row(
@@ -146,34 +149,34 @@ private fun LatestSessionReportCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Hàng 2: Kết luận chẩn đoán + Độ tin cậy + Pill Badge
+        // Hàng 2: Kết quả số nhịp tim (BPM)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = session.diagnosisLabel,
-                    color = colors.textPrimary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = if (session.avgBpm > 0) "${session.avgBpm}" else "--",
+                    color = bpmColor,
+                    fontSize = 38.sp,
+                    fontWeight = FontWeight.Black,
+                    lineHeight = 40.sp
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Độ tin cậy: ${"%.0f".format(session.confidence)}%",
-                    color = colors.vitalCyan,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
+                    text = "BPM",
+                    color = colors.textSecondary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(bottom = 6.dp)
                 )
             }
 
             OneUiPillBadge(
-                text = if (isNormal) "✓ Bình thường" else "⚠️ Bất thường",
-                backgroundColor = badgeBg,
-                textColor = accentColor
+                text = bpmLabel,
+                backgroundColor = bpmBadgeBg,
+                textColor = bpmColor
             )
         }
 
@@ -188,7 +191,7 @@ private fun LatestSessionReportCard(
                 chartHeight = 250.dp
             )
         } else if (session.sampleWaveformSnippet.size >= 10) {
-            SampleWaveformBox(session = session, accentColor = accentColor)
+            SampleWaveformBox(session = session, accentColor = bpmColor)
         }
 
         Spacer(modifier = Modifier.height(14.dp))
