@@ -349,7 +349,7 @@ class HeartRateSensorManager(private val context: Context) :
                         )
                         broadcastMeasurementState()
                     }
-                    if (timeSinceContact >= 3000L) {
+                    if (timeSinceContact >= 1000L) {
                         if (_heartRateData.value.isSessionActive || _heartRateData.value.sessionElapsedSeconds > 0) {
                             sessionJob?.cancel()
                             sessionJob = null
@@ -361,7 +361,7 @@ class HeartRateSensorManager(private val context: Context) :
                                     isPoorFitOrFlatline = true,
                                     isEcgLeadContact = false,
                                     bpm = 0,
-                                    statusMessage = "Đồ thị phẳng trong 3 giây: Kiểm tra tiếp xúc"
+                                    statusMessage = "Mất tiếp xúc ngón tay quá 1 giây"
                                 )
                             }
                             broadcastMeasurementState()
@@ -856,9 +856,43 @@ class HeartRateSensorManager(private val context: Context) :
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null) return
         if (event.sensor.type == Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT) {
+            val offBodyValue = event.values.firstOrNull() ?: 1.0f
+            // 0.0f = Tháo khỏi cổ tay (off-body), 1.0f = Đang đeo trên tay (on-body)
+            val isOffWrist = (offBodyValue == 0.0f)
+            if (_heartRateData.value.isOffBody != isOffWrist) {
+                _heartRateData.update {
+                    it.copy(
+                        isOffBody = isOffWrist,
+                        statusMessage = if (isOffWrist) "Đeo đồng hồ lên cổ tay" 
+                                       else if (it.activeModelId == "quick_heart_rate") "Sẵn sàng đo nhịp tim nhanh" 
+                                       else "Sẵn sàng đo ECG"
+                    )
+                }
+                if (isOffWrist) {
+                    lastPpgBpm = 0
+                    if (_heartRateData.value.isSessionActive) {
+                        sessionJob?.cancel()
+                        sessionJob = null
+                        _heartRateData.update {
+                            it.copy(
+                                isMeasuring = false,
+                                isSessionActive = false,
+                                isSessionCompleted = false,
+                                bpm = 0,
+                                statusMessage = "Đã tháo đồng hồ khỏi cổ tay"
+                            )
+                        }
+                    }
+                }
+                broadcastMeasurementState()
+            }
             return
         }
         if (event.sensor.type == Sensor.TYPE_HEART_RATE) {
+            if (event.accuracy == SensorManager.SENSOR_STATUS_NO_CONTACT) {
+                lastPpgBpm = 0
+                return
+            }
             val rawBpm = event.values.firstOrNull()?.toInt() ?: 0
             if (rawBpm > 30) {
                 lastPpgBpm = rawBpm
@@ -1098,9 +1132,22 @@ class HeartRateSensorManager(private val context: Context) :
                 val isBioActive = _heartRateData.value.isSamsungBioActiveActive
                 if (!_heartRateData.value.isSimulated && _heartRateData.value.isMeasuring && isBioActive) {
                     val timeSinceContact = System.currentTimeMillis() - lastLeadContactTimeMs
-                    if (lastLeadContactTimeMs > 0L && timeSinceContact > 2500L && _heartRateData.value.isEcgLeadContact) {
+                    if (lastLeadContactTimeMs > 0L && timeSinceContact > 1000L && _heartRateData.value.isEcgLeadContact) {
                         if (!_heartRateData.value.isSessionCompleted && (_heartRateData.value.isSessionActive || _heartRateData.value.sessionElapsedSeconds > 0)) {
-                            resetSessionTimer("Mất tiếp xúc điện cực quá 2.5s - Đặt lại bộ đếm")
+                            sessionJob?.cancel()
+                            sessionJob = null
+                            _heartRateData.update {
+                                it.copy(
+                                    isMeasuring = false,
+                                    isSessionActive = false,
+                                    isSessionCompleted = false,
+                                    isPoorFitOrFlatline = true,
+                                    isEcgLeadContact = false,
+                                    bpm = 0,
+                                    statusMessage = "Mất tiếp xúc ngón tay quá 1 giây"
+                                )
+                            }
+                            broadcastMeasurementState()
                         } else {
                             _heartRateData.value = _heartRateData.value.copy(
                                 isEcgLeadContact = false,
@@ -1370,6 +1417,21 @@ class HeartRateSensorManager(private val context: Context) :
     }
 
     private fun startQuickHeartRateMeasurement(simulated: Boolean = false) {
+        if (!simulated && _heartRateData.value.isOffBody) {
+            _heartRateData.update {
+                it.copy(
+                    isMeasuring = false,
+                    isSessionActive = false,
+                    isPoorFitOrFlatline = true,
+                    bpm = 0,
+                    statusMessage = "Đeo đồng hồ lên cổ tay để đo!"
+                )
+            }
+            vibrateShort()
+            broadcastMeasurementState()
+            return
+        }
+
         stopSamsungEcgTracker()
         sessionJob?.cancel()
         sessionJob = null
@@ -1424,11 +1486,26 @@ class HeartRateSensorManager(private val context: Context) :
                 delay(100)
                 tick++
 
+                if (!simulated && _heartRateData.value.isOffBody) {
+                    _heartRateData.update {
+                        it.copy(
+                            isMeasuring = false,
+                            isSessionActive = false,
+                            isSessionCompleted = false,
+                            isPoorFitOrFlatline = true,
+                            bpm = 0,
+                            statusMessage = "Đã tháo đồng hồ - Hủy phiên đo"
+                        )
+                    }
+                    broadcastMeasurementState()
+                    break
+                }
+
                 _waveformPoints.value = generatePpgWaveform(tick)
 
                 if (tick % 10 == 0) {
                     elapsed++
-                    val liveBpm = if (lastPpgBpm > 30) lastPpgBpm else (70..82).random()
+                    val liveBpm = if (lastPpgBpm > 30) lastPpgBpm else if (simulated) (70..82).random() else 0
                     _heartRateData.update {
                         it.copy(
                             sessionElapsedSeconds = elapsed,
@@ -1440,14 +1517,30 @@ class HeartRateSensorManager(private val context: Context) :
                 }
             }
 
-            if (isActive) {
+            if (isActive && !_heartRateData.value.isOffBody) {
                 onQuickHeartRateFinished(simulated)
             }
         }
     }
 
     private fun onQuickHeartRateFinished(simulated: Boolean) {
-        val finalBpm = if (lastPpgBpm > 30) lastPpgBpm else if (simulated) 74 else (72..85).random()
+        if (!simulated && lastPpgBpm <= 30) {
+            _heartRateData.update {
+                it.copy(
+                    isMeasuring = false,
+                    isSessionActive = false,
+                    isSessionCompleted = false,
+                    isPoorFitOrFlatline = true,
+                    bpm = 0,
+                    statusMessage = "Không có tín hiệu nhịp tim: Hãy đeo chặt đồng hồ"
+                )
+            }
+            broadcastMeasurementState()
+            vibrateShort()
+            return
+        }
+
+        val finalBpm = if (lastPpgBpm > 30) lastPpgBpm else if (simulated) 74 else 75
         val classId = when {
             finalBpm < 60 -> 0 // Thấp
             finalBpm <= 100 -> 1 // Vừa / Bình thường
@@ -1527,6 +1620,20 @@ class HeartRateSensorManager(private val context: Context) :
             startQuickHeartRateMeasurement(simulated)
             return
         }
+        if (!simulated && _heartRateData.value.isOffBody) {
+            _heartRateData.update {
+                it.copy(
+                    isMeasuring = false,
+                    isSessionActive = false,
+                    isPoorFitOrFlatline = true,
+                    bpm = 0,
+                    statusMessage = "Đeo đồng hồ lên cổ tay để đo!"
+                )
+            }
+            vibrateShort()
+            broadcastMeasurementState()
+            return
+        }
         sessionJob?.cancel()
         sessionJob = null
         synchronized(sessionBeats) {
@@ -1583,7 +1690,7 @@ class HeartRateSensorManager(private val context: Context) :
                 }
                 if (!current.isSimulated && !current.isEcgLeadContact) {
                     val timeSince = System.currentTimeMillis() - lastLeadContactTimeMs
-                    if (timeSince >= 3000L) {
+                    if (timeSince >= 1000L) {
                         _heartRateData.update {
                             it.copy(
                                 isMeasuring = false,
@@ -1592,7 +1699,7 @@ class HeartRateSensorManager(private val context: Context) :
                                 isPoorFitOrFlatline = true,
                                 isEcgLeadContact = false,
                                 bpm = 0,
-                                statusMessage = "Không có tín hiệu đo trong 3 giây"
+                                statusMessage = "Mất tiếp xúc ngón tay quá 1 giây"
                             )
                         }
                         broadcastMeasurementState()
