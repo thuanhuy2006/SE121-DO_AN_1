@@ -1902,16 +1902,17 @@ class HeartRateSensorManager(private val context: Context) :
         val rrFeatures = signalProcessor.getRrFeatures()
         val afibRes = afibClassifier.classify(rrFeatures)
         val noiseRatio = signalProcessor.getNoiseRatioInSession()
+        val sqiScore = signalProcessor.getSignalQualityScore()
 
         val normalCount = classCounts[0]
         val normalRatio = if (evaluatedCount > 0) normalCount.toFloat() / evaluatedCount else 1.0f
 
-        if (evaluatedCount < 5 || noiseRatio >= 0.35f) {
+        if (evaluatedCount < 5 || noiseRatio >= 0.35f || sqiScore < 45) {
             finalClassId = 0
             finalAami = "I"
             finalLabel = "Không thể kết luận"
-            simpleDesc = if (noiseRatio >= 0.35f)
-                "Tín hiệu bị nhiễu do cử động hoặc rung tay trong quá trình đo."
+            simpleDesc = if (noiseRatio >= 0.35f || sqiScore < 45)
+                "Tín hiệu bị nhiễu do cử động hoặc rung tay trong quá trình đo (Độ sạch tín hiệu SQI: ${sqiScore}%)."
             else
                 "Chưa trích xuất đủ nhịp QRS rõ ràng do tiếp xúc điện cực kém."
             advice = "Tựa cẳng tay lên bàn phẳng, giữ ngón tay yên trên nút Home và thử đo lại."

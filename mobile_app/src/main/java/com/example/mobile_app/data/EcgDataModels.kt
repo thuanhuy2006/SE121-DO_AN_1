@@ -187,35 +187,21 @@ val DEFAULT_AI_MODELS = listOf(
     AiModelItem(
         id = "ecg_1d_cnn",
         name = "ECG 1D-CNN (Mặc định)",
-        function = "Sàng lọc 5 nhóm nhịp tim chuẩn AAMI (Lead I)",
+        function = "Đo ECG Lead I 30s, tự động chạm tay, sàng lọc 5 lớp nhịp tim AAMI (Tích hợp SQI ngầm)",
         fileName = "ecg_1d_cnn.tflite",
         isDefault = true
     ),
     AiModelItem(
-        id = "heart_rate_cnn",
-        name = "Heart Rate CNN",
-        function = "Phân tích tần số nhịp & dao động xung nhịp",
-        fileName = "heart_rate_cnn.tflite",
-        isDefault = false
-    ),
-    AiModelItem(
         id = "ecg_tiny_cnn",
         name = "ECG Tiny-CNN",
-        function = "Sàng lọc nhịp tim siêu nhẹ tiết kiệm pin",
+        function = "Phiên bản nén siêu nhẹ, tối ưu pin tối đa cho Exynos W1000 (Tích hợp SQI ngầm)",
         fileName = "ecg_tiny_cnn.tflite",
-        isDefault = false
-    ),
-    AiModelItem(
-        id = "ecg_sqi",
-        name = "ECG SQI (Chất lượng sóng)",
-        function = "Đánh giá chất lượng tín hiệu & chống nhiễu rung tay",
-        fileName = "ecg_sqi.tflite",
         isDefault = false
     ),
     AiModelItem(
         id = "quick_heart_rate",
         name = "Đo nhịp tim nhanh (Quick BPM)",
-        function = "Đo nhịp tim tức thì khi vận động/chạy bộ (Thấp - Vừa - Cao)",
+        function = "Đo nhịp tim tức thì 5s bằng cảm biến quang PPG đáy cổ tay khi vận động/chạy bộ",
         fileName = "quick_heart_rate.tflite",
         isDefault = false
     )
