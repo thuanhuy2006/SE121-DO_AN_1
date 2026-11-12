@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.LiveEcgPacket
@@ -378,6 +379,8 @@ fun FullSessionEcgViewer(
     waveform: List<Float>,
     abnormalBeats: List<AbnormalBeatMarker> = emptyList(),
     modifier: Modifier = Modifier,
+    showDetails: Boolean = true,
+    chartHeight: Dp = if (showDetails) 190.dp else 250.dp,
     onBeatSelected: ((AbnormalBeatMarker) -> Unit)? = null
 ) {
     if (waveform.isEmpty()) return
@@ -388,84 +391,83 @@ fun FullSessionEcgViewer(
     val durationSeconds = (totalSamples / 180f).coerceAtLeast(1f)
     val canvasWidthDp = maxOf(340.dp, (durationSeconds * 52).dp)
 
-    OneUiCard(
-        modifier = modifier,
-        cornerRadius = 24.dp
-    ) {
-        // Tiêu đề & Thông tin dải sóng
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (abnormalBeats.isNotEmpty()) colors.alert else colors.success)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+    val content = @Composable {
+        if (showDetails) {
+            // Tiêu đề & Thông tin dải sóng
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (abnormalBeats.isNotEmpty()) colors.alert else colors.success)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "DẢI SÓNG ECG 30S (LEAD I)",
+                        color = colors.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.4.sp
+                    )
+                }
+
                 Text(
-                    text = "DẢI SÓNG ECG 30S (LEAD I)",
-                    color = colors.textPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.4.sp
+                    text = "${totalSamples} mẫu • ${String.format(Locale.US, "%.1f", durationSeconds)}s",
+                    color = colors.textMuted,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace
                 )
             }
 
-            Text(
-                text = "${totalSamples} mẫu • ${String.format(Locale.US, "%.1f", durationSeconds)}s",
-                color = colors.textMuted,
-                fontSize = 10.5.sp,
-                fontFamily = FontFamily.Monospace
-            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Chú thích nhãn phân loại (Legend)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.ecgCoral))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "Sóng Lead I", color = colors.textSecondary, fontSize = 10.sp)
+                }
+                if (abnormalBeats.any { it.aamiClass == "V" }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.alert))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = "PVC (Thất)", color = colors.alert, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (abnormalBeats.any { it.aamiClass == "S" }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.warning))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = "SVEB (Trên thất)", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (abnormalBeats.any { it.aamiClass == "F" }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.purple))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = "Fusion", color = colors.purple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Chú thích nhãn phân loại (Legend)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.ecgCoral))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(text = "Sóng Lead I", color = colors.textSecondary, fontSize = 10.sp)
-            }
-            if (abnormalBeats.any { it.aamiClass == "V" }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.alert))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "PVC (Thất)", color = colors.alert, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            if (abnormalBeats.any { it.aamiClass == "S" }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.warning))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "SVEB (Trên thất)", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            if (abnormalBeats.any { it.aamiClass == "F" }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.purple))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "Fusion", color = colors.purple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
 
         // Khung Giấy Kẻ Ô Y Tế Cuộn Ngang (Medical Paper Grid Canvas)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(190.dp)
+                .height(chartHeight)
                 .clip(RoundedCornerShape(16.dp))
                 .background(colors.ecgPaperBg)
                 .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
@@ -553,33 +555,48 @@ fun FullSessionEcgViewer(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        if (showDetails) {
+            Spacer(modifier = Modifier.height(8.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "← Vuốt ngang để kiểm tra toàn bộ 30 giây →",
-                color = colors.textMuted,
-                fontSize = 10.5.sp
-            )
-            if (abnormalBeats.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = "⚠️ Phát hiện ${abnormalBeats.size} nhịp ngoại tâm thu",
-                    color = colors.alert,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold
+                    text = "← Vuốt ngang để kiểm tra toàn bộ 30 giây →",
+                    color = colors.textMuted,
+                    fontSize = 10.5.sp
                 )
-            } else {
-                Text(
-                    text = "✓ 100% nhịp xoang đều đặn",
-                    color = colors.success,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                if (abnormalBeats.isNotEmpty()) {
+                    Text(
+                        text = "⚠️ Phát hiện ${abnormalBeats.size} nhịp ngoại tâm thu",
+                        color = colors.alert,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                } else {
+                    Text(
+                        text = "✓ 100% nhịp xoang đều đặn",
+                        color = colors.success,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
+        }
+    }
+
+    if (showDetails) {
+        OneUiCard(
+            modifier = modifier,
+            cornerRadius = 24.dp
+        ) {
+            content()
+        }
+    } else {
+        Box(modifier = modifier) {
+            content()
         }
     }
 }

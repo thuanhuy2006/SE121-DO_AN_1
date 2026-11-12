@@ -184,7 +184,9 @@ private fun LatestSessionReportCard(
         if (session.fullWaveform.isNotEmpty()) {
             FullSessionEcgViewer(
                 waveform = session.fullWaveform,
-                abnormalBeats = session.abnormalBeats
+                abnormalBeats = session.abnormalBeats,
+                showDetails = false,
+                chartHeight = 250.dp
             )
         } else if (session.sampleWaveformSnippet.size >= 10) {
             SampleWaveformBox(session = session, accentColor = accentColor)
@@ -207,40 +209,32 @@ private fun SampleWaveformBox(
     accentColor: Color
 ) {
     val colors = OneUiTheme.colors
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .height(200.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(colors.ecgPaperBg)
-            .border(1.dp, colors.ecgGridMajor, RoundedCornerShape(14.dp))
-            .padding(10.dp)
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Phức hợp QRS mẫu (200 điểm @ 360 Hz)",
-                color = colors.textSecondary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Đỉnh R tại mẫu 90",
-                color = colors.textMuted,
-                fontSize = 10.5.sp,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
         Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
             val pts = session.sampleWaveformSnippet
             val w = size.width
             val h = size.height
+
+            // Lưới milimet
+            for (step in 1..4) {
+                val y = h * (step / 5f)
+                drawLine(
+                    color = colors.ecgGridMajor,
+                    start = Offset(0f, y),
+                    end = Offset(w, y),
+                    strokeWidth = 0.8f
+                )
+            }
+
             val rPeakX = w * (90f / pts.size.coerceAtLeast(1))
             drawLine(
                 color = Color(0xFFFFB4A9),
