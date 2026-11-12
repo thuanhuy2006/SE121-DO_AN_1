@@ -985,7 +985,8 @@ class WearableDataReceiver(private val context: Context) :
             sqiScore = sqiScore,
             isAfib = isAfib,
             afibProbability = afibProbability,
-            symptoms = symptomsList
+            symptoms = symptomsList,
+            activeModelId = activeModelId
         )
 
         val currentSessions = _sessionHistory.value.toMutableList()
