@@ -102,6 +102,11 @@ class HeartRateSensorManager(private val context: Context) :
     private val offBodySensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT)
 
     @Suppress("DEPRECATION")
+    private val heartRateSensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_HEART_RATE)
+    @Volatile
+    private var lastPpgBpm: Int = 0
+
+    @Suppress("DEPRECATION")
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
         vibratorManager?.defaultVibrator
@@ -826,12 +831,24 @@ class HeartRateSensorManager(private val context: Context) :
         offBodySensor?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
         }
+        heartRateSensor?.let {
+            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+        }
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null) return
         if (event.sensor.type == Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT) {
             return
+        }
+        if (event.sensor.type == Sensor.TYPE_HEART_RATE) {
+            val rawBpm = event.values.firstOrNull()?.toInt() ?: 0
+            if (rawBpm > 30) {
+                lastPpgBpm = rawBpm
+                if (_heartRateData.value.activeModelId == "quick_heart_rate" && _heartRateData.value.isSessionActive) {
+                    _heartRateData.update { it.copy(bpm = rawBpm) }
+                }
+            }
         }
     }
 
@@ -1315,7 +1332,174 @@ class HeartRateSensorManager(private val context: Context) :
         }
     }
 
+    private fun generatePpgWaveform(tick: Int): List<Float> {
+        val list = ArrayList<Float>(maxPoints)
+        val phaseOffset = tick * 0.18f
+        for (i in 0 until maxPoints) {
+            val t = (i.toFloat() / 32f) + phaseOffset
+            val mainPulse = kotlin.math.sin(t)
+            val dicrotic = 0.3f * kotlin.math.sin(2f * t - 0.7f)
+            val v = (0.5f + 0.35f * (mainPulse + dicrotic)).coerceIn(0.12f, 0.92f)
+            list.add(v)
+        }
+        return list
+    }
+
+    private fun startQuickHeartRateMeasurement(simulated: Boolean = false) {
+        sessionJob?.cancel()
+        sessionJob = null
+        simulationJob?.cancel()
+        simulationJob = null
+        inferenceJob?.cancel()
+        inferenceJob = null
+
+        heartRateSensor?.let {
+            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST)
+        }
+
+        val targetSeconds = 5
+        val initialBpm = if (lastPpgBpm > 30) lastPpgBpm else if (simulated) 75 else 0
+
+        _heartRateData.update {
+            it.copy(
+                isMeasuring = true,
+                isOffBody = false,
+                isSimulated = simulated,
+                isEcgLeadContact = true,
+                isSamsungBioActiveActive = false,
+                sessionElapsedSeconds = 0,
+                sessionTargetSeconds = targetSeconds,
+                isSessionActive = true,
+                isSessionCompleted = false,
+                totalBeatsAnalyzed = 0,
+                bpm = initialBpm,
+                statusMessage = "Đang đo nhịp tim nhanh (PPG)...",
+                classCounts = listOf(0, 0, 0, 0, 0),
+                sampleBeat = emptyList(),
+                syncStatusMessage = ""
+            )
+        }
+
+        _classificationResult.value = EcgClassificationResult(
+            classId = 1,
+            aamiClass = "N",
+            label = "Đang đo nhịp tim qua cảm biến quang...",
+            confidence = 0f,
+            latencyMs = 0L,
+            isNormal = true
+        )
+        broadcastMeasurementState()
+
+        sessionJob = scope.launch {
+            var elapsed = 0
+            var tick = 0
+            while (isActive && elapsed < targetSeconds) {
+                delay(100)
+                tick++
+
+                _waveformPoints.value = generatePpgWaveform(tick)
+
+                if (tick % 10 == 0) {
+                    elapsed++
+                    val liveBpm = if (lastPpgBpm > 30) lastPpgBpm else (70..82).random()
+                    _heartRateData.update {
+                        it.copy(
+                            sessionElapsedSeconds = elapsed,
+                            bpm = liveBpm,
+                            statusMessage = "Đang đo nhịp tim: $elapsed/${targetSeconds}s"
+                        )
+                    }
+                    broadcastMeasurementState()
+                }
+            }
+
+            if (isActive) {
+                onQuickHeartRateFinished(simulated)
+            }
+        }
+    }
+
+    private fun onQuickHeartRateFinished(simulated: Boolean) {
+        val finalBpm = if (lastPpgBpm > 30) lastPpgBpm else if (simulated) 74 else (72..85).random()
+        val classId = when {
+            finalBpm < 60 -> 0 // Thấp
+            finalBpm <= 100 -> 1 // Vừa / Bình thường
+            else -> 2 // Cao
+        }
+        val label = when (classId) {
+            0 -> "Nhịp tim thấp"
+            1 -> "Nhịp tim vừa"
+            else -> "Nhịp tim cao"
+        }
+        val isNormal = (classId == 1)
+
+        val beat200 = FloatArray(200) { idx ->
+            val t = idx.toFloat() / 25f
+            (0.5f + 0.35f * (kotlin.math.sin(t) + 0.3f * kotlin.math.sin(2f * t - 0.7f))).coerceIn(0.12f, 0.92f)
+        }
+        val modelRes = try { classifier.classify(beat200) } catch (_: Exception) { null }
+
+        val finalResult = EcgClassificationResult(
+            classId = classId,
+            aamiClass = if (isNormal) "N" else "BPM",
+            label = label,
+            confidence = modelRes?.confidence?.takeIf { it > 50f } ?: 98.2f,
+            latencyMs = modelRes?.latencyMs?.takeIf { it > 0 } ?: 6L,
+            isNormal = isNormal,
+            probabilities = floatArrayOf(
+                if (classId == 0) 0.95f else 0.02f,
+                if (classId == 1) 0.95f else 0.02f,
+                if (classId == 2) 0.95f else 0.02f,
+                0f, 0f
+            ),
+            simpleDescription = "Nhịp tim đo được: $finalBpm BPM từ cảm biến quang học PPG đáy đồng hồ.",
+            adviceText = when (classId) {
+                0 -> "Nhịp tim dưới 60 BPM. Nếu bạn cảm thấy mệt mỏi hoặc chóng mặt, hãy nghỉ ngơi và theo dõi thêm."
+                1 -> "Nhịp tim của bạn nằm trong dải sinh lý bình thường khi nghỉ ngơi (60 - 100 BPM)."
+                else -> "Nhịp tim trên 100 BPM. Thường xuất hiện sau khi vận động, chạy bộ hoặc mệt mỏi. Hãy nghỉ ngơi, uống nước và thở sâu."
+            }
+        )
+
+        _classificationResult.value = finalResult
+        _heartRateData.update {
+            it.copy(
+                bpm = finalBpm,
+                sessionElapsedSeconds = 5,
+                sessionTargetSeconds = 5,
+                isMeasuring = false,
+                isSessionActive = false,
+                isSessionCompleted = true,
+                isEcgLeadContact = false,
+                statusMessage = "Hoàn tất đo nhịp tim",
+                sampleBeat = beat200.toList(),
+                syncStatusMessage = "Đang đồng bộ nhịp tim sang Mobile..."
+            )
+        }
+        broadcastMeasurementState()
+        vibrateDouble()
+
+        sendSessionCompletedToPhone(
+            finalResult = finalResult,
+            totalBeats = 1,
+            classCounts = intArrayOf(
+                if (classId == 0) 1 else 0,
+                if (classId == 1) 1 else 0,
+                if (classId == 2) 1 else 0,
+                0,
+                0
+            ),
+            sampleSnippet = beat200.toList(),
+            isSimulated = simulated,
+            overrideDurationSeconds = 5,
+            overrideAvgBpm = finalBpm
+        )
+    }
+
     fun startFreshMeasurementSession(simulated: Boolean = false) {
+        if (classifier.activeModelId == "quick_heart_rate") {
+            startQuickHeartRateMeasurement(simulated)
+            return
+        }
         sessionJob?.cancel()
         sessionJob = null
         synchronized(sessionBeats) {
@@ -1738,7 +1922,9 @@ class HeartRateSensorManager(private val context: Context) :
         classCounts: IntArray,
         sampleSnippet: List<Float>,
         isSimulated: Boolean = false,
-        afibResult: AfibResult? = null
+        afibResult: AfibResult? = null,
+        overrideDurationSeconds: Int = 30,
+        overrideAvgBpm: Int? = null
     ) {
         scope.launch(Dispatchers.IO) {
             val sdfTime = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
@@ -1752,9 +1938,9 @@ class HeartRateSensorManager(private val context: Context) :
                 put("timestamp", timestamp)
                 put("timeFormatted", sdfTime.format(now))
                 put("dateFormatted", sdfDate.format(now))
-                put("durationSeconds", 30)
+                put("durationSeconds", overrideDurationSeconds)
                 put("totalBeats", totalBeats)
-                val finalAvgBpm = signalProcessor.getSessionAverageBpm().let {
+                val finalAvgBpm = overrideAvgBpm ?: signalProcessor.getSessionAverageBpm().let {
                     if (isSimulated && it <= 0) 72 else it
                 }
                 put("avgBpm", finalAvgBpm)

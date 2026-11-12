@@ -562,8 +562,10 @@ fun SamsungEcgMeasuringScreen(
     classificationResult: EcgClassificationResult,
     onStartMeasure: () -> Unit = {}
 ) {
-    val progress = (heartRateData.sessionElapsedSeconds / 30f).coerceIn(0f, 1f)
-    val isContact = heartRateData.isEcgLeadContact || heartRateData.isSimulated
+    val isQuickBpmMode = heartRateData.activeModelId == "quick_heart_rate"
+    val targetSeconds = if (isQuickBpmMode) 5 else 30
+    val progress = (heartRateData.sessionElapsedSeconds.toFloat() / targetSeconds).coerceIn(0f, 1f)
+    val isContact = if (isQuickBpmMode) true else (heartRateData.isEcgLeadContact || heartRateData.isSimulated)
 
     Box(
         modifier = Modifier
@@ -571,7 +573,7 @@ fun SamsungEcgMeasuringScreen(
             .background(MedicalDarkBg),
         contentAlignment = Alignment.Center
     ) {
-        // Arc tiến trình 30 giây (chạy sát mép màn hình)
+        // Arc tiến trình đếm giây (chạy sát mép màn hình)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokeWidthPx = 4.2.dp.toPx()
             val diameter = size.minDimension - strokeWidthPx - 3.dp.toPx()
@@ -607,7 +609,6 @@ fun SamsungEcgMeasuringScreen(
         }
 
         // Header phía trên: Đếm giây hoặc BPM hoặc thông báo trạng thái
-        val isQuickBpmMode = heartRateData.activeModelId == "quick_heart_rate"
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -617,7 +618,7 @@ fun SamsungEcgMeasuringScreen(
             if (heartRateData.isSessionActive && heartRateData.sessionElapsedSeconds > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "${30 - heartRateData.sessionElapsedSeconds}s",
+                        text = "${targetSeconds - heartRateData.sessionElapsedSeconds}s",
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Black
@@ -634,10 +635,10 @@ fun SamsungEcgMeasuringScreen(
                 }
             } else {
                 Text(
-                    text = if (isContact) "Đang giữ tiếp xúc..." 
-                           else if (isQuickBpmMode) "Đo nhịp tim nhanh"
+                    text = if (isQuickBpmMode) "Đo nhịp tim nhanh (5s)"
+                           else if (isContact) "Đang giữ tiếp xúc..." 
                            else "Chạm nhẹ phím trên",
-                    color = if (isContact) VitalCyan else TextMuted,
+                    color = if (isQuickBpmMode || isContact) VitalCyan else TextMuted,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -651,7 +652,7 @@ fun SamsungEcgMeasuringScreen(
             isAbnormal = isAbnormal,
             isMeasuring = true,
             isOffBody = heartRateData.isOffBody,
-            isLeadContact = heartRateData.isEcgLeadContact,
+            isLeadContact = if (isQuickBpmMode) true else heartRateData.isEcgLeadContact,
             isSimulated = heartRateData.isSimulated,
             modifier = Modifier
                 .fillMaxWidth(0.88f)
@@ -679,7 +680,7 @@ fun SamsungEcgMeasuringScreen(
                     .height(38.dp)
             ) {
                 Text(
-                    text = "BẮT ĐẦU",
+                    text = if (isQuickBpmMode) "ĐO NHANH" else "BẮT ĐẦU",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Black
                 )
