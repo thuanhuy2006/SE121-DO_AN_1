@@ -203,5 +203,12 @@ val DEFAULT_AI_MODELS = listOf(
         function = "Sàng lọc nhịp tim siêu nhẹ tiết kiệm pin",
         fileName = "ecg_tiny_cnn.tflite",
         isDefault = false
+    ),
+    AiModelItem(
+        id = "ecg_sqi",
+        name = "ECG SQI (Chất lượng sóng)",
+        function = "Đánh giá chất lượng tín hiệu & chống nhiễu rung tay",
+        fileName = "ecg_sqi.tflite",
+        isDefault = false
     )
 )

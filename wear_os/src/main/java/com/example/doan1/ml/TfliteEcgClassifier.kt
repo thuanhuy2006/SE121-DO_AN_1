@@ -53,9 +53,9 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
         return try {
             if (candidate.inputTensorCount < 1 || candidate.outputTensorCount < 1) return false
             val inShape = candidate.getInputTensor(0).shape() // kỳ vọng [1, 200, 1]
-            val outShape = candidate.getOutputTensor(0).shape() // kỳ vọng [1, 5]
+            val outShape = candidate.getOutputTensor(0).shape() // kỳ vọng [1, 5] (AAMI) hoặc [1, 2] (SQI)
             val validIn = inShape.size == 3 && inShape[0] == 1 && inShape[1] == 200 && inShape[2] == 1
-            val validOut = outShape.size == 2 && outShape[0] == 1 && outShape[1] == 5
+            val validOut = outShape.size == 2 && outShape[0] == 1 && (outShape[1] == 5 || outShape[1] == 2)
             validIn && validOut
         } catch (_: Exception) {
             false
@@ -218,8 +218,14 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
                 }
             }
 
-            // Chuẩn bị tensor đầu ra shape [1, 5] dạng FLOAT32
-            val outputBuffer = ByteBuffer.allocateDirect(1 * 5 * 4).apply {
+            val numClasses = try {
+                tflite.getOutputTensor(0).shape()[1]
+            } catch (_: Exception) {
+                5
+            }
+
+            // Chuẩn bị tensor đầu ra shape [1, numClasses] dạng FLOAT32
+            val outputBuffer = ByteBuffer.allocateDirect(1 * numClasses * 4).apply {
                 order(ByteOrder.nativeOrder())
                 rewind()
             }
@@ -230,6 +236,24 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
             val latencyMs = (endTime - startTime) / 1_000_000
 
             outputBuffer.rewind()
+            if (numClasses == 2) {
+                val badProb = outputBuffer.float
+                val goodProb = outputBuffer.float
+                val isClean = goodProb >= 0.5f
+                val confidence = (if (isClean) goodProb else badProb) * 100f
+                return EcgClassificationResult(
+                    classId = if (isClean) 0 else 4,
+                    aamiClass = if (isClean) "N" else "Q",
+                    label = if (isClean) "Tín hiệu tốt (SQI ${"%.0f".format(goodProb * 100)}%)" else "Nhiễu rung / Tiếp xúc kém",
+                    confidence = confidence.coerceIn(0f, 99.9f),
+                    latencyMs = latencyMs,
+                    isNormal = isClean,
+                    probabilities = floatArrayOf(goodProb, 0f, 0f, 0f, badProb),
+                    simpleDescription = if (isClean) "Sóng điện tim đạt chất lượng cao, hình thái ổn định." else "Phát hiện nhiễu cơ hoặc trượt ngón tay trên điện cực.",
+                    adviceText = if (isClean) "Giữ nguyên tư thế để tiếp tục đo." else "Tựa cánh tay lên bàn và giữ yên ngón tay để giảm rung nhiễu."
+                )
+            }
+
             val probabilities = FloatArray(5)
             for (i in 0 until 5) {
                 probabilities[i] = outputBuffer.float
@@ -334,7 +358,13 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
                 }
             }
 
-            val outputBuffer = ByteBuffer.allocateDirect(1 * 5 * 4).apply {
+            val numClasses = try {
+                tflite.getOutputTensor(0).shape()[1]
+            } catch (_: Exception) {
+                5
+            }
+
+            val outputBuffer = ByteBuffer.allocateDirect(1 * numClasses * 4).apply {
                 order(ByteOrder.nativeOrder())
                 rewind()
             }
@@ -345,6 +375,24 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
             val latencyMs = (endTime - startTime) / 1_000_000
 
             outputBuffer.rewind()
+            if (numClasses == 2) {
+                val badProb = outputBuffer.float
+                val goodProb = outputBuffer.float
+                val isClean = goodProb >= 0.5f
+                val confidence = (if (isClean) goodProb else badProb) * 100f
+                return EcgClassificationResult(
+                    classId = if (isClean) 0 else 4,
+                    aamiClass = if (isClean) "N" else "Q",
+                    label = if (isClean) "Tín hiệu tốt (SQI ${"%.0f".format(goodProb * 100)}%)" else "Nhiễu rung / Tiếp xúc kém",
+                    confidence = confidence.coerceIn(0f, 99.9f),
+                    latencyMs = latencyMs,
+                    isNormal = isClean,
+                    probabilities = floatArrayOf(goodProb, 0f, 0f, 0f, badProb),
+                    simpleDescription = if (isClean) "Sóng điện tim đạt chất lượng cao." else "Tín hiệu bị nhiễu do cử động.",
+                    adviceText = if (isClean) "Tín hiệu tốt." else "Vui lòng giữ yên ngón tay."
+                )
+            }
+
             val probabilities = FloatArray(5)
             for (i in 0 until 5) {
                 probabilities[i] = outputBuffer.float
