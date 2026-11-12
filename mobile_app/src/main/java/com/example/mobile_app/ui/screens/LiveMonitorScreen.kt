@@ -55,8 +55,7 @@ fun LiveMonitorScreen(
     ) {
         // Tiêu đề One UI tinh gọn
         OneUiLargeHeader(
-            title = "Điện tâm đồ",
-            subtitle = if (latestSession != null) "Phiên đo gần nhất: ${latestSession.timeFormatted}" else "Sẵn sàng nhận kết quả từ Galaxy Watch"
+            title = "Điện tâm đồ"
         )
 
         // 1. Thẻ kết quả phiên đo gần nhất (Bao gồm dải sóng ECG 30s)
