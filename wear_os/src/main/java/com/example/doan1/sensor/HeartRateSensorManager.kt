@@ -524,6 +524,7 @@ class HeartRateSensorManager(private val context: Context) :
             isPoorFitOrFlatline = false,
             isSessionActive = false,
             isMeasuring = false,
+            sessionTargetSeconds = if (isQuick) 5 else 30,
             sessionElapsedSeconds = 0,
             bpm = 0,
             totalBeatsAnalyzed = 0,
@@ -715,6 +716,8 @@ class HeartRateSensorManager(private val context: Context) :
             isSimulated = false,
             isOffBody = false,
             isEcgLeadContact = isQuick,
+            sessionTargetSeconds = if (isQuick) 5 else 30,
+            sessionElapsedSeconds = 0,
             bpm = 0,
             statusMessage = if (isQuick) "Sẵn sàng đo nhịp tim nhanh" else "Sẵn sàng đo ECG"
         )
@@ -1653,6 +1656,7 @@ class HeartRateSensorManager(private val context: Context) :
                 isSimulated = simulated,
                 isEcgLeadContact = true,
                 isSamsungBioActiveActive = !simulated && isSamsungServiceConnected,
+                sessionTargetSeconds = 30,
                 sessionElapsedSeconds = 0,
                 isSessionActive = true,
                 isSessionCompleted = false,
@@ -1760,14 +1764,16 @@ class HeartRateSensorManager(private val context: Context) :
         }
         signalProcessor.reset()
         val current = _heartRateData.value
+        val isQuick = current.activeModelId == "quick_heart_rate"
         _heartRateData.value = current.copy(
+            sessionTargetSeconds = if (isQuick) 5 else 30,
             sessionElapsedSeconds = 0,
             isSessionActive = false,
             isSessionCompleted = false,
-            isEcgLeadContact = false,
+            isEcgLeadContact = isQuick,
             bpm = 0,
             totalBeatsAnalyzed = 0,
-            statusMessage = if (current.isOffBody) "Đeo đồng hồ lên cổ tay" else "Đặt nhẹ ngón tay lên phím trên",
+            statusMessage = if (current.isOffBody) "Đeo đồng hồ lên cổ tay" else if (isQuick) "Sẵn sàng đo nhịp tim nhanh" else "Đặt nhẹ ngón tay lên phím trên",
             hrvResult = null,
             afibResult = null,
             classCounts = listOf(0, 0, 0, 0, 0),
@@ -2682,12 +2688,27 @@ class HeartRateSensorManager(private val context: Context) :
 
                 val switched = classifier.switchModelFromFile(activeModelFile, modelId, modelName)
                 if (switched) {
-                    if (modelId == "quick_heart_rate") {
+                    val isQuick = (modelId == "quick_heart_rate")
+                    sessionJob?.cancel()
+                    sessionJob = null
+                    simulationJob?.cancel()
+                    simulationJob = null
+
+                    if (isQuick) {
                         stopSamsungEcgTracker()
+                        watchdogJob?.cancel()
+                        watchdogJob = null
+                        inferenceJob?.cancel()
+                        inferenceJob = null
                         signalProcessor.reset()
                     } else {
+                        lastPpgBpm = 0
+                        signalProcessor.reset()
                         startSamsungEcgTracker()
+                        startWatchdog()
+                        startInferenceLoop()
                     }
+
                     val prefs = context.getSharedPreferences("active_ai_model_prefs", Context.MODE_PRIVATE)
                     prefs.edit()
                         .putString("active_model_id", modelId)
@@ -2701,7 +2722,19 @@ class HeartRateSensorManager(private val context: Context) :
                         it.copy(
                             activeModelId = modelId,
                             activeModelName = modelName,
-                            statusMessage = "Đã kích hoạt: $modelName"
+                            sessionTargetSeconds = if (isQuick) 5 else 30,
+                            sessionElapsedSeconds = 0,
+                            isSessionActive = false,
+                            isSessionCompleted = false,
+                            isMeasuring = false,
+                            isPoorFitOrFlatline = false,
+                            isEcgLeadContact = isQuick,
+                            isSamsungBioActiveActive = (!isQuick && isSamsungServiceConnected),
+                            bpm = 0,
+                            statusMessage = if (isQuick) "Sẵn sàng đo nhịp tim nhanh" else "Sẵn sàng đo ECG",
+                            classCounts = listOf(0, 0, 0, 0, 0),
+                            sampleBeat = emptyList(),
+                            syncStatusMessage = ""
                         )
                     }
 
@@ -2736,14 +2769,45 @@ class HeartRateSensorManager(private val context: Context) :
 
     private fun handleModelResetDefault(fromNodeId: String?) {
         try {
+            sessionJob?.cancel()
+            sessionJob = null
+            simulationJob?.cancel()
+            simulationJob = null
+
             classifier.resetToDefaultAssetModel()
+
+            // Gỡ bỏ sạch sẽ file custom model trên đĩa và cache SharedPreferences
+            val customModelFile = java.io.File(context.filesDir, "models/active_model.tflite")
+            if (customModelFile.exists()) {
+                customModelFile.delete()
+            }
+            val prefs = context.getSharedPreferences("active_ai_model_prefs", Context.MODE_PRIVATE)
+            prefs.edit().clear().apply()
+
+            lastPpgBpm = 0
+            signalProcessor.reset()
             startSamsungEcgTracker()
+            startWatchdog()
+            startInferenceLoop()
+
             vibrateShort()
             _heartRateData.update {
                 it.copy(
                     activeModelId = "ecg_1d_cnn",
                     activeModelName = "ECG 1D-CNN (Sàng lọc nhịp AAMI)",
-                    statusMessage = "Đã khôi phục model mặc định"
+                    sessionTargetSeconds = 30,
+                    sessionElapsedSeconds = 0,
+                    isSessionActive = false,
+                    isSessionCompleted = false,
+                    isMeasuring = false,
+                    isPoorFitOrFlatline = false,
+                    isEcgLeadContact = false,
+                    isSamsungBioActiveActive = isSamsungServiceConnected,
+                    bpm = 0,
+                    statusMessage = "Đã khôi phục model mặc định",
+                    classCounts = listOf(0, 0, 0, 0, 0),
+                    sampleBeat = emptyList(),
+                    syncStatusMessage = ""
                 )
             }
             sendModelTransferStatus(
@@ -2751,7 +2815,7 @@ class HeartRateSensorManager(private val context: Context) :
                 progress = 100,
                 modelId = "ecg_1d_cnn",
                 modelName = "ECG 1D-CNN (Sàng lọc nhịp AAMI)",
-                message = "Đã khôi phục model mặc định",
+                message = "Đã gỡ model cũ và khôi phục ECG 1D-CNN mặc định hoàn toàn sạch sẽ",
                 targetNodeId = fromNodeId
             )
             broadcastMeasurementState()

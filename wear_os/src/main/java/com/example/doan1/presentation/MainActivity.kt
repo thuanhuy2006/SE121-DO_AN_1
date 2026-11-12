@@ -666,56 +666,33 @@ fun SamsungEcgMeasuringScreen(
             )
         }
 
-        // Nút BẮT ĐẦU / ĐO NHANH khi chưa kích hoạt phiên đo
-        if (!heartRateData.isSessionActive) {
-            if (isQuickBpmMode) {
-                // NÚT ĐO NHANH NẰM Ở CHÍNH GIỮA TRUNG TÂM MÀN HÌNH
-                Button(
-                    onClick = onStartMeasure,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = VitalCyan,
-                        contentColor = Color.Black
-                    ),
-                    shape = RoundedCornerShape(26.dp),
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .fillMaxWidth(0.70f)
-                        .height(48.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = "♥ ",
-                            color = Color(0xFFFA5A32),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                        Text(
-                            text = "ĐO NHANH",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                }
-            } else {
-                Button(
-                    onClick = onStartMeasure,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = VitalCyan,
-                        contentColor = Color.Black
-                    ),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 20.dp)
-                        .fillMaxWidth(0.68f)
-                        .height(38.dp)
+        // Nút ĐO NHANH ở trung tâm màn hình (chỉ hiển thị cho model Quick BPM, bên ECG tự đo khi chạm ngón tay)
+        if (!heartRateData.isSessionActive && isQuickBpmMode) {
+            Button(
+                onClick = onStartMeasure,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VitalCyan,
+                    contentColor = Color.Black
+                ),
+                shape = RoundedCornerShape(26.dp),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth(0.70f)
+                    .height(48.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = "BẮT ĐẦU",
-                        fontSize = 13.sp,
+                        text = "♥ ",
+                        color = Color(0xFFFA5A32),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        text = "ĐO NHANH",
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Black
                     )
                 }
