@@ -607,6 +607,7 @@ fun SamsungEcgMeasuringScreen(
         }
 
         // Header phía trên: Đếm giây hoặc BPM hoặc thông báo trạng thái
+        val isQuickBpmMode = heartRateData.activeModelId == "quick_heart_rate"
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -633,7 +634,9 @@ fun SamsungEcgMeasuringScreen(
                 }
             } else {
                 Text(
-                    text = if (isContact) "Đang giữ tiếp xúc..." else "Chạm nhẹ phím trên",
+                    text = if (isContact) "Đang giữ tiếp xúc..." 
+                           else if (isQuickBpmMode) "Đo nhịp tim nhanh"
+                           else "Chạm nhẹ phím trên",
                     color = if (isContact) VitalCyan else TextMuted,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
@@ -700,6 +703,7 @@ fun EcgSessionResultScreen(
     onSymptomsChanged: (List<String>) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val isQuickBpmMode = heartRateData.activeModelId == "quick_heart_rate"
     val bpm = heartRateData.bpm
     val bpmColor = when {
         bpm < 60 -> WarningOrange
@@ -712,79 +716,186 @@ fun EcgSessionResultScreen(
         else -> "Nhịp tim cao"
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
+    if (isQuickBpmMode) {
+        // UI MỚI PHỤC VỤ RIÊNG CHO MODEL "ĐO NHỊP TIM NHANH" (QUICK BPM):
+        // Chỉ hiển thị con số kết quả nhịp tim (BPM) với màu Vàng / Xanh / Đỏ và nút Đo lại
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
         ) {
-            // Icon tim nhỏ màu đồng bộ
-            Text(
-                text = "♥",
-                color = bpmColor,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            // Con số nhịp tim kết quả to ở trung tâm
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = if (bpm > 0) "$bpm" else "--",
-                    color = bpmColor,
-                    fontSize = 46.sp,
-                    fontWeight = FontWeight.Black,
-                    lineHeight = 48.sp
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "BPM",
-                    color = bpmColor.copy(alpha = 0.85f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
-            }
-
-            // Nhãn nhịp tim (Thấp / Vừa / Cao)
-            Text(
-                text = bpmLabel,
-                color = bpmColor,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Nút Đo lại
-            Button(
-                onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF2C3240),
-                    contentColor = Color.White
-                ),
-                shape = RoundedCornerShape(20.dp),
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.72f)
-                    .height(38.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
+                // Icon tim nhỏ màu đồng bộ
                 Text(
-                    text = "Đo lại",
+                    text = "♥",
+                    color = bpmColor,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                // Con số nhịp tim kết quả to ở trung tâm
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = if (bpm > 0) "$bpm" else "--",
+                        color = bpmColor,
+                        fontSize = 46.sp,
+                        fontWeight = FontWeight.Black,
+                        lineHeight = 48.sp
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "BPM",
+                        color = bpmColor.copy(alpha = 0.85f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                }
+
+                // Nhãn nhịp tim (Thấp / Vừa / Cao)
+                Text(
+                    text = bpmLabel,
+                    color = bpmColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Nút Đo lại
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2C3240),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth(0.72f)
+                        .height(38.dp)
+                ) {
+                    Text(
+                        text = "Đo lại",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    } else {
+        // UI CHUẨN ECG 30S CHO CÁC MODEL CHẨN ĐOÁN (ECG 1D-CNN, Tiny-CNN, SQI):
+        val isInconclusive = result.aamiClass == "I" || result.label.contains("Không thể kết luận")
+        val isNormal = result.isNormal && !isInconclusive
+        val statusColor = when {
+            isInconclusive -> WarningOrange
+            isNormal -> HealthyGreen
+            else -> AlertRed
+        }
+        val displayTitle = when {
+            isInconclusive -> "Không thể kết luận"
+            result.aamiClass == "AF" || result.label.contains("rung nhĩ", ignoreCase = true) -> "Nghi ngờ Rung nhĩ"
+            result.aamiClass == "V" || result.label.contains("ngoại tâm thu thất", ignoreCase = true) || result.label.contains("sớm thất", ignoreCase = true) -> "Ngoại tâm thu thất"
+            result.aamiClass == "S" || result.label.contains("ngoại tâm thu trên thất", ignoreCase = true) || result.label.contains("sớm trên thất", ignoreCase = true) -> "Ngoại tâm thu trên thất"
+            result.aamiClass == "F" || result.label.contains("hợp nhất", ignoreCase = true) -> "Nhịp hợp nhất"
+            isNormal -> "Nhịp xoang bình thường"
+            else -> result.label.replace(Regex("\\s*\\([^)]*\\)"), "").trim().ifBlank { "Nhịp xoang bình thường" }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 14.dp, top = 28.dp, end = 14.dp, bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(statusColor.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isInconclusive) "!" else "♥",
+                        color = statusColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(3.dp))
+
+                Text(
+                    text = displayTitle,
+                    color = Color.White,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    lineHeight = 16.sp,
+                    maxLines = 2
                 )
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = if (bpm > 0) "$bpm" else "--",
+                        color = statusColor,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "BPM",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2C3240),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth(0.72f)
+                        .height(36.dp)
+                ) {
+                    Text(
+                        text = "Đo lại",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
     }

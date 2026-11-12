@@ -105,6 +105,10 @@ private fun LatestSessionReportCard(
     onInspect: () -> Unit
 ) {
     val colors = OneUiTheme.colors
+    val isQuickBpmMode = session.activeModelId == "quick_heart_rate"
+    val isInconclusive = session.aamiClass == "I" || session.diagnosisLabel.contains("Không thể kết luận")
+    val isNormal = session.isNormal && !isInconclusive
+
     val bpmColor = when {
         session.avgBpm < 60 -> colors.warning
         session.avgBpm <= 100 -> colors.success
@@ -121,9 +125,22 @@ private fun LatestSessionReportCard(
         else -> colors.alertBg
     }
 
+    val ecgAccentColor = when {
+        isInconclusive -> colors.warning
+        isNormal -> colors.success
+        else -> colors.alert
+    }
+    val ecgBadgeBg = when {
+        isInconclusive -> colors.warningBg
+        isNormal -> colors.successBg
+        else -> colors.alertBg
+    }
+
+    val cardBorderColor = if (isQuickBpmMode) bpmColor.copy(alpha = 0.35f) else ecgAccentColor.copy(alpha = 0.35f)
+
     OneUiCard(
         cornerRadius = 24.dp,
-        borderColor = bpmColor.copy(alpha = 0.35f)
+        borderColor = cardBorderColor
     ) {
         // Hàng 1: Tiêu đề nhỏ + Ngày giờ đo
         Row(
@@ -132,7 +149,7 @@ private fun LatestSessionReportCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "KẾT QUẢ ĐO GẦN NHẤT",
+                text = if (isQuickBpmMode) "KẾT QUẢ ĐO NHANH (QUICK BPM)" else "KẾT QUẢ ĐIỆN TÂM ĐỒ (ECG 30S)",
                 color = colors.textMuted,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -149,35 +166,68 @@ private fun LatestSessionReportCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Hàng 2: Kết quả số nhịp tim (BPM)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = if (session.avgBpm > 0) "${session.avgBpm}" else "--",
-                    color = bpmColor,
-                    fontSize = 38.sp,
-                    fontWeight = FontWeight.Black,
-                    lineHeight = 40.sp
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "BPM",
-                    color = colors.textSecondary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 6.dp)
+        if (isQuickBpmMode) {
+            // UI CHO MODEL "ĐO NHỊP TIM NHANH": Tập trung số nhịp tim kết quả (BPM)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = if (session.avgBpm > 0) "${session.avgBpm}" else "--",
+                        color = bpmColor,
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.Black,
+                        lineHeight = 40.sp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "BPM",
+                        color = colors.textSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                }
+
+                OneUiPillBadge(
+                    text = bpmLabel,
+                    backgroundColor = bpmBadgeBg,
+                    textColor = bpmColor
                 )
             }
+        } else {
+            // UI CHO MODEL ECG CHUẨN: Hiển thị nhãn chẩn đoán AAMI & Độ tin cậy
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = session.diagnosisLabel,
+                        color = colors.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Độ tin cậy: ${"%.0f".format(session.confidence)}%",
+                        color = colors.vitalCyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
 
-            OneUiPillBadge(
-                text = bpmLabel,
-                backgroundColor = bpmBadgeBg,
-                textColor = bpmColor
-            )
+                OneUiPillBadge(
+                    text = if (isNormal) "✓ Bình thường" else "⚠️ Bất thường",
+                    backgroundColor = ecgBadgeBg,
+                    textColor = ecgAccentColor
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(14.dp))

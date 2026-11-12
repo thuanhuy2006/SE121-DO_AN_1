@@ -210,5 +210,12 @@ val DEFAULT_AI_MODELS = listOf(
         function = "Đánh giá chất lượng tín hiệu & chống nhiễu rung tay",
         fileName = "ecg_sqi.tflite",
         isDefault = false
+    ),
+    AiModelItem(
+        id = "quick_heart_rate",
+        name = "Đo nhịp tim nhanh (Quick BPM)",
+        function = "Đo nhịp tim tức thì khi vận động/chạy bộ (Thấp - Vừa - Cao)",
+        fileName = "quick_heart_rate.tflite",
+        isDefault = false
     )
 )

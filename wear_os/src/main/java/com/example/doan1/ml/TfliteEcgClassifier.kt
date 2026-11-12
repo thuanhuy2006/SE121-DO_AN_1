@@ -53,9 +53,9 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
         return try {
             if (candidate.inputTensorCount < 1 || candidate.outputTensorCount < 1) return false
             val inShape = candidate.getInputTensor(0).shape() // kỳ vọng [1, 200, 1]
-            val outShape = candidate.getOutputTensor(0).shape() // kỳ vọng [1, 5] (AAMI) hoặc [1, 2] (SQI)
+            val outShape = candidate.getOutputTensor(0).shape() // kỳ vọng [1, 5] (AAMI), [1, 3] (Quick HR), hoặc [1, 2] (SQI)
             val validIn = inShape.size == 3 && inShape[0] == 1 && inShape[1] == 200 && inShape[2] == 1
-            val validOut = outShape.size == 2 && outShape[0] == 1 && (outShape[1] == 5 || outShape[1] == 2)
+            val validOut = outShape.size == 2 && outShape[0] == 1 && (outShape[1] == 5 || outShape[1] == 3 || outShape[1] == 2)
             validIn && validOut
         } catch (_: Exception) {
             false
@@ -254,6 +254,35 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
                 )
             }
 
+            if (numClasses == 3) {
+                val lowProb = outputBuffer.float
+                val normalProb = outputBuffer.float
+                val highProb = outputBuffer.float
+                val maxProb = maxOf(lowProb, maxOf(normalProb, highProb))
+                val classId = when (maxProb) {
+                    lowProb -> 0
+                    normalProb -> 1
+                    else -> 2
+                }
+                val label = when (classId) {
+                    0 -> "Nhịp tim thấp"
+                    1 -> "Nhịp tim vừa (Bình thường)"
+                    else -> "Nhịp tim cao (Vận động)"
+                }
+                val isNormal = classId == 1
+                return EcgClassificationResult(
+                    classId = classId,
+                    aamiClass = when (classId) { 0 -> "S"; 1 -> "N"; else -> "V" },
+                    label = label,
+                    confidence = (maxProb * 100f).coerceIn(0f, 99.9f),
+                    latencyMs = latencyMs,
+                    isNormal = isNormal,
+                    probabilities = floatArrayOf(normalProb, lowProb, highProb, 0f, 0f),
+                    simpleDescription = "Đo nhịp tim nhanh khi vận động: $label.",
+                    adviceText = if (classId == 2) "Nghỉ ngơi thả lỏng, hít thở sâu." else "Nhịp tim ổn định."
+                )
+            }
+
             val probabilities = FloatArray(5)
             for (i in 0 until 5) {
                 probabilities[i] = outputBuffer.float
@@ -390,6 +419,35 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
                     probabilities = floatArrayOf(goodProb, 0f, 0f, 0f, badProb),
                     simpleDescription = if (isClean) "Sóng điện tim đạt chất lượng cao." else "Tín hiệu bị nhiễu do cử động.",
                     adviceText = if (isClean) "Tín hiệu tốt." else "Vui lòng giữ yên ngón tay."
+                )
+            }
+
+            if (numClasses == 3) {
+                val lowProb = outputBuffer.float
+                val normalProb = outputBuffer.float
+                val highProb = outputBuffer.float
+                val maxProb = maxOf(lowProb, maxOf(normalProb, highProb))
+                val classId = when (maxProb) {
+                    lowProb -> 0
+                    normalProb -> 1
+                    else -> 2
+                }
+                val label = when (classId) {
+                    0 -> "Nhịp tim thấp"
+                    1 -> "Nhịp tim vừa (Bình thường)"
+                    else -> "Nhịp tim cao (Vận động)"
+                }
+                val isNormal = classId == 1
+                return EcgClassificationResult(
+                    classId = classId,
+                    aamiClass = when (classId) { 0 -> "S"; 1 -> "N"; else -> "V" },
+                    label = label,
+                    confidence = (maxProb * 100f).coerceIn(0f, 99.9f),
+                    latencyMs = latencyMs,
+                    isNormal = isNormal,
+                    probabilities = floatArrayOf(normalProb, lowProb, highProb, 0f, 0f),
+                    simpleDescription = "Đo nhịp tim nhanh khi vận động: $label.",
+                    adviceText = if (classId == 2) "Nghỉ ngơi thả lỏng, hít thở sâu." else "Nhịp tim ổn định."
                 )
             }
 
