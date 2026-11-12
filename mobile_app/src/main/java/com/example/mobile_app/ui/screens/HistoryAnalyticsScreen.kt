@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -75,9 +76,9 @@ fun HistoryAnalyticsScreen(
             subtitle = "${displayBase.size} phiên đã ghi nhận"
         )
 
-        // 2. Biểu đồ xu hướng Nhịp tim (BPM) & HRV qua các phiên đo lịch sử
+        // 2. Biểu đồ xu hướng Nhịp tim (BPM) qua các phiên đo lịch sử
         if (displayBase.size >= 2) {
-            BpmHistoryTrendCard(sessions = displayBase.take(15).reversed(), dailySummary = dailySummary)
+            BpmHistoryTrendCard(sessions = displayBase.take(15).reversed())
         }
 
         // 3. Bộ lọc phân loại phiên đo (Tất cả / Nhịp xoang N / Gợi ý bất thường)
@@ -163,8 +164,7 @@ fun HistoryAnalyticsScreen(
 
 @Composable
 private fun BpmHistoryTrendCard(
-    sessions: List<EcgSessionRecord>,
-    dailySummary: DailyHeartSummary
+    sessions: List<EcgSessionRecord>
 ) {
     val colors = OneUiTheme.colors
     val coral = colors.ecgCoral
@@ -185,47 +185,39 @@ private fun BpmHistoryTrendCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "XU HƯỚNG NHỊP TIM QUA CÁC PHIÊN ĐO",
-                color = coral,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black
-            )
-            Text(
-                text = "TB: ${dailySummary.avgBpm} • Min: ${dailySummary.minBpm} • Max: ${dailySummary.maxBpm} BPM",
-                color = colors.textSecondary,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
-        }
+        Text(
+            text = "XU HƯỚNG NHỊP TIM (BPM)",
+            color = coral,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Black
+        )
 
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(80.dp)
+                .height(95.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.cardSubtle)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             val bpms = sessions.map { if (it.avgBpm > 0) it.avgBpm.toFloat() else 72f }
-            val minB = (bpms.minOrNull() ?: 60f).coerceAtMost(55f)
-            val maxB = (bpms.maxOrNull() ?: 100f).coerceAtLeast(105f)
+            val minB = (bpms.minOrNull() ?: 60f).coerceAtMost(50f)
+            val maxB = (bpms.maxOrNull() ?: 100f).coerceAtLeast(110f)
             val span = (maxB - minB).coerceAtLeast(10f)
             val w = size.width
             val h = size.height
             val stepX = w / (bpms.size - 1).coerceAtLeast(1)
 
+            // Khoảng đệm để vẽ số nhịp tim không bị tràn biên
+            val topPadding = 20f
+            val bottomPadding = 8f
+            val usableH = h - topPadding - bottomPadding
+
             val path = Path()
             bpms.forEachIndexed { idx, bpm ->
                 val x = idx * stepX
                 val norm = ((bpm - minB) / span).coerceIn(0f, 1f)
-                val y = h * (1f - norm)
+                val y = topPadding + usableH * (1f - norm)
                 if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
 
@@ -235,15 +227,37 @@ private fun BpmHistoryTrendCard(
                 style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
 
+            val textPaint = android.graphics.Paint().apply {
+                color = if (colors.isDark) {
+                    android.graphics.Color.WHITE
+                } else {
+                    android.graphics.Color.rgb(30, 41, 59)
+                }
+                textSize = 24f
+                isFakeBoldText = true
+                textAlign = android.graphics.Paint.Align.CENTER
+                isAntiAlias = true
+            }
+
             bpms.forEachIndexed { idx, bpm ->
                 val x = idx * stepX
                 val norm = ((bpm - minB) / span).coerceIn(0f, 1f)
-                val y = h * (1f - norm)
+                val y = topPadding + usableH * (1f - norm)
                 val isAbn = !sessions[idx].isNormal
+
+                // Vẽ chấm tròn trạng thái
                 drawCircle(
                     color = if (isAbn) alert else success,
                     radius = 5.5f,
                     center = Offset(x, y)
+                )
+
+                // Hiển thị số nhịp tim ngay phía trên mỗi chấm
+                drawContext.canvas.nativeCanvas.drawText(
+                    "${bpm.toInt()}",
+                    x,
+                    y - 10f,
+                    textPaint
                 )
             }
         }

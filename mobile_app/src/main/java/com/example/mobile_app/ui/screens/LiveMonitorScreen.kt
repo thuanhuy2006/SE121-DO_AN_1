@@ -69,15 +69,7 @@ fun LiveMonitorScreen(
             EmptyLatestReportCard()
         }
 
-        // 2. Thống kê nhanh từ lịch sử đo (nếu có dữ liệu)
-        if (sessionHistory.isNotEmpty()) {
-            QuickHistorySummaryCard(
-                sessionCount = sessionHistory.size,
-                dailySummary = dailySummary
-            )
-        }
-
-        // 3. Khuyến cáo an toàn y tế ngắn gọn chuẩn GEMINI.md
+        // 2. Khuyến cáo an toàn y tế ngắn gọn chuẩn GEMINI.md
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -153,120 +145,42 @@ private fun LatestSessionReportCard(
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Hàng 2: Hero Metric BPM + Pill Badge kết luận nhịp
+        // Hàng 2: Kết luận chẩn đoán + Độ tin cậy + Pill Badge
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${session.avgBpm}",
+                    text = session.diagnosisLabel,
                     color = colors.textPrimary,
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = (-1).sp
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "BPM",
-                    color = colors.ecgCoral,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier.padding(bottom = 7.dp)
+                    text = "Độ tin cậy: ${"%.0f".format(session.confidence)}%",
+                    color = colors.vitalCyan,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
 
             OneUiPillBadge(
-                text = if (isNormal) "✓ Nhịp xoang" else "⚠️ AAMI [${session.aamiClass}]",
+                text = if (isNormal) "✓ Bình thường" else "⚠️ Bất thường",
                 backgroundColor = badgeBg,
                 textColor = accentColor
             )
         }
 
-        // Hàng 3: Kết luận chẩn đoán ngắn gọn
-        Text(
-            text = session.diagnosisLabel,
-            color = accentColor,
-            fontSize = 15.5.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Spacer(modifier = Modifier.height(14.dp))
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Hàng Sàng lọc Rung nhĩ (AFib) chuyên biệt
-        val isAfibDetected = session.isAfib
-        val afibPct = "%.1f".format(session.afibProbability * 100)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (isAfibDetected) colors.alertBg else colors.cardSubtle)
-                .border(
-                    1.dp,
-                    if (isAfibDetected) colors.alert.copy(alpha = 0.5f) else colors.cardBorder,
-                    RoundedCornerShape(12.dp)
-                )
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (isAfibDetected) "⚠️" else "✓",
-                    fontSize = 12.sp
-                )
-                Spacer(modifier = Modifier.width(7.dp))
-                Text(
-                    text = if (isAfibDetected) "Dấu hiệu nghi ngờ Rung nhĩ (AFib)" else "Sàng lọc Rung nhĩ (AFib): Nguy cơ thấp",
-                    color = if (isAfibDetected) colors.alert else colors.textPrimary,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Text(
-                text = "$afibPct%",
-                color = if (isAfibDetected) colors.alert else colors.vitalCyan,
-                fontSize = 11.5.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Black
-            )
-        }
-
-        if (session.symptoms.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            SymptomBadgesRow(symptoms = session.symptoms)
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Hàng 4: 4 chỉ số sinh tồn chính dạng bảng súc tích
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.cardSubtle)
-                .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
-                .padding(vertical = 10.dp, horizontal = 6.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SummaryMetricColumn("ĐỘ TIN CẬY", "${"%.0f".format(session.confidence)}%", colors.vitalCyan)
-            Box(modifier = Modifier.width(1.dp).height(24.dp).background(colors.cardBorder))
-            SummaryMetricColumn("SỐ NHỊP (30S)", "${session.totalBeats}", colors.textPrimary)
-            Box(modifier = Modifier.width(1.dp).height(24.dp).background(colors.cardBorder))
-            SummaryMetricColumn("HRV RMSSD", if (session.rmssdMs > 0) "${session.rmssdMs} ms" else "--", colors.purple)
-            Box(modifier = Modifier.width(1.dp).height(24.dp).background(colors.cardBorder))
-            SummaryMetricColumn("CHẤT LƯỢNG", "SQI ${session.sqiScore}%", colors.success)
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Hàng 5: Đồ thị dải sóng ECG 30s (giữ nguyên dải sóng theo yêu cầu)
+        // Hàng 3: Đồ thị dải sóng ECG 30s
         if (session.fullWaveform.isNotEmpty()) {
             FullSessionEcgViewer(
                 waveform = session.fullWaveform,
@@ -276,7 +190,7 @@ private fun LatestSessionReportCard(
             SampleWaveformBox(session = session, accentColor = accentColor)
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Nút mở Báo cáo phân tích chi tiết
         OneUiPillButton(
@@ -378,113 +292,6 @@ private fun EmptyLatestReportCard() {
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
             lineHeight = 17.sp
-        )
-    }
-}
-
-@Composable
-private fun QuickHistorySummaryCard(
-    sessionCount: Int,
-    dailySummary: DailyHeartSummary
-) {
-    val colors = OneUiTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(colors.cardBg)
-            .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = "TỔNG QUAN LỊCH SỬ",
-            color = colors.textMuted,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.5.sp
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            QuickStatBox(
-                title = "TỔNG PHIÊN",
-                value = "$sessionCount",
-                color = colors.vitalCyan,
-                modifier = Modifier.weight(1f)
-            )
-            QuickStatBox(
-                title = "NHỊP XOANG",
-                value = "${"%.0f".format(dailySummary.normalRatioPercent)}%",
-                color = colors.success,
-                modifier = Modifier.weight(1f)
-            )
-            QuickStatBox(
-                title = "BPM TRUNG BÌNH",
-                value = if (dailySummary.avgBpm > 0) "${dailySummary.avgBpm}" else "--",
-                color = colors.ecgCoral,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickStatBox(
-    title: String,
-    value: String,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    val colors = OneUiTheme.colors
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.cardSubtle)
-            .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
-            .padding(vertical = 10.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = title,
-            color = colors.textMuted,
-            fontSize = 9.5.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = value,
-            color = color,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Black,
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
-private fun SummaryMetricColumn(
-    label: String,
-    value: String,
-    valueColor: Color
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        val colors = OneUiTheme.colors
-        Text(
-            text = label,
-            color = colors.textMuted,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            color = valueColor,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.Monospace
         )
     }
 }
