@@ -55,14 +55,13 @@ fun ReportsAndSettingsScreen(
     ) {
         // 1. Tiêu đề One UI Large Header
         OneUiLargeHeader(
-            title = "Cài đặt",
-            subtitle = "Đồng bộ Wearable Data Layer & Quản lý mô hình AI"
+            title = "Cài đặt"
         )
 
         // 2. Thẻ HƯỚNG DẪN KÍCH HOẠT SENSOR BIOACTIVE
         BioActiveSetupGuideCard()
 
-        // 3. Thẻ 1: CẤU HÌNH ĐỒNG BỘ WEARABLE DATA LAYER API
+        // 3. Thẻ 1: CẤU HÌNH ĐỒNG BỘ GALAXY WATCH
         OneUiCard(
             cornerRadius = 24.dp,
             onClick = onOpenBluetoothConfig
@@ -85,7 +84,7 @@ fun ReportsAndSettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Đồng bộ Wearable Data Layer API",
+                            text = "Kết nối Galaxy Watch",
                             color = colors.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -93,9 +92,9 @@ fun ReportsAndSettingsScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (isConnected) {
-                                "Thiết bị: ${packet.connectedDeviceName ?: "Galaxy Watch 7"}"
+                                "Đã kết nối: ${packet.connectedDeviceName ?: "Galaxy Watch 7"}"
                             } else {
-                                "Chờ kết nối Google Data Layer"
+                                "Chưa kết nối"
                             },
                             color = if (isConnected) colors.success else colors.textSecondary,
                             fontSize = 12.sp,
@@ -111,15 +110,6 @@ fun ReportsAndSettingsScreen(
                         .background(if (isConnected) colors.success else colors.warning)
                 )
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "Nhận báo cáo phiên đo ECG 30s hoàn chỉnh từ Galaxy Watch 7 qua Google Play Services Wearable Data Layer API (sau khi đồng hồ đã hiển thị kết quả chi tiết của mô hình 1D-CNN).",
-                color = colors.textMuted,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
-            )
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -165,7 +155,7 @@ fun ReportsAndSettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Thay đổi mô hình AI",
+                            text = "Mô hình AI",
                             color = colors.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -180,15 +170,6 @@ fun ReportsAndSettingsScreen(
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "Chuyển đổi mô hình TensorFlow Lite 1D-CNN chạy trực tiếp trên vi xử lý Exynos W1000 của đồng hồ thông qua Wearable Data Layer API.",
-                color = colors.textMuted,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
-            )
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -226,24 +207,9 @@ fun ReportsAndSettingsScreen(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Lưu trữ nội bộ trên máy",
-                            color = colors.textSecondary,
-                            fontSize = 12.sp
-                        )
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "Xóa toàn bộ các phiên đo ECG đã lưu trên điện thoại khi bạn muốn làm sạch bộ nhớ hoặc bắt đầu theo dõi mới.",
-                color = colors.textMuted,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
-            )
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -359,14 +325,6 @@ fun BioActiveSetupGuideCard() {
                 GuideStepItem(number = "3", title = "Mở khóa Developer Mode", desc = "Cuộn xuống mục 'Phiên bản' (Version) và chạm liên tục 10 lần.")
                 GuideStepItem(number = "4", title = "Cấp quyền cho ứng dụng", desc = "Bật Developer mode và chọn cấp quyền cho gói 'com.example.doan1'.")
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "💡 Lưu ý: Khi đo, ngồi thư giãn, đặt cổ tay lên bàn và chạm nhẹ đầu ngón tay vào phím Home (phím trên) trong 30 giây.",
-                color = colors.textMuted,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp
-            )
         }
     }
 }
