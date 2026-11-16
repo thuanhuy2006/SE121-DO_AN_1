@@ -95,7 +95,7 @@ fun HistoryAnalyticsScreen(
                 modifier = Modifier.weight(1f)
             )
             FilterChipItem(
-                label = "Nhóm N ($normalCount)",
+                label = "Bình thường ($normalCount)",
                 selected = selectedFilter == "NORMAL",
                 onClick = { selectedFilter = "NORMAL" },
                 modifier = Modifier.weight(1f)
