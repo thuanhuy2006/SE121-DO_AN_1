@@ -115,19 +115,12 @@ fun ModelManagementSheet(
                     Text(text = "🧠", fontSize = 22.sp)
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = "QUẢN LÝ MÔ HÌNH AI",
-                        color = colors.textPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                    Text(
-                        text = "Đổi & nạp mô hình TFLite sang Galaxy Watch 7",
-                        color = colors.textMuted,
-                        fontSize = 12.sp
-                    )
-                }
+                Text(
+                    text = "QUẢN LÝ MÔ HÌNH AI",
+                    color = colors.textPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Black
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -370,78 +363,50 @@ fun ModelManagementSheet(
                 }
             }
 
-            // 3. DANH SÁCH MÔ HÌNH SẴN CÓ TRÊN ĐIỆN THOẠI
-            Text(
-                text = "KHO MÔ HÌNH AI",
-                color = colors.textPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
-            )
-            Text(
-                text = "Chọn mô hình sử dụng cho đồng hồ:",
-                color = colors.textMuted,
-                fontSize = 12.sp
-            )
+            // 3. DANH SÁCH MÔ HÌNH KHẢ DỤNG TRONG KHO (Không lặp lại mô hình đang chạy trên Watch)
+            val availableModels = DEFAULT_AI_MODELS.filter { it.id != activeModelId }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            if (availableModels.isNotEmpty()) {
+                Text(
+                    text = "KHO MÔ HÌNH AI",
+                    color = colors.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
 
-            DEFAULT_AI_MODELS.forEach { model ->
-                val isCurrentlyActive = activeModelId == model.id
+                Spacer(modifier = Modifier.height(10.dp))
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isCurrentlyActive) HealthyGreenLight.copy(alpha = 0.4f) else colors.cardSubtle)
-                        .border(
-                            width = if (isCurrentlyActive) 1.5.dp else 1.dp,
-                            color = if (isCurrentlyActive) HealthyGreen else colors.cardBorder,
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .padding(14.dp)
-                ) {
-                    Column {
-                        Text(
-                            text = model.name,
-                            color = colors.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                availableModels.forEach { model ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.cardSubtle)
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
+                            .padding(14.dp)
+                    ) {
+                        Column {
+                            Text(
+                                text = model.name,
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
 
-                        Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
 
-                        Text(
-                            text = "Chức năng: ${model.function}",
-                            color = colors.textSecondary,
-                            fontSize = 13.sp
-                        )
+                            Text(
+                                text = "Chức năng: ${model.function}",
+                                color = colors.textSecondary,
+                                fontSize = 13.sp
+                            )
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                        if (isCurrentlyActive) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(HealthyGreenLight)
-                                    .border(1.dp, HealthyGreen.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "✓ Đang sử dụng",
-                                    color = HealthyGreen,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        } else {
                             Button(
-                                onClick = {
-                                    confirmingModel = model
-                                },
+                                onClick = { confirmingModel = model },
                                 enabled = isConnected && transferState is ModelTransferState.Idle,
                                 colors = ButtonDefaults.buttonColors(containerColor = colors.vitalCyan),
                                 modifier = Modifier
@@ -451,7 +416,7 @@ fun ModelManagementSheet(
                             ) {
                                 Text(
                                     text = if (!isConnected) "Cần kết nối đồng hồ để đổi" else "Chọn mô hình này",
-                                    fontSize = 12.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }

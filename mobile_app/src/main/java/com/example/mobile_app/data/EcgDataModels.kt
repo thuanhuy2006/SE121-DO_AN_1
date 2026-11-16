@@ -37,7 +37,7 @@ data class LiveEcgPacket(
     val isAfib: Boolean = false,
     val afibProbability: Float = 0.0f,
     val activeModelId: String = "ecg_1d_cnn",
-    val activeModelName: String = "ECG 1D-CNN (Sàng lọc nhịp AAMI)"
+    val activeModelName: String = "ECG 1D-CNN (Mặc định)"
 )
 
 data class AbnormalBeatMarker(
@@ -187,21 +187,21 @@ val DEFAULT_AI_MODELS = listOf(
     AiModelItem(
         id = "ecg_1d_cnn",
         name = "ECG 1D-CNN (Mặc định)",
-        function = "Đo ECG Lead I 30s, tự động chạm tay, sàng lọc 5 lớp nhịp tim AAMI (Tích hợp SQI ngầm)",
+        function = "Đo ECG, sàng lọc 5 lớp nhịp tim AAMI",
         fileName = "ecg_1d_cnn.tflite",
         isDefault = true
     ),
     AiModelItem(
         id = "ecg_tiny_cnn",
         name = "ECG Tiny-CNN",
-        function = "Phiên bản nén siêu nhẹ, tối ưu pin tối đa cho Exynos W1000 (Tích hợp SQI ngầm)",
+        function = "Đo ECG, sàng lọc 5 lớp nhịp tim AAMI (Bản nén tối ưu pin)",
         fileName = "ecg_tiny_cnn.tflite",
         isDefault = false
     ),
     AiModelItem(
         id = "quick_heart_rate",
-        name = "Đo nhịp tim nhanh (Quick BPM)",
-        function = "Đo nhịp tim tức thì 5s bằng cảm biến quang PPG đáy cổ tay khi vận động/chạy bộ",
+        name = "Đo nhịp tim",
+        function = "Đo nhịp tim",
         fileName = "quick_heart_rate.tflite",
         isDefault = false
     )

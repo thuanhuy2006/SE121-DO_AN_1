@@ -597,7 +597,7 @@ fun SamsungEcgMeasuringScreen(
                 }
             } else {
                 Text(
-                    text = if (isQuickBpmMode) "Đo nhịp tim nhanh (5s)"
+                    text = if (isQuickBpmMode) "Đo nhịp tim"
                            else if (isContact) "Đang giữ tiếp xúc..." 
                            else "Chạm nhẹ phím trên",
                     color = if (isQuickBpmMode || isContact) VitalCyan else TextMuted,
