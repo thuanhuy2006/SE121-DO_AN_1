@@ -41,26 +41,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.AiModelItem
 import com.example.mobile_app.data.DEFAULT_AI_MODELS
 import com.example.mobile_app.data.ModelTransferState
-import com.example.mobile_app.ui.theme.AlertRed
-import com.example.mobile_app.ui.theme.AlertRedLight
-import com.example.mobile_app.ui.theme.CardBorder
-import com.example.mobile_app.ui.theme.CardSurface
-import com.example.mobile_app.ui.theme.CardSurfaceSubtle
-import com.example.mobile_app.ui.theme.HealthyGreen
-import com.example.mobile_app.ui.theme.HealthyGreenLight
-import com.example.mobile_app.ui.theme.TextMuted
-import com.example.mobile_app.ui.theme.TextPrimary
-import com.example.mobile_app.ui.theme.TextSecondary
-import com.example.mobile_app.ui.theme.VitalCyan
-import com.example.mobile_app.ui.theme.VitalCyanLight
-import com.example.mobile_app.ui.theme.WarningOrange
-import com.example.mobile_app.ui.theme.WarningOrangeLight
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,9 +65,15 @@ fun ModelManagementSheet(
     val colors = OneUiTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var confirmingModel by remember { mutableStateOf<AiModelItem?>(null) }
+    val activeModelObj = DEFAULT_AI_MODELS.find { it.id == activeModelId }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (transferState is ModelTransferState.Success || transferState is ModelTransferState.Error) {
+                onClearTransferState()
+            }
+            onDismiss()
+        },
         sheetState = sheetState,
         containerColor = colors.cardBg,
         dragHandle = {
@@ -131,8 +122,8 @@ fun ModelManagementSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(HealthyGreenLight)
-                    .border(1.2.dp, HealthyGreen.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                    .background(colors.successBg)
+                    .border(1.2.dp, colors.success.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
                     .padding(16.dp)
             ) {
                 Column {
@@ -143,7 +134,7 @@ fun ModelManagementSheet(
                     ) {
                         Text(
                             text = "MÔ HÌNH TRÊN GALAXY WATCH",
-                            color = HealthyGreen,
+                            color = colors.success,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp
@@ -151,7 +142,7 @@ fun ModelManagementSheet(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(HealthyGreen)
+                                .background(colors.success)
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
@@ -166,7 +157,7 @@ fun ModelManagementSheet(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = activeModelName,
+                        text = activeModelObj?.name ?: activeModelName,
                         color = colors.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -174,9 +165,8 @@ fun ModelManagementSheet(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    val activeModelObj = DEFAULT_AI_MODELS.find { it.id == activeModelId }
                     Text(
-                        text = "Chức năng: ${activeModelObj?.function ?: "Chẩn đoán rối loạn nhịp tim"}",
+                        text = "Chức năng: ${activeModelObj?.function ?: "Đo ECG, sàng lọc 5 lớp nhịp tim AAMI"}",
                         color = colors.textSecondary,
                         fontSize = 13.sp
                     )
@@ -196,7 +186,7 @@ fun ModelManagementSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 2. KHU VỰC HIỂN THỊ TIẾN TRÌNH TRUYỀN TẢI OTA (Nếu đang trong quá trình chuyển đổi)
+            // 2. KHU VỰC HIỂN THỊ TIẾN TRÌNH CHUYỂN ĐỔI MÔ HÌNH
             AnimatedVisibility(visible = transferState !is ModelTransferState.Idle) {
                 Box(
                     modifier = Modifier
@@ -205,16 +195,16 @@ fun ModelManagementSheet(
                         .clip(RoundedCornerShape(16.dp))
                         .background(
                             when (transferState) {
-                                is ModelTransferState.Success -> HealthyGreenLight
-                                is ModelTransferState.Error -> AlertRedLight
+                                is ModelTransferState.Success -> colors.successBg
+                                is ModelTransferState.Error -> colors.alertBg
                                 else -> colors.vitalCyanBg
                             }
                         )
                         .border(
                             1.dp,
                             when (transferState) {
-                                is ModelTransferState.Success -> HealthyGreen
-                                is ModelTransferState.Error -> AlertRed
+                                is ModelTransferState.Success -> colors.success
+                                is ModelTransferState.Error -> colors.alert
                                 else -> colors.vitalCyan
                             },
                             RoundedCornerShape(16.dp)
@@ -332,7 +322,7 @@ fun ModelManagementSheet(
                                         text = "🎉 CÀI ĐẶT THÀNH CÔNG!",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
-                                        color = HealthyGreen
+                                        color = colors.success
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
@@ -343,7 +333,7 @@ fun ModelManagementSheet(
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Button(
                                         onClick = onClearTransferState,
-                                        colors = ButtonDefaults.buttonColors(containerColor = HealthyGreen),
+                                        colors = ButtonDefaults.buttonColors(containerColor = colors.success),
                                         modifier = Modifier
                                             .align(Alignment.End)
                                             .height(34.dp)
@@ -358,7 +348,7 @@ fun ModelManagementSheet(
                                         text = "⚠️ LỖI CÀI ĐẶT MÔ HÌNH",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
-                                        color = AlertRed
+                                        color = colors.alert
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
@@ -369,7 +359,7 @@ fun ModelManagementSheet(
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Button(
                                         onClick = onClearTransferState,
-                                        colors = ButtonDefaults.buttonColors(containerColor = AlertRed),
+                                        colors = ButtonDefaults.buttonColors(containerColor = colors.alert),
                                         modifier = Modifier
                                             .align(Alignment.End)
                                             .height(34.dp)
@@ -386,6 +376,9 @@ fun ModelManagementSheet(
 
             // 3. DANH SÁCH MÔ HÌNH KHẢ DỤNG TRONG KHO (Không lặp lại mô hình đang chạy trên Watch)
             val availableModels = DEFAULT_AI_MODELS.filter { it.id != activeModelId }
+            val isTransferBusy = transferState is ModelTransferState.Preparing ||
+                transferState is ModelTransferState.Transferring ||
+                transferState is ModelTransferState.Installing
 
             if (availableModels.isNotEmpty()) {
                 Text(
@@ -428,7 +421,7 @@ fun ModelManagementSheet(
 
                             Button(
                                 onClick = { confirmingModel = model },
-                                enabled = isConnected && transferState is ModelTransferState.Idle,
+                                enabled = isConnected && !isTransferBusy,
                                 colors = ButtonDefaults.buttonColors(containerColor = colors.vitalCyan),
                                 modifier = Modifier
                                     .fillMaxWidth()

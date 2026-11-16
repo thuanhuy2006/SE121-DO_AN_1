@@ -1,9 +1,6 @@
 ﻿package com.example.mobile_app.ui.screens
-import com.example.mobile_app.ui.components.SymptomBadgesRow
 
-import com.example.mobile_app.ui.components.OneUiCard
 import com.example.mobile_app.ui.components.OneUiLargeHeader
-import com.example.mobile_app.ui.components.OneUiPillBadge
 import com.example.mobile_app.ui.theme.OneUiTheme
 
 import androidx.compose.foundation.Canvas
@@ -31,18 +28,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.mobile_app.data.DailyHeartSummary
 import com.example.mobile_app.data.EcgSessionRecord
-import com.example.mobile_app.ui.theme.*
 
 @Composable
 fun HistoryAnalyticsScreen(
-    sessionHistory: List<EcgSessionRecord>,
-    dailySummary: DailyHeartSummary = DailyHeartSummary(),
-    onSyncNow: () -> Unit = {},
-    onClearSessionHistory: () -> Unit = {}
+    sessionHistory: List<EcgSessionRecord>
 ) {
     val scrollState = rememberScrollState()
     var inspectingSession by remember { mutableStateOf<EcgSessionRecord?>(null) }
@@ -141,9 +134,8 @@ fun HistoryAnalyticsScreen(
                 }
             }
         } else {
-            filteredSessions.forEachIndexed { index, session ->
+            filteredSessions.forEach { session ->
                 SessionHistoryCardItem(
-                    index = filteredSessions.size - index,
                     session = session,
                     onClick = { inspectingSession = session }
                 )
@@ -284,14 +276,15 @@ private fun FilterChipItem(
             text = label,
             color = if (selected) Color.White else colors.textSecondary,
             fontSize = 11.5.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
 fun SessionHistoryCardItem(
-    index: Int,
     session: EcgSessionRecord,
     onClick: () -> Unit
 ) {

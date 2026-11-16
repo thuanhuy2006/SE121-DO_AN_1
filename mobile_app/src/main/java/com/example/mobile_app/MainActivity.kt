@@ -58,13 +58,7 @@ import com.example.mobile_app.ui.screens.HistoryAnalyticsScreen
 import com.example.mobile_app.ui.screens.LiveMonitorScreen
 import com.example.mobile_app.ui.screens.ModelManagementSheet
 import com.example.mobile_app.ui.screens.ReportsAndSettingsScreen
-import com.example.mobile_app.ui.theme.CardBorder
-import com.example.mobile_app.ui.theme.CardSurface
 import com.example.mobile_app.ui.theme.DoAn1Theme
-import com.example.mobile_app.ui.theme.MedicalWhiteBg
-import com.example.mobile_app.ui.theme.TextMuted
-import com.example.mobile_app.ui.theme.VitalCyan
-import com.example.mobile_app.ui.theme.VitalCyanLight
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -86,7 +80,6 @@ fun MainAppContainer() {
 
     val livePacket by receiver.livePacket.collectAsState()
     val sessionHistory by receiver.sessionHistory.collectAsState()
-    val dailySummary by receiver.dailySummary.collectAsState()
 
     val connectionState by receiver.connectionState.collectAsState()
     val isBluetoothOn by receiver.isBluetoothOn.collectAsState()
@@ -208,7 +201,7 @@ fun MainAppContainer() {
         modifier = Modifier.fillMaxSize(),
         containerColor = colors.background,
         bottomBar = {
-            ModernBottomNavBar(
+            OneUiBottomNavBar(
                 selectedTab = pagerState.currentPage,
                 onTabSelected = { tabIndex ->
                     coroutineScope.launch {
@@ -231,17 +224,13 @@ fun MainAppContainer() {
                 when (page) {
                     0 -> {
                         LiveMonitorScreen(
-                            packet = livePacket,
-                            latestSession = sessionHistory.firstOrNull(),
-                            sessionHistory = sessionHistory,
-                            dailySummary = dailySummary
+                            latestSession = sessionHistory.firstOrNull()
                         )
                     }
 
                     1 -> {
                         HistoryAnalyticsScreen(
-                            sessionHistory = sessionHistory,
-                            dailySummary = dailySummary
+                            sessionHistory = sessionHistory
                         )
                     }
 
@@ -250,7 +239,6 @@ fun MainAppContainer() {
                         ReportsAndSettingsScreen(
                             packet = livePacket,
                             connectionState = connectionState,
-                            isBluetoothOn = isBluetoothOn,
                             onOpenBluetoothConfig = {
                                 isPairingSheetOpen = true
                                 checkPermissionsAndScan()
@@ -301,19 +289,6 @@ fun MainAppContainer() {
             )
         }
     }
-}
-
-/**
- * Thanh điều hướng Bottom Bar chuẩn Samsung One UI:
- * Vector Icons chuyên nghiệp (thay thế emoji), bố cục Icon trên Text dưới,
- * hiệu ứng chạm phản hồi mềm mại và màu sắc thích ứng Sáng / Tối.
- */
-@Composable
-fun ModernBottomNavBar(
-    selectedTab: Int,
-    onTabSelected: (Int) -> Unit
-) {
-    OneUiBottomNavBar(selectedTab = selectedTab, onTabSelected = onTabSelected)
 }
 
 @Composable

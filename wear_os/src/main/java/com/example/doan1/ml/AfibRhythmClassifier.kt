@@ -34,6 +34,12 @@ class AfibRhythmClassifier(
     }
 
     private var interpreter: Interpreter? = null
+    private val inputBuffer: ByteBuffer = ByteBuffer.allocateDirect(NUM_FEATURES * 4).apply {
+        order(ByteOrder.nativeOrder())
+    }
+    private val outputBuffer: ByteBuffer = ByteBuffer.allocateDirect(2 * 4).apply {
+        order(ByteOrder.nativeOrder())
+    }
     var decisionThreshold: Float = DEFAULT_THRESHOLD
 
     init {
@@ -93,25 +99,19 @@ class AfibRhythmClassifier(
         return try {
             val startTime = System.nanoTime()
 
-            // Input: [1, 12] Float32 (48 bytes)
-            val inputBuffer = ByteBuffer.allocateDirect(NUM_FEATURES * 4).apply {
-                order(ByteOrder.nativeOrder())
-                for (f in features) {
-                    putFloat(f)
-                }
-                rewind()
+            // Input: [1, 12] Float32 (48 bytes) - tái sử dụng buffer
+            inputBuffer.rewind()
+            for (f in features) {
+                inputBuffer.putFloat(f)
             }
-
-            // Output: [1, 2] Float32 (8 bytes)
-            val outputBuffer = ByteBuffer.allocateDirect(2 * 4).apply {
-                order(ByteOrder.nativeOrder())
-            }
+            inputBuffer.rewind()
+            outputBuffer.rewind()
 
             currentInterpreter.run(inputBuffer, outputBuffer)
             val latencyMs = (System.nanoTime() - startTime) / 1_000_000L
 
             outputBuffer.rewind()
-            val probNonAfib = outputBuffer.float
+            outputBuffer.float // probNonAfib
             val probAfib = outputBuffer.float
 
             val isAfib = probAfib >= decisionThreshold
@@ -134,6 +134,7 @@ class AfibRhythmClassifier(
         }
     }
 
+    @Synchronized
     fun close() {
         try {
             interpreter?.close()

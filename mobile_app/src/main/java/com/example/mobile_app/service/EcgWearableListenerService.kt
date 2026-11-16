@@ -10,7 +10,6 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.mobile_app.MainActivity
-import com.example.mobile_app.data.AbnormalBeatMarker
 import com.example.mobile_app.data.ArrhythmiaEvent
 import com.example.mobile_app.data.EcgSessionRecord
 import com.example.mobile_app.data.EcgStorageManager
@@ -23,12 +22,9 @@ import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.UUID
 
 object EcgWearableListenerNotificationHelper {
     const val CHANNEL_ID = "ecg_reports_channel"
@@ -119,6 +115,11 @@ class EcgWearableListenerService : WearableListenerService() {
         EcgWearableListenerNotificationHelper.createNotificationChannel(applicationContext)
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        scope.cancel()
+    }
+
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         try {
             for (event in dataEvents) {
@@ -183,160 +184,43 @@ class EcgWearableListenerService : WearableListenerService() {
         scope.launch {
             try {
                 val json = JSONObject(jsonStr)
-                val timestamp = json.optLong("timestamp", System.currentTimeMillis())
-                val timeFormatted = json.optString("timeFormatted", SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(timestamp)))
-                val dateFormatted = json.optString("dateFormatted", SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(timestamp)))
-                val duration = json.optInt("durationSeconds", 30)
-                val totalBeats = json.optInt("totalBeats", 0)
-                val avgBpm = json.optInt("avgBpm", 0)
-                val diagnosisLabel = json.optString("diagnosisLabel", "Nhịp xoang ổn định")
-                val aamiClass = json.optString("aamiClass", "N")
-                val confidence = json.optDouble("confidence", 0.0).toFloat()
-                val isNormal = json.optBoolean("isNormal", true)
-                val isSimulated = json.optBoolean("isSimulated", false)
-                val sessionId = json.optString("id", "session_$timestamp")
+                val sessionRecord = EcgStorageManager.parseWatchSessionPacket(json)
 
                 // Chống trùng lặp với danh sách đã lưu
                 val existingSessions = storageManager.loadSessions()
-                val isDuplicate = existingSessions.any { kotlin.math.abs(it.timestamp - timestamp) < 2000L }
+                val isDuplicate = existingSessions.any { kotlin.math.abs(it.timestamp - sessionRecord.timestamp) < 2000L }
                 if (isDuplicate) {
-                    sendAckToWatch(sessionId, sourceNodeId)
+                    sendAckToWatch(sessionRecord.id, sourceNodeId)
                     return@launch
                 }
-
-                val probsJson = json.optJSONArray("probabilities")
-                val probabilities = mutableListOf<Float>()
-                if (probsJson != null && probsJson.length() >= 5) {
-                    for (i in 0 until probsJson.length()) {
-                        probabilities.add(probsJson.optDouble(i, 0.0).toFloat())
-                    }
-                } else {
-                    probabilities.addAll(listOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f))
-                }
-
-                val distObj = json.optJSONObject("classDistribution")
-                val distribution = mutableMapOf<String, Int>()
-                if (distObj != null) {
-                    val keys = distObj.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        distribution[k] = distObj.optInt(k, 0)
-                    }
-                }
-
-                val snippetJson = json.optJSONArray("sampleSnippet")
-                val snippet = mutableListOf<Float>()
-                if (snippetJson != null) {
-                    for (i in 0 until snippetJson.length()) {
-                        snippet.add(snippetJson.optDouble(i, 0.5).toFloat())
-                    }
-                }
-
-                val fullWaveJson = json.optJSONArray("fullWaveform")
-                val fullWaveform = mutableListOf<Float>()
-                if (fullWaveJson != null) {
-                    for (i in 0 until fullWaveJson.length()) {
-                        fullWaveform.add(fullWaveJson.optDouble(i, 0.5).toFloat())
-                    }
-                }
-
-                val abnormalArr = json.optJSONArray("abnormalBeats")
-                val abnormalBeatsList = mutableListOf<AbnormalBeatMarker>()
-                if (abnormalArr != null) {
-                    for (i in 0 until abnormalArr.length()) {
-                        val item = abnormalArr.getJSONObject(i)
-                        val snippetArr = item.optJSONArray("beatSnippet")
-                        val beatSnip = mutableListOf<Float>()
-                        if (snippetArr != null) {
-                            for (j in 0 until snippetArr.length()) {
-                                beatSnip.add(snippetArr.optDouble(j, 0.5).toFloat())
-                            }
-                        }
-                        abnormalBeatsList.add(
-                            AbnormalBeatMarker(
-                                peakSampleIndex = item.optInt("peakIndex", 0),
-                                timestampMs = timestamp,
-                                classId = item.optInt("classId", 2),
-                                aamiClass = item.optString("aamiClass", "V"),
-                                confidence = item.optDouble("confidence", 0.0).toFloat(),
-                                label = item.optString("label", "Gợi ý nhịp tim sớm"),
-                                beatSnippet = beatSnip
-                            )
-                        )
-                    }
-                }
-
-                val rmssd = json.optInt("rmssdMs", 0)
-                val sdnn = json.optInt("sdnnMs", 0)
-                val stressLevel = json.optString("stressLevel", "Chưa đủ dữ liệu")
-                val stressScore = json.optInt("stressScore", 0)
-                val sqiScore = json.optInt("sqiScore", 95)
-                val isAfib = json.optBoolean("isAfib", false)
-                val afibProbability = json.optDouble("afibProbability", 0.0).toFloat()
-                val sympJson = json.optJSONArray("symptoms")
-                val symptomsList = mutableListOf<String>()
-                if (sympJson != null) {
-                    for (i in 0 until sympJson.length()) {
-                        val s = sympJson.optString(i)
-                        if (s.isNotBlank()) symptomsList.add(s)
-                    }
-                }
-
-                val sessionRecord = EcgSessionRecord(
-                    id = sessionId,
-                    timestamp = timestamp,
-                    timeFormatted = timeFormatted,
-                    dateFormatted = dateFormatted,
-                    durationSeconds = duration,
-                    totalBeats = totalBeats,
-                    avgBpm = avgBpm,
-                    diagnosisLabel = if (isSimulated) "[Mô phỏng] $diagnosisLabel" else diagnosisLabel,
-                    aamiClass = aamiClass,
-                    confidence = confidence,
-                    isNormal = isNormal,
-                    isSimulated = isSimulated,
-                    probabilities = probabilities,
-                    classDistribution = distribution,
-                    sampleWaveformSnippet = snippet,
-                    fullWaveform = fullWaveform,
-                    abnormalBeats = abnormalBeatsList,
-                    rmssdMs = rmssd,
-                    sdnnMs = sdnn,
-                    stressLevel = stressLevel,
-                    stressScore = stressScore,
-                    sqiScore = sqiScore,
-                    isAfib = isAfib,
-                    afibProbability = afibProbability,
-                    symptoms = symptomsList
-                )
 
                 val updatedSessions = (listOf(sessionRecord) + existingSessions)
                     .sortedByDescending { it.timestamp }
                     .take(100)
                 storageManager.saveSessions(updatedSessions)
 
-                if (!isNormal && aamiClass != "I") {
+                if (!sessionRecord.isNormal && sessionRecord.aamiClass != "I") {
                     val newEvent = ArrhythmiaEvent(
-                        timeFormatted = "$timeFormatted ($dateFormatted)",
+                        timeFormatted = "${sessionRecord.timeFormatted} (${sessionRecord.dateFormatted})",
                         classId = json.optInt("classId", 2),
-                        label = diagnosisLabel,
-                        confidence = confidence,
-                        bpm = avgBpm,
-                        waveformSnippet = snippet
+                        label = sessionRecord.diagnosisLabel,
+                        confidence = sessionRecord.confidence,
+                        bpm = sessionRecord.avgBpm,
+                        waveformSnippet = sessionRecord.sampleWaveformSnippet
                     )
                     val existingEvents = storageManager.loadArrhythmiaEvents()
                     val updatedEvents = (listOf(newEvent) + existingEvents).take(50)
                     storageManager.saveArrhythmiaEvents(updatedEvents)
                 }
 
-                sendAckToWatch(sessionId, sourceNodeId)
+                sendAckToWatch(sessionRecord.id, sourceNodeId)
 
                 EcgWearableListenerNotificationHelper.sendEcgReportNotification(
                     applicationContext,
                     sessionRecord
                 )
 
-                Log.i(TAG, "Đã lưu background phiên đo $sessionId và bắn Notification thành công.")
+                Log.i(TAG, "Đã lưu background phiên đo ${sessionRecord.id} và bắn Notification thành công.")
             } catch (e: Exception) {
                 Log.e(TAG, "Lỗi phân tích và lưu phiên background: ${e.message}", e)
             }

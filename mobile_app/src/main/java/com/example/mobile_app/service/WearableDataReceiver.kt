@@ -72,6 +72,8 @@ class WearableDataReceiver(private val context: Context) :
     private var wifiUdpListenerJob: Job? = null
     private var wifiTcpReceiveJob: Job? = null
     @Volatile
+    private var wifiUdpSocket: DatagramSocket? = null
+    @Volatile
     private var wifiTcpSocket: Socket? = null
 
     private val _livePacket = MutableStateFlow(LiveEcgPacket())
@@ -106,7 +108,6 @@ class WearableDataReceiver(private val context: Context) :
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val storageManager = EcgStorageManager(context)
-    private var simulationJob: Job? = null
     private var nodePollingJob: Job? = null
     private var modelDeploymentJob: Job? = null
 
@@ -289,8 +290,10 @@ class WearableDataReceiver(private val context: Context) :
             context.unregisterReceiver(bluetoothStateReceiver)
         } catch (_: Exception) {}
         nodePollingJob?.cancel()
-        simulationJob?.cancel()
+        modelDeploymentJob?.cancel()
         wifiUdpListenerJob?.cancel()
+        try { wifiUdpSocket?.close() } catch (_: Exception) {}
+        wifiUdpSocket = null
         wifiTcpReceiveJob?.cancel()
         bluetoothReceiveJob?.cancel()
         try { bluetoothSocket?.close() } catch (_: Exception) {}
@@ -353,10 +356,12 @@ class WearableDataReceiver(private val context: Context) :
 
     private fun startWifiUdpDataLayerListener() {
         wifiUdpListenerJob?.cancel()
+        try { wifiUdpSocket?.close() } catch (_: Exception) {}
         wifiUdpListenerJob = scope.launch(Dispatchers.IO) {
             var udp: DatagramSocket? = null
             try {
                 udp = DatagramSocket(48951).apply { broadcast = true }
+                wifiUdpSocket = udp
                 val buf = ByteArray(64000)
                 while (isActive) {
                     val pkt = DatagramPacket(buf, buf.size)
@@ -374,6 +379,7 @@ class WearableDataReceiver(private val context: Context) :
                 }
             } catch (_: Exception) {
             } finally {
+                if (wifiUdpSocket === udp) wifiUdpSocket = null
                 try { udp?.close() } catch (_: Exception) {}
             }
         }
@@ -856,143 +862,26 @@ class WearableDataReceiver(private val context: Context) :
     }
 
     /**
-     * Phân tích và lưu báo cáo phiên đo 30s hoàn chỉnh nhận từ Galaxy Watch
+     * Phân tích và lưu báo cáo phiên đo hoàn chỉnh nhận từ Galaxy Watch
      */
     private fun parseCompletedSession(json: JSONObject): Boolean {
-        val timestamp = json.optLong("timestamp", System.currentTimeMillis())
-        val timeFormatted = json.optString("timeFormatted", SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(timestamp)))
-        val dateFormatted = json.optString("dateFormatted", SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(timestamp)))
-        val duration = json.optInt("durationSeconds", 30)
-        val totalBeats = json.optInt("totalBeats", 0)
-        val avgBpm = json.optInt("avgBpm", 0)
-        val diagnosisLabel = json.optString("diagnosisLabel", "Nhịp xoang ổn định")
-        val aamiClass = json.optString("aamiClass", "N")
         val classId = json.optInt("classId", 0)
-        val confidence = json.optDouble("confidence", 0.0).toFloat()
         val latencyMs = json.optLong("latencyMs", 0L)
-        val isNormal = json.optBoolean("isNormal", true)
-        val isSimulated = json.optBoolean("isSimulated", false)
-        val activeModelId = json.optString("activeModelId", _livePacket.value.activeModelId)
         val activeModelName = json.optString("activeModelName", _livePacket.value.activeModelName)
 
-        val isDuplicate = _sessionHistory.value.any { kotlin.math.abs(it.timestamp - timestamp) < 2000L }
+        val rawRecord = EcgStorageManager.parseWatchSessionPacket(
+            json = json,
+            fallbackModelId = _livePacket.value.activeModelId,
+            fallbackSnippet = generateSampleBeat(classId)
+        )
+        val isDuplicate = _sessionHistory.value.any { kotlin.math.abs(it.timestamp - rawRecord.timestamp) < 2000L }
         if (isDuplicate) {
             return false
         }
 
-        val probsJson = json.optJSONArray("probabilities")
-        val probabilities = mutableListOf<Float>()
-        if (probsJson != null && probsJson.length() >= 5) {
-            for (i in 0 until probsJson.length()) {
-                probabilities.add(probsJson.optDouble(i, 0.0).toFloat())
-            }
-        } else {
-            probabilities.addAll(listOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f))
-        }
-
-        val distObj = json.optJSONObject("classDistribution")
-        val distribution = mutableMapOf<String, Int>()
-        if (distObj != null) {
-            val keys = distObj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                distribution[k] = distObj.optInt(k, 0)
-            }
-        }
-
-        val snippetJson = json.optJSONArray("sampleSnippet")
-        val snippet = mutableListOf<Float>()
-        if (snippetJson != null) {
-            for (i in 0 until snippetJson.length()) {
-                snippet.add(snippetJson.optDouble(i, 0.5).toFloat())
-            }
-        }
-
-        val rmssd = json.optInt("rmssdMs", 0)
-        val sdnn = json.optInt("sdnnMs", 0)
-        val stressLevel = json.optString("stressLevel", "Chưa đủ dữ liệu")
-        val stressScore = json.optInt("stressScore", 0)
-        val sqiScore = json.optInt("sqiScore", 95)
-        val isAfib = json.optBoolean("isAfib", false)
-        val afibProbability = json.optDouble("afibProbability", 0.0).toFloat()
-        val sympJson = json.optJSONArray("symptoms")
-        val symptomsList = mutableListOf<String>()
-        if (sympJson != null) {
-            for (i in 0 until sympJson.length()) {
-                val s = sympJson.optString(i)
-                if (s.isNotBlank()) symptomsList.add(s)
-            }
-        }
-        val sessionId = json.optString("id", if (json.has("timestamp")) "session_${json.optLong("timestamp")}" else UUID.randomUUID().toString())
-
-        val fullWaveJson = json.optJSONArray("fullWaveform")
-        val fullWaveform = mutableListOf<Float>()
-        if (fullWaveJson != null) {
-            for (i in 0 until fullWaveJson.length()) {
-                fullWaveform.add(fullWaveJson.optDouble(i, 0.5).toFloat())
-            }
-        }
-
-        val abnormalArr = json.optJSONArray("abnormalBeats")
-        val abnormalBeatsList = mutableListOf<com.example.mobile_app.data.AbnormalBeatMarker>()
-        if (abnormalArr != null) {
-            for (i in 0 until abnormalArr.length()) {
-                val item = abnormalArr.getJSONObject(i)
-                val snippetArr = item.optJSONArray("beatSnippet")
-                val beatSnip = mutableListOf<Float>()
-                if (snippetArr != null) {
-                    for (j in 0 until snippetArr.length()) {
-                        beatSnip.add(snippetArr.optDouble(j, 0.5).toFloat())
-                    }
-                }
-                abnormalBeatsList.add(
-                    com.example.mobile_app.data.AbnormalBeatMarker(
-                        peakSampleIndex = item.optInt("peakIndex", 0),
-                        timestampMs = timestamp,
-                        classId = item.optInt("classId", 2),
-                        aamiClass = item.optString("aamiClass", "V"),
-                        confidence = item.optDouble("confidence", 0.0).toFloat(),
-                        label = item.optString("label", "Gợi ý nhịp tim sớm"),
-                        beatSnippet = beatSnip
-                    )
-                )
-            }
-        }
-
-        val finalWaveformSnippet = if (snippet.isNotEmpty()) snippet else generateSampleBeat(classId)
-
-        val sessionRecord = EcgSessionRecord(
-            id = sessionId,
-            timestamp = timestamp,
-            timeFormatted = timeFormatted,
-            dateFormatted = dateFormatted,
-            durationSeconds = duration,
-            totalBeats = totalBeats,
-            avgBpm = avgBpm,
-            diagnosisLabel = if (isSimulated) "[Mô phỏng] $diagnosisLabel" else diagnosisLabel,
-            aamiClass = aamiClass,
-            confidence = confidence,
-            isNormal = isNormal,
-            isSimulated = isSimulated,
-            probabilities = probabilities,
-            classDistribution = distribution,
-            sampleWaveformSnippet = finalWaveformSnippet,
-            fullWaveform = fullWaveform,
-            abnormalBeats = abnormalBeatsList,
-            rmssdMs = rmssd,
-            sdnnMs = sdnn,
-            stressLevel = stressLevel,
-            stressScore = stressScore,
-            sqiScore = sqiScore,
-            isAfib = isAfib,
-            afibProbability = afibProbability,
-            symptoms = symptomsList,
-            activeModelId = activeModelId
-        )
-
-        val currentSessions = _sessionHistory.value.toMutableList()
-        currentSessions.add(0, sessionRecord)
-        val updatedSessions = currentSessions.sortedByDescending { it.timestamp }.take(100)
+        val updatedSessions = (listOf(rawRecord) + _sessionHistory.value)
+            .sortedByDescending { it.timestamp }
+            .take(100)
         _sessionHistory.value = updatedSessions
         recomputeDailySummary(updatedSessions)
 
@@ -1000,14 +889,14 @@ class WearableDataReceiver(private val context: Context) :
             storageManager.saveSessions(updatedSessions)
         }
 
-        if (!isNormal && aamiClass != "I") {
+        if (!rawRecord.isNormal && rawRecord.aamiClass != "I") {
             val newEvent = ArrhythmiaEvent(
-                timeFormatted = "$timeFormatted ($dateFormatted)",
+                timeFormatted = "${rawRecord.timeFormatted} (${rawRecord.dateFormatted})",
                 classId = classId,
-                label = diagnosisLabel,
-                confidence = confidence,
-                bpm = avgBpm,
-                waveformSnippet = finalWaveformSnippet
+                label = rawRecord.diagnosisLabel,
+                confidence = rawRecord.confidence,
+                bpm = rawRecord.avgBpm,
+                waveformSnippet = rawRecord.sampleWaveformSnippet
             )
             val updatedEvents = (listOf(newEvent) + _arrhythmiaEvents.value).take(50)
             _arrhythmiaEvents.value = updatedEvents
@@ -1018,47 +907,69 @@ class WearableDataReceiver(private val context: Context) :
 
         _connectionState.value = ConnectionState.CONNECTED
         _livePacket.value = _livePacket.value.copy(
-            timestamp = timestamp,
-            bpm = avgBpm,
+            timestamp = rawRecord.timestamp,
+            bpm = rawRecord.avgBpm,
             isWatchConnected = true,
             isMeasuring = false,
             isSessionCompleted = true,
             isSessionActive = false,
-            sessionElapsedSeconds = 30,
-            statusMessage = "Đã đồng bộ báo cáo 30s từ Watch: [$aamiClass] $diagnosisLabel",
-            waveform = if (fullWaveform.isNotEmpty()) fullWaveform else finalWaveformSnippet,
+            sessionElapsedSeconds = rawRecord.durationSeconds,
+            sessionTargetSeconds = rawRecord.durationSeconds,
+            statusMessage = "Đã đồng bộ báo cáo ${rawRecord.durationSeconds}s từ Watch: [${rawRecord.aamiClass}] ${rawRecord.diagnosisLabel}",
+            waveform = if (rawRecord.fullWaveform.isNotEmpty()) rawRecord.fullWaveform else rawRecord.sampleWaveformSnippet,
             aiResult = AiDiagnosticResult(
                 classId = classId,
-                aamiCategory = aamiClass,
-                label = diagnosisLabel,
-                confidence = confidence,
+                aamiCategory = rawRecord.aamiClass,
+                label = rawRecord.diagnosisLabel,
+                confidence = rawRecord.confidence,
                 latencyMs = latencyMs,
-                isNormal = isNormal,
-                probabilities = probabilities,
-                totalBeatsAnalyzed = totalBeats
+                isNormal = rawRecord.isNormal,
+                probabilities = rawRecord.probabilities,
+                totalBeatsAnalyzed = rawRecord.totalBeats
             ),
-            rmssdMs = rmssd,
-            sdnnMs = sdnn,
-            stressLevel = stressLevel,
-            stressScore = stressScore,
-            sqiScore = sqiScore,
-            activeModelId = activeModelId,
+            rmssdMs = rawRecord.rmssdMs,
+            sdnnMs = rawRecord.sdnnMs,
+            stressLevel = rawRecord.stressLevel,
+            stressScore = rawRecord.stressScore,
+            sqiScore = rawRecord.sqiScore,
+            activeModelId = rawRecord.activeModelId,
             activeModelName = activeModelName
         )
 
-        addLog("Đã nhận báo cáo phiên đo từ Watch: [$aamiClass] $diagnosisLabel (${confidence}%)")
+        addLog("Đã nhận báo cáo phiên đo từ Watch: [${rawRecord.aamiClass}] ${rawRecord.diagnosisLabel} (${rawRecord.confidence}%)")
 
         // Gửi Two-way Handshake ACK về Watch để đồng hồ xóa khỏi offline queue
         val ackObj = JSONObject().apply {
             put("path", "/session_ack")
-            put("sessionId", sessionId)
+            put("sessionId", rawRecord.id)
             put("status", "STORED_OK")
             put("timestamp", System.currentTimeMillis())
         }
         sendRemoteCommandViaDataLayer("/session_ack", ackObj.toString())
-        addLog("Đã gửi ACK xác nhận lưu phiên $sessionId về Galaxy Watch 7.")
+        addLog("Đã gửi ACK xác nhận lưu phiên ${rawRecord.id} về Galaxy Watch 7.")
 
         return true
+    }
+
+    private fun resolveWearOsNodeId(): String? {
+        return _discoveredDevices.value.firstOrNull { it.isWearOsNode }?.id
+            ?: _activeConnectedNodeId.value?.takeIf { !it.contains(":") }
+    }
+
+    private fun sendWearableMessageInternal(path: String, payloadBytes: ByteArray) {
+        if (!isWearableApiAvailable) return
+        try {
+            val targetId = resolveWearOsNodeId()
+            if (targetId != null) {
+                messageClient.sendMessage(targetId, path, payloadBytes)
+            } else {
+                nodeClient.connectedNodes.addOnSuccessListener { nodes ->
+                    for (node in nodes) {
+                        messageClient.sendMessage(node.id, path, payloadBytes)
+                    }
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     private fun sendRemoteCommandViaDataLayer(commandPath: String, payloadStr: String = "") {
@@ -1071,19 +982,8 @@ class WearableDataReceiver(private val context: Context) :
             sendBridgePacket(cmdJson)
 
             if (isWearableApiAvailable) {
+                sendWearableMessageInternal(commandPath, payloadStr.toByteArray(Charsets.UTF_8))
                 try {
-                    val targetId = _activeConnectedNodeId.value ?: _discoveredDevices.value.firstOrNull { it.isWearOsNode }?.id
-                    val payloadBytes = payloadStr.toByteArray(Charsets.UTF_8)
-                    if (targetId != null) {
-                        messageClient.sendMessage(targetId, commandPath, payloadBytes)
-                    } else {
-                        nodeClient.connectedNodes.addOnSuccessListener { nodes ->
-                            for (node in nodes) {
-                                messageClient.sendMessage(node.id, commandPath, payloadBytes)
-                            }
-                        }
-                    }
-
                     val putReq = PutDataMapRequest.create("/mobile_command").apply {
                         dataMap.putString("command", commandPath)
                         dataMap.putString("payload", payloadStr)
@@ -1309,31 +1209,7 @@ class WearableDataReceiver(private val context: Context) :
     }
 
     fun resetWatchToDefaultModel() {
-        val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
-        if (_connectionState.value != ConnectionState.CONNECTED) {
-            _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error(
-                "Mô hình mặc định",
-                "Chưa kết nối với Galaxy Watch 7."
-            )
-            return
-        }
-
-        addLog("Gửi yêu cầu khôi phục mô hình mặc định sang $currentName...")
-        _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Preparing("Mô hình mặc định (ECG 1D-CNN)")
-
-        scope.launch(Dispatchers.IO) {
-            try {
-                val json = JSONObject().apply {
-                    put("path", "/model_reset_default")
-                    put("timestamp", System.currentTimeMillis())
-                }.toString()
-                sendDirectOrWearableMessage("/model_reset_default", json)
-            } catch (e: Exception) {
-                val err = "Lỗi khôi phục: ${e.localizedMessage}"
-                addLog(err)
-                _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error("Mô hình mặc định", err)
-            }
-        }
+        deployModelToWatch(com.example.mobile_app.data.DEFAULT_AI_MODELS.first())
     }
 
     fun clearModelTransferState() {
@@ -1344,24 +1220,7 @@ class WearableDataReceiver(private val context: Context) :
 
     private fun sendDirectOrWearableMessage(path: String, jsonString: String) {
         sendBridgePacket(jsonString)
-
-        if (isWearableApiAvailable) {
-            val targetId = _activeConnectedNodeId.value ?: _discoveredDevices.value.firstOrNull { it.isWearOsNode }?.id
-            val payload = jsonString.toByteArray(Charsets.UTF_8)
-            if (targetId != null) {
-                try {
-                    messageClient.sendMessage(targetId, path, payload)
-                } catch (_: Exception) {}
-            } else {
-                try {
-                    nodeClient.connectedNodes.addOnSuccessListener { nodes ->
-                        for (node in nodes) {
-                            messageClient.sendMessage(node.id, path, payload)
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-        }
+        sendWearableMessageInternal(path, jsonString.toByteArray(Charsets.UTF_8))
     }
 
     private fun startNodeWatcher() {
@@ -1396,11 +1255,6 @@ class WearableDataReceiver(private val context: Context) :
                 handleIncomingJson(jsonString)
             }
         }
-    }
-
-    fun toggleSimulation(enable: Boolean = false) {
-        simulationJob?.cancel()
-        simulationJob = null
     }
 
     companion object {

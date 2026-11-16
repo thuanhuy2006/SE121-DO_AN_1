@@ -12,10 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +20,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,7 +46,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -283,17 +278,13 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
             }
             heartRateData.isPoorFitOrFlatline -> {
                 FlatlineFitGuideScreen(
-                    onDismiss = { currentSensorManager.dismissFitGuide() },
-                    onStartSimulation = { currentSensorManager.startSimulation() }
+                    onDismiss = { currentSensorManager.dismissFitGuide() }
                 )
             }
             heartRateData.isSessionCompleted -> {
                 EcgSessionResultScreen(
                     result = classificationResult,
                     heartRateData = heartRateData,
-                    onSymptomsChanged = { symptoms ->
-                        currentSensorManager.updateSessionSymptoms(symptoms)
-                    },
                     onDismiss = { currentSensorManager.dismissSessionResult() }
                 )
             }
@@ -458,8 +449,7 @@ fun WatchFitIllustration(
 
 @Composable
 fun FlatlineFitGuideScreen(
-    onDismiss: () -> Unit,
-    onStartSimulation: () -> Unit = {}
+    onDismiss: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -675,118 +665,39 @@ fun SamsungEcgMeasuringScreen(
 fun EcgSessionResultScreen(
     result: EcgClassificationResult,
     heartRateData: com.example.doan1.sensor.HeartRateData,
-    onSymptomsChanged: (List<String>) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val isQuickBpmMode = heartRateData.activeModelId == "quick_heart_rate"
     val bpm = heartRateData.bpm
-    val bpmColor = when {
-        bpm < 60 -> WarningOrange
-        bpm <= 100 -> HealthyGreen
-        else -> AlertRed
-    }
+
+    val statusColor: Color
+    val conclusionText: String
+    val iconChar: String
 
     if (isQuickBpmMode) {
-        // UI MỚI PHỤC VỤ RIÊNG CHO MODEL "ĐO NHỊP TIM" (QUICK BPM):
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                // Icon tim nhỏ màu đồng bộ
-                Text(
-                    text = "♥",
-                    color = bpmColor,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                // Con số nhịp tim kết quả to ở trung tâm
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = if (bpm > 0) "$bpm" else "--",
-                        color = bpmColor,
-                        fontSize = 44.sp,
-                        fontWeight = FontWeight.Black,
-                        lineHeight = 46.sp
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "BPM",
-                        color = bpmColor.copy(alpha = 0.85f),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                }
-
-                // Đúng 1 dòng đánh giá nhịp tim dưới BPM
-                val quickConclusion = when {
-                    bpm < 60 -> "Nhịp tim thấp"
-                    bpm <= 100 -> "Ổn"
-                    else -> "Nhịp tim cao"
-                }
-                Text(
-                    text = quickConclusion,
-                    color = bpmColor,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Nút OK
-                Button(
-                    onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF3860F4),
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .fillMaxWidth(0.55f)
-                        .height(36.dp)
-                ) {
-                    Text(
-                        text = "OK",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Black,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
+        statusColor = when {
+            bpm < 60 -> WarningOrange
+            bpm <= 100 -> HealthyGreen
+            else -> AlertRed
         }
+        conclusionText = when {
+            bpm < 60 -> "Nhịp tim thấp"
+            bpm <= 100 -> "Ổn"
+            else -> "Nhịp tim cao"
+        }
+        iconChar = "♥"
     } else {
-        // UI CHUẨN ECG 30S CHO CÁC MODEL CHẨN ĐOÁN (ECG 1D-CNN, Tiny-CNN):
         val isInconclusive = result.aamiClass == "I" || result.label.contains("Không thể kết luận")
         val afib = heartRateData.afibResult
         val isAfibDetected = !isInconclusive && ((afib != null && afib.isValid && afib.isAfib) || result.aamiClass == "AF")
         val isNormal = result.isNormal && !isInconclusive && !isAfibDetected
 
-        val statusColor = when {
+        statusColor = when {
             isInconclusive -> WarningOrange
             isNormal -> HealthyGreen
             else -> AlertRed
         }
-
-        // 1 dòng kết luận duy nhất bên dưới BPM: nếu không có gì hết thì ghi là "Ổn"
-        val conclusionText = when {
+        conclusionText = when {
             isInconclusive -> "Không thể kết luận"
             isAfibDetected -> "Nghi ngờ Rung nhĩ"
             result.aamiClass == "V" || result.label.contains("ngoại tâm thu thất", ignoreCase = true) || result.label.contains("sớm thất", ignoreCase = true) -> "Ngoại tâm thu thất"
@@ -795,95 +706,96 @@ fun EcgSessionResultScreen(
             isNormal -> "Ổn"
             else -> result.label.replace(Regex("\\s*\\([^)]*\\)"), "").trim().ifBlank { "Ổn" }
         }
+        iconChar = if (isInconclusive) "!" else "♥"
+    }
 
-        Box(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black),
-            contentAlignment = Alignment.Center
+                .padding(horizontal = 14.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Column(
+            // Biểu tượng trạng thái nhỏ gọn
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(statusColor.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
             ) {
-                // Biểu tượng trạng thái nhỏ gọn
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(statusColor.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isInconclusive) "!" else "♥",
-                        color = statusColor,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Số nhịp tim BPM to rõ ở trung tâm
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = if (bpm > 0) "$bpm" else "--",
-                        color = statusColor,
-                        fontSize = 44.sp,
-                        fontWeight = FontWeight.Black,
-                        lineHeight = 46.sp
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "BPM",
-                        color = TextMuted,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                // Đúng 1 dòng kết luận bên dưới kết quả BPM, chống vỡ form
                 Text(
-                    text = conclusionText,
+                    text = iconChar,
                     color = statusColor,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(0.90f)
+                    fontWeight = FontWeight.Bold
                 )
+            }
 
-                Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-                // Nút OK One UI
-                Button(
-                    onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF3860F4),
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .fillMaxWidth(0.55f)
-                        .height(36.dp)
-                ) {
-                    Text(
-                        text = "OK",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Black,
-                        textAlign = TextAlign.Center
-                    )
-                }
+            // Con số nhịp tim BPM to rõ ở trung tâm
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = if (bpm > 0) "$bpm" else "--",
+                    color = statusColor,
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Black,
+                    lineHeight = 46.sp
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "BPM",
+                    color = TextMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            // Đúng 1 dòng kết luận bên dưới BPM, chống vỡ form
+            Text(
+                text = conclusionText,
+                color = statusColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(0.90f)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Nút OK One UI
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF3860F4),
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth(0.55f)
+                    .height(36.dp)
+            ) {
+                Text(
+                    text = "OK",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
@@ -1025,125 +937,5 @@ fun RealtimeEcgCanvas(
 fun HeartRatePreview() {
     DoAn1Theme {
         HeartRateApp()
-    }
-}
-
-
-@Composable
-fun SymptomSelectorSection(
-    onSymptomsChanged: (List<String>) -> Unit
-) {
-    var selectedSymptoms by remember { mutableStateOf(setOf<String>()) }
-
-    fun toggleSymptom(symptom: String) {
-        val updated = selectedSymptoms.toMutableSet()
-        if (symptom == "Không có triệu chứng") {
-            if (updated.contains(symptom)) {
-                updated.remove(symptom)
-            } else {
-                updated.clear()
-                updated.add(symptom)
-            }
-        } else {
-            updated.remove("Không có triệu chứng")
-            if (updated.contains(symptom)) {
-                updated.remove(symptom)
-            } else {
-                updated.add(symptom)
-            }
-        }
-        selectedSymptoms = updated
-        onSymptomsChanged(updated.toList())
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(0.92f),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Hàng 1: Không có triệu chứng (full width nổi bật)
-        SymptomChipItem(
-            text = "Không có triệu chứng",
-            isSelected = selectedSymptoms.contains("Không có triệu chứng"),
-            onClick = { toggleSymptom("Không có triệu chứng") },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // Hàng 2: 2 cột bằng nhau (Hồi hộp & Tức ngực)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            SymptomChipItem(
-                text = "Hồi hộp",
-                isSelected = selectedSymptoms.contains("Hồi hộp") || selectedSymptoms.contains("Đánh trống ngực"),
-                onClick = { toggleSymptom("Hồi hộp") },
-                modifier = Modifier.weight(1f)
-            )
-            SymptomChipItem(
-                text = "Tức ngực",
-                isSelected = selectedSymptoms.contains("Tức ngực"),
-                onClick = { toggleSymptom("Tức ngực") },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // Hàng 3: 2 cột bằng nhau (Khó thở & Chóng mặt)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            SymptomChipItem(
-                text = "Khó thở",
-                isSelected = selectedSymptoms.contains("Khó thở"),
-                onClick = { toggleSymptom("Khó thở") },
-                modifier = Modifier.weight(1f)
-            )
-            SymptomChipItem(
-                text = "Chóng mặt",
-                isSelected = selectedSymptoms.contains("Chóng mặt"),
-                onClick = { toggleSymptom("Chóng mặt") },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // Hàng 4: Mệt mỏi (full width cân đối)
-        SymptomChipItem(
-            text = "Mệt mỏi",
-            isSelected = selectedSymptoms.contains("Mệt mỏi"),
-            onClick = { toggleSymptom("Mệt mỏi") },
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun SymptomChipItem(
-    text: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val bg = if (isSelected) VitalCyan else Color(0xFF1E2638)
-    val textColor = if (isSelected) Color.Black else Color(0xFFD0D6E2)
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = textColor,
-            fontSize = 9.sp,
-            lineHeight = 11.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            softWrap = true
-        )
     }
 }

@@ -20,6 +20,134 @@ class EcgStorageManager(private val context: Context) {
         private const val TAG = "EcgStorageManager"
         private const val SESSIONS_FILE = "ecg_sessions.json"
         private const val EVENTS_FILE = "arrhythmia_events.json"
+
+        fun parseWatchSessionPacket(
+            json: JSONObject,
+            fallbackModelId: String = "ecg_1d_cnn",
+            fallbackSnippet: List<Float> = emptyList()
+        ): EcgSessionRecord {
+            val timestamp = json.optLong("timestamp", System.currentTimeMillis())
+            val timeFormat = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+            val dateFormat = java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault())
+            val timeFormatted = json.optString("timeFormatted", timeFormat.format(java.util.Date(timestamp)))
+            val dateFormatted = json.optString("dateFormatted", dateFormat.format(java.util.Date(timestamp)))
+            val duration = json.optInt("durationSeconds", 30)
+            val totalBeats = json.optInt("totalBeats", 0)
+            val avgBpm = json.optInt("avgBpm", 0)
+            val diagnosisLabel = json.optString("diagnosisLabel", "Nhịp xoang ổn định")
+            val aamiClass = json.optString("aamiClass", "N")
+            val confidence = json.optDouble("confidence", 0.0).toFloat()
+            val isNormal = json.optBoolean("isNormal", true)
+            val isSimulated = json.optBoolean("isSimulated", false)
+            val activeModelId = json.optString(
+                "activeModelId",
+                if (duration == 5) "quick_heart_rate" else fallbackModelId
+            )
+            val sessionId = json.optString(
+                "id",
+                if (json.has("timestamp")) "session_${json.optLong("timestamp")}" else java.util.UUID.randomUUID().toString()
+            )
+
+            val probsJson = json.optJSONArray("probabilities")
+            val probabilities = mutableListOf<Float>()
+            if (probsJson != null && probsJson.length() >= 5) {
+                for (i in 0 until probsJson.length()) {
+                    probabilities.add(probsJson.optDouble(i, 0.0).toFloat())
+                }
+            } else {
+                probabilities.addAll(listOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f))
+            }
+
+            val distObj = json.optJSONObject("classDistribution")
+            val distribution = mutableMapOf<String, Int>()
+            if (distObj != null) {
+                val keys = distObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    distribution[k] = distObj.optInt(k, 0)
+                }
+            }
+
+            val snippetJson = json.optJSONArray("sampleSnippet")
+            val snippet = mutableListOf<Float>()
+            if (snippetJson != null) {
+                for (i in 0 until snippetJson.length()) {
+                    snippet.add(snippetJson.optDouble(i, 0.5).toFloat())
+                }
+            }
+
+            val fullWaveJson = json.optJSONArray("fullWaveform")
+            val fullWaveform = mutableListOf<Float>()
+            if (fullWaveJson != null) {
+                for (i in 0 until fullWaveJson.length()) {
+                    fullWaveform.add(fullWaveJson.optDouble(i, 0.5).toFloat())
+                }
+            }
+
+            val abnormalArr = json.optJSONArray("abnormalBeats")
+            val abnormalBeatsList = mutableListOf<AbnormalBeatMarker>()
+            if (abnormalArr != null) {
+                for (i in 0 until abnormalArr.length()) {
+                    val item = abnormalArr.optJSONObject(i) ?: continue
+                    val snippetArr = item.optJSONArray("beatSnippet")
+                    val beatSnip = mutableListOf<Float>()
+                    if (snippetArr != null) {
+                        for (j in 0 until snippetArr.length()) {
+                            beatSnip.add(snippetArr.optDouble(j, 0.5).toFloat())
+                        }
+                    }
+                    abnormalBeatsList.add(
+                        AbnormalBeatMarker(
+                            peakSampleIndex = item.optInt("peakIndex", 0),
+                            timestampMs = timestamp,
+                            classId = item.optInt("classId", 2),
+                            aamiClass = item.optString("aamiClass", "V"),
+                            confidence = item.optDouble("confidence", 0.0).toFloat(),
+                            label = item.optString("label", "Gợi ý nhịp tim sớm"),
+                            beatSnippet = beatSnip
+                        )
+                    )
+                }
+            }
+
+            val symptomsList = mutableListOf<String>()
+            val sympJson = json.optJSONArray("symptoms")
+            if (sympJson != null) {
+                for (i in 0 until sympJson.length()) {
+                    val s = sympJson.optString(i)
+                    if (s.isNotBlank()) symptomsList.add(s)
+                }
+            }
+
+            return EcgSessionRecord(
+                id = sessionId,
+                timestamp = timestamp,
+                timeFormatted = timeFormatted,
+                dateFormatted = dateFormatted,
+                durationSeconds = duration,
+                totalBeats = totalBeats,
+                avgBpm = avgBpm,
+                diagnosisLabel = if (isSimulated) "[Mô phỏng] $diagnosisLabel" else diagnosisLabel,
+                aamiClass = aamiClass,
+                confidence = confidence,
+                isNormal = isNormal,
+                isSimulated = isSimulated,
+                probabilities = probabilities,
+                classDistribution = distribution,
+                sampleWaveformSnippet = if (snippet.isNotEmpty()) snippet else fallbackSnippet,
+                fullWaveform = fullWaveform,
+                abnormalBeats = abnormalBeatsList,
+                rmssdMs = json.optInt("rmssdMs", 0),
+                sdnnMs = json.optInt("sdnnMs", 0),
+                stressLevel = json.optString("stressLevel", "Chưa đủ dữ liệu"),
+                stressScore = json.optInt("stressScore", 0),
+                sqiScore = json.optInt("sqiScore", 95),
+                isAfib = json.optBoolean("isAfib", false),
+                afibProbability = json.optDouble("afibProbability", 0.0).toFloat(),
+                symptoms = symptomsList,
+                activeModelId = activeModelId
+            )
+        }
     }
 
     private val sessionsFile: File get() = File(context.filesDir, SESSIONS_FILE)
@@ -185,6 +313,7 @@ class EcgStorageManager(private val context: Context) {
         obj.put("sqiScore", record.sqiScore)
         obj.put("isAfib", record.isAfib)
         obj.put("afibProbability", record.afibProbability.toDouble())
+        obj.put("activeModelId", record.activeModelId)
         val sympArray = JSONArray()
         record.symptoms.forEach { sympArray.put(it) }
         obj.put("symptoms", sympArray)
@@ -239,12 +368,13 @@ class EcgStorageManager(private val context: Context) {
             }
         }
 
+        val durationSeconds = obj.optInt("durationSeconds", 30)
         return EcgSessionRecord(
             id = obj.optString("id", java.util.UUID.randomUUID().toString()),
             timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
             timeFormatted = obj.optString("timeFormatted", "--:--:--"),
             dateFormatted = obj.optString("dateFormatted", "--/--/----"),
-            durationSeconds = obj.optInt("durationSeconds", 30),
+            durationSeconds = durationSeconds,
             totalBeats = obj.optInt("totalBeats", 0),
             avgBpm = obj.optInt("avgBpm", 0),
             diagnosisLabel = obj.optString("diagnosisLabel", "Không xác định"),
@@ -262,6 +392,10 @@ class EcgStorageManager(private val context: Context) {
             sqiScore = obj.optInt("sqiScore", 0),
             isAfib = obj.optBoolean("isAfib", false),
             afibProbability = obj.optDouble("afibProbability", 0.0).toFloat(),
+            activeModelId = obj.optString(
+                "activeModelId",
+                if (durationSeconds == 5) "quick_heart_rate" else "ecg_1d_cnn"
+            ),
             symptoms = run {
                 val list = mutableListOf<String>()
                 val arr = obj.optJSONArray("symptoms")

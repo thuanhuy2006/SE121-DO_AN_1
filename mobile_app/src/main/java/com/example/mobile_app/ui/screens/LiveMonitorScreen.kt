@@ -24,11 +24,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.mobile_app.data.DailyHeartSummary
 import com.example.mobile_app.data.EcgSessionRecord
-import com.example.mobile_app.data.LiveEcgPacket
 import com.example.mobile_app.ui.components.OneUiCard
-import com.example.mobile_app.ui.components.SymptomBadgesRow
 import com.example.mobile_app.ui.components.OneUiLargeHeader
 import com.example.mobile_app.ui.components.OneUiPillBadge
 import com.example.mobile_app.ui.components.OneUiPillButton
@@ -36,10 +33,7 @@ import com.example.mobile_app.ui.theme.OneUiTheme
 
 @Composable
 fun LiveMonitorScreen(
-    packet: LiveEcgPacket? = null,
-    latestSession: EcgSessionRecord? = null,
-    sessionHistory: List<EcgSessionRecord> = emptyList(),
-    dailySummary: DailyHeartSummary = DailyHeartSummary()
+    latestSession: EcgSessionRecord? = null
 ) {
     val scrollState = rememberScrollState()
     var inspectingSession by remember { mutableStateOf<EcgSessionRecord?>(null) }
@@ -208,7 +202,11 @@ private fun LatestSessionReportCard(
                 }
 
                 OneUiPillBadge(
-                    text = if (isNormal) "✓ Bình thường" else "⚠️ Bất thường",
+                    text = when {
+                        isInconclusive -> "⚠️ Chưa rõ"
+                        isNormal -> "✓ Bình thường"
+                        else -> "⚠️ Bất thường"
+                    },
                     backgroundColor = ecgBadgeBg,
                     textColor = ecgAccentColor
                 )
