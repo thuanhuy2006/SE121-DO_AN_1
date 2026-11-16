@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -370,11 +371,95 @@ fun SamsungDevModeGuideScreen(
 }
 
 @Composable
+fun WatchFitIllustration(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val skinColor = Color(0xFFFF9E79)
+        val watchBodyColor = Color(0xFF222630)
+        val watchStrapColor = Color(0xFF8E9AAF)
+        val arrowColor = Color(0xFF00E5FF)
+
+        // 1. Cẳng tay (từ mép trái đến trước cổ tay)
+        val armPath = Path().apply {
+            moveTo(0f, h * 0.22f)
+            lineTo(w * 0.72f, h * 0.32f)
+            lineTo(w * 0.72f, h * 0.78f)
+            lineTo(0f, h * 0.88f)
+            close()
+        }
+        drawPath(armPath, color = skinColor)
+
+        // 2. Bàn tay nắm nhẹ bên phải
+        val handX = w * 0.72f
+        val handW = w * 0.25f
+        drawRoundRect(
+            color = skinColor,
+            topLeft = Offset(handX, h * 0.28f),
+            size = Size(handW * 0.58f, h * 0.52f),
+            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+        )
+        // 4 ngón tay nằm ngang
+        for (i in 0 until 4) {
+            val fingerY = h * (0.30f + i * 0.125f)
+            drawRoundRect(
+                color = skinColor,
+                topLeft = Offset(handX + handW * 0.44f, fingerY),
+                size = Size(handW * 0.54f, h * 0.10f),
+                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+            )
+        }
+
+        // 3. Dây đeo đồng hồ (kéo dọc quanh cẳng tay)
+        val watchX = w * 0.50f
+        val strapW = w * 0.10f
+        drawRoundRect(
+            color = watchStrapColor,
+            topLeft = Offset(watchX - strapW / 2, h * 0.15f),
+            size = Size(strapW, h * 0.78f),
+            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+        )
+
+        // 4. Thân mặt đồng hồ tròn
+        val watchRadius = h * 0.28f
+        drawCircle(
+            color = watchBodyColor,
+            radius = watchRadius,
+            center = Offset(watchX, h * 0.52f)
+        )
+        drawCircle(
+            color = Color(0xFF5A667A),
+            radius = watchRadius,
+            center = Offset(watchX, h * 0.52f),
+            style = Stroke(width = 1.5.dp.toPx())
+        )
+
+        // 5. Mũi tên xanh Cyan chỉ hướng lùi lên cẳng tay (hướng sang trái)
+        val arrowStartX = watchX - watchRadius - 4.dp.toPx()
+        val arrowEndX = arrowStartX - w * 0.18f
+        val arrowY = h * 0.52f
+
+        val arrowPath = Path().apply {
+            moveTo(arrowStartX, arrowY - h * 0.08f)
+            lineTo(arrowEndX + h * 0.10f, arrowY - h * 0.08f)
+            lineTo(arrowEndX + h * 0.10f, arrowY - h * 0.16f)
+            lineTo(arrowEndX, arrowY)
+            lineTo(arrowEndX + h * 0.10f, arrowY + h * 0.16f)
+            lineTo(arrowEndX + h * 0.10f, arrowY + h * 0.08f)
+            lineTo(arrowStartX, arrowY + h * 0.08f)
+            close()
+        }
+        drawPath(arrowPath, color = arrowColor)
+    }
+}
+
+@Composable
 fun FlatlineFitGuideScreen(
     onDismiss: () -> Unit,
     onStartSimulation: () -> Unit = {}
 ) {
-    val scrollState = rememberScrollState()
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -384,171 +469,48 @@ fun FlatlineFitGuideScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(top = 22.dp, bottom = 12.dp, start = 14.dp, end = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // 1. Tiêu đề cảnh báo (đặt dưới vạch đồng hồ hệ thống)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(15.dp)
-                        .clip(CircleShape)
-                        .background(WarningOrange.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("!", color = WarningOrange, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
-                }
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = "Không có tín hiệu đo",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // 2. Hai thẻ minh họa trực quan 2 cột ngang One UI
-            Row(
-                modifier = Modifier.fillMaxWidth(0.92f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // Ô 1: Thoa nước
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(CardSurface)
-                        .border(1.dp, VitalCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                        .padding(vertical = 5.dp, horizontal = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(VitalCyan.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("💧", fontSize = 12.sp)
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Làm ẩm da",
-                            color = VitalCyan,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "ngón & cổ tay",
-                            color = TextMuted,
-                            fontSize = 7.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-
-                // Ô 2: Lùi đồng hồ
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(CardSurface)
-                        .border(1.dp, WarningOrange.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                        .padding(vertical = 5.dp, horizontal = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(WarningOrange.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("⌚↑", fontSize = 11.5.sp)
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Lùi đồng hồ",
-                            color = WarningOrange,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "cách khớp 1cm",
-                            color = TextMuted,
-                            fontSize = 7.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // 3. Ghi chú phụ siêu ngắn gọn
-            Text(
-                text = "👆 Đặt nhẹ ngón trỏ lên phím, không ấn",
-                color = TextMuted,
-                fontSize = 7.5.sp,
-                textAlign = TextAlign.Center
+            // 1. Hình minh họa cánh tay đeo đồng hồ lùi lên cổ tay
+            WatchFitIllustration(
+                modifier = Modifier
+                    .fillMaxWidth(0.72f)
+                    .height(48.dp)
             )
 
-            Spacer(modifier = Modifier.height(5.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // 4. Nút Thử Lại
+            // 2. Một dòng chữ tiếng Việt hướng dẫn xúc tích, dễ hiểu
+            Text(
+                text = "Đeo đồng hồ vừa vặn, cách khớp cổ tay 1 cm",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                lineHeight = 15.sp,
+                modifier = Modifier.fillMaxWidth(0.85f)
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 3. Nút OK màu xanh One UI – bấm OK tương đương đo lại ngay
             Button(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFFA5A32),
+                    containerColor = Color(0xFF3860F4),
                     contentColor = Color.White
                 ),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
-                    .fillMaxWidth(0.76f)
-                    .height(28.dp)
+                    .fillMaxWidth(0.52f)
+                    .height(34.dp)
             ) {
                 Text(
-                    text = "THỬ LẠI",
-                    fontSize = 10.sp,
+                    text = "OK",
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Black
-                )
-            }
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            // 5. Chế độ mô phỏng
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable {
-                        onDismiss()
-                        onStartSimulation()
-                    }
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = "Mô phỏng ❯",
-                    color = TextMuted.copy(alpha = 0.8f),
-                    fontSize = 7.5.sp,
-                    fontWeight = FontWeight.Medium
                 )
             }
         }
