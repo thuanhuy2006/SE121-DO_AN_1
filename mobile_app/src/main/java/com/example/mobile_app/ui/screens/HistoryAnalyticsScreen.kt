@@ -72,8 +72,7 @@ fun HistoryAnalyticsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         OneUiLargeHeader(
-            title = "Lịch sử đo",
-            subtitle = "${displayBase.size} phiên đã ghi nhận"
+            title = "Lịch sử đo"
         )
 
         // 2. Biểu đồ xu hướng Nhịp tim (BPM) qua các phiên đo lịch sử
@@ -297,12 +296,21 @@ fun SessionHistoryCardItem(
     onClick: () -> Unit
 ) {
     val colors = OneUiTheme.colors
+    val isQuickBpm = session.activeModelId == "quick_heart_rate"
     val isInconclusive = session.aamiClass == "I" || session.diagnosisLabel.contains("Không thể kết luận")
     val isNormal = session.isNormal && !isInconclusive
-    val accentColor = when {
-        isInconclusive -> colors.warning
-        isNormal -> colors.success
-        else -> colors.alert
+    val accentColor = if (isQuickBpm) {
+        when {
+            session.avgBpm < 60 -> colors.warning
+            session.avgBpm <= 100 -> colors.success
+            else -> colors.alert
+        }
+    } else {
+        when {
+            isInconclusive -> colors.warning
+            isNormal -> colors.success
+            else -> colors.alert
+        }
     }
 
     Box(
@@ -343,8 +351,17 @@ fun SessionHistoryCardItem(
                 }
 
                 // Hàng 2: Kết luận chẩn đoán súc tích (1 dòng, không tràn)
+                val displayDiagnosis = if (isQuickBpm) {
+                    when {
+                        session.avgBpm < 60 -> "Nhịp tim chậm (Đo nhanh PPG)"
+                        session.avgBpm <= 100 -> "Nhịp tim bình thường (Đo nhanh PPG)"
+                        else -> "Nhịp tim nhanh (Đo nhanh PPG)"
+                    }
+                } else {
+                    session.diagnosisLabel
+                }
                 Text(
-                    text = session.diagnosisLabel,
+                    text = displayDiagnosis,
                     color = colors.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
@@ -352,14 +369,20 @@ fun SessionHistoryCardItem(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
 
-                // Hàng 3: Chỉ số tóm tắt đọc lướt (AFib, SQI, HRV)
-                val afibTag = if (session.isAfib) "⚠️ AFib (${"%.0f".format(session.afibProbability * 100)}%)" else "AFib: Âm tính"
+                // Hàng 3: Chỉ số tóm tắt đọc lướt (AFib, SQI, HRV hoặc PPG Mode)
+                val summaryText = if (isQuickBpm) {
+                    "Đo nhanh PPG 5s • Nhịp tim tức thời"
+                } else {
+                    val afibTag = if (session.isAfib) "⚠️ AFib (${"%.0f".format(session.afibProbability * 100)}%)" else "AFib: Âm tính"
+                    val hrvStr = if (session.rmssdMs > 0) "${session.rmssdMs}ms" else "--"
+                    "$afibTag • SQI ${session.sqiScore}% • HRV $hrvStr"
+                }
                 Text(
-                    text = "$afibTag • SQI ${session.sqiScore}% • HRV ${if (session.rmssdMs > 0) "${session.rmssdMs}ms" else "--"}",
-                    color = if (session.isAfib) colors.alert else colors.textMuted,
+                    text = summaryText,
+                    color = if (!isQuickBpm && session.isAfib) colors.alert else colors.textMuted,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = if (session.isAfib) FontWeight.Bold else FontWeight.Normal
+                    fontWeight = if (!isQuickBpm && session.isAfib) FontWeight.Bold else FontWeight.Normal
                 )
             }
 

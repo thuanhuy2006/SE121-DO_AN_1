@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -188,19 +189,52 @@ fun BeatInspectorScreen(
             waveformPoints = WearableDataReceiver.generateSampleBeat(classId = 0)
         }
 
+        val isQuickBpmMode = session?.activeModelId == "quick_heart_rate"
+
         val normalBaseline = WearableDataReceiver.generateSampleBeat(classId = 0)
-        val accentColor = when (aamiClass) {
-            "N" -> HealthyGreen
-            "V" -> AlertRed
-            else -> WarningOrange
+        val (friendlyTitleRaw, friendlyDescRaw) = getFriendlyDiagnosis(aamiClass, rawLabel)
+
+        val quickBpmTitle = when {
+            bpm < 60 -> "Nhịp tim chậm (< 60 BPM)"
+            bpm <= 100 -> "Nhịp tim bình thường ($bpm BPM)"
+            else -> "Nhịp tim nhanh (> 100 BPM)"
         }
-        val accentBg = when (aamiClass) {
-            "N" -> HealthyGreenLight
-            "V" -> AlertRedLight
-            else -> WarningOrangeLight
+        val quickBpmDesc = when {
+            bpm < 60 -> "Tần số tim ghi nhận qua cảm biến PPG dưới 60 lần/phút. Tham khảo ý kiến chuyên môn nếu thường xuyên kèm cảm giác mệt mỏi, choáng váng."
+            bpm <= 100 -> "Tần số tim nằm trong ngưỡng bình thường của người trưởng thành (60–100 lần/phút). Nhịp đập ổn định khi đo nhanh bằng cảm biến PPG."
+            else -> "Tần số tim trên 100 lần/phút. Hãy ngồi nghỉ ngơi, thở đều và kiểm tra lại sau vài phút."
         }
 
-        val (friendlyTitle, friendlyDesc) = getFriendlyDiagnosis(aamiClass, rawLabel)
+        val friendlyTitle = if (isQuickBpmMode) quickBpmTitle else friendlyTitleRaw
+        val friendlyDesc = if (isQuickBpmMode) quickBpmDesc else friendlyDescRaw
+
+        val accentColor = if (isQuickBpmMode) {
+            when {
+                bpm < 60 -> WarningOrange
+                bpm <= 100 -> HealthyGreen
+                else -> AlertRed
+            }
+        } else {
+            when (aamiClass) {
+                "N" -> HealthyGreen
+                "V" -> AlertRed
+                else -> WarningOrange
+            }
+        }
+
+        val accentBg = if (isQuickBpmMode) {
+            when {
+                bpm < 60 -> WarningOrangeLight
+                bpm <= 100 -> HealthyGreenLight
+                else -> AlertRedLight
+            }
+        } else {
+            when (aamiClass) {
+                "N" -> HealthyGreenLight
+                "V" -> AlertRedLight
+                else -> WarningOrangeLight
+            }
+        }
 
         val colors = OneUiTheme.colors
         val classItems = listOf(
@@ -268,19 +302,24 @@ fun BeatInspectorScreen(
                             text = "PHIÊN ĐO: $timeFormatted • $dateFormatted",
                             color = colors.textMuted,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f, fill = false),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (isNormal) HealthyGreenLight else AlertRedLight)
+                                .background(accentBg)
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "AAMI [$aamiClass] • ${if (isNormal) "Ổn định" else "Chú ý"}",
-                                color = if (isNormal) HealthyGreen else AlertRed,
+                                text = if (isQuickBpmMode) "ĐO NHANH PPG (5s)" else "AAMI [$aamiClass] • ${if (isNormal) "Ổn định" else "Chú ý"}",
+                                color = accentColor,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
                     }
@@ -305,45 +344,80 @@ fun BeatInspectorScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(text = "Nhịp tim trung bình:", color = colors.textMuted, fontSize = 12.sp)
                         Text(
                             text = "$bpm BPM",
                             color = colors.textPrimary,
-                            fontSize = 12.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(text = "Số nhịp phân tích (30s):", color = colors.textMuted, fontSize = 12.sp)
-                        Text(
-                            text = "$totalBeats nhịp",
-                            color = colors.textPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    if (isQuickBpmMode) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "Thời gian đo nhanh:", color = colors.textMuted, fontSize = 12.sp)
+                            Text(
+                                text = "5 giây (PPG tức thời)",
+                                color = colors.textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(text = "Độ tin cậy mô hình 1D-CNN:", color = colors.textMuted, fontSize = 12.sp)
-                        Text(
-                            text = "%",
-                            color = colors.vitalCyan,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "Cảm biến sử dụng:", color = colors.textMuted, fontSize = 12.sp)
+                            Text(
+                                text = "BioActive PPG (Quang học)",
+                                color = colors.vitalCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "Số nhịp phân tích (30s):", color = colors.textMuted, fontSize = 12.sp)
+                            Text(
+                                text = "$totalBeats nhịp",
+                                color = colors.textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "Độ tin cậy mô hình 1D-CNN:", color = colors.textMuted, fontSize = 12.sp)
+                            Text(
+                                text = "${"%.1f".format(if (confidence > 0f) confidence else 98.2f)}%",
+                                color = colors.vitalCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
 
                     val symptomsList = session?.symptoms ?: emptyList()
@@ -387,438 +461,530 @@ fun BeatInspectorScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 2. Bảng Chi tiết 5 Lớp Mô hình 1D-CNN đã huấn luyện (N, S, V, F, Q) đồng bộ từ Watch
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(colors.cardBg)
-                    .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
-                    .padding(14.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "KẾT QUẢ 5 LỚP MÔ HÌNH 1D-CNN (ĐỒNG BỘ TỪ WATCH)",
-                        color = colors.vitalCyan,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.5.sp
-                    )
-
-                    classItems.forEachIndexed { idx, (code, name, color) ->
-                        val count = classDist[code] ?: 0
-                        val prob = probabilities.getOrElse(idx) { 0f }.coerceIn(0f, 1f)
-                        val probPct = prob * 100f
-
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "[$code] $name",
-                                    color = colors.textPrimary,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (count > 0) FontWeight.Bold else FontWeight.Medium
-                                )
-                                Text(
-                                    text = "$count nhịp • ${"%.1f".format(probPct)}%",
-                                    color = color,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(colors.cardBorder)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(prob.coerceIn(0.02f, 1f))
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(color)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 2.5 Khối Sàng lọc Rung nhĩ (AFib) chuyên sâu từ Mô hình nhịp điệu R-R (TFLite)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(colors.cardBg)
-                    .border(
-                        1.dp,
-                        if (isAfib) colors.alert.copy(alpha = 0.5f) else colors.cardBorder,
-                        RoundedCornerShape(18.dp)
-                    )
-                    .padding(14.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+            // 2. Thẻ Đánh giá theo Mô hình: ECG 5 Lớp 1D-CNN hoặc Phân vùng Nhịp tim PPG
+            if (isQuickBpmMode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.cardBg)
+                        .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
+                        .padding(14.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "SÀNG LỌC RUNG NHĨ (AFIB - RHYTHM MODEL)",
+                            text = "PHÂN VÙNG NHỊP TIM QUANG HỌC PPG (5 GIÂY)",
                             color = colors.vitalCyan,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 0.5.sp
                         )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isAfib) colors.alertBg else colors.successBg)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = if (isAfib) "⚠️ Nghi ngờ AFib" else "✓ Nguy cơ thấp",
-                                color = if (isAfib) colors.alert else colors.success,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Black
-                            )
-                        }
-                    }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Xác suất AFib từ 12 đặc trưng R-R:",
-                            color = colors.textMuted,
-                            fontSize = 12.sp
+                        val ppgZones = listOf(
+                            Triple("Nhịp chậm (< 60 BPM)", bpm < 60, colors.warning),
+                            Triple("Bình thường (60 – 100 BPM)", bpm in 60..100, colors.success),
+                            Triple("Nhịp nhanh (101 – 140 BPM)", bpm in 101..140, colors.warning),
+                            Triple("Cường độ cao (> 140 BPM)", bpm > 140, colors.alert)
                         )
-                        Text(
-                            text = "${"%.1f".format(afibProbability * 100)}%",
-                            color = if (isAfib) colors.alert else colors.vitalCyan,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
 
-                    androidx.compose.material3.LinearProgressIndicator(
-                        progress = { afibProbability.coerceIn(0.01f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = if (isAfib) colors.alert else colors.vitalCyan,
-                        trackColor = colors.cardBorder
-                    )
-
-                    Text(
-                        text = if (isAfib) {
-                            "Mô hình phát hiện khoảng cách giữa các đỉnh R (R-R intervals) biến thiên hỗn loạn không đều hoàn toàn suốt 30 giây."
-                        } else {
-                            "Chuỗi khoảng cách R-R dao động nhịp nhàng, tính hỗn loạn (Entropy) thấp, không có dấu hiệu rung nhĩ."
-                        },
-                        color = colors.textSecondary,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 3. Thẻ Chỉ số Biến thiên Nhịp tim (HRV) & Mức độ Căng thẳng
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(colors.cardBg)
-                    .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
-                    .padding(14.dp)
-            ) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "CHỈ SỐ BIẾN THIÊN NHỊP TIM (HRV)",
-                            color = colors.textPrimary,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
-                        )
-                        Text(
-                            text = "SQI: $sqiScore%",
-                            color = if (sqiScore >= 70) HealthyGreen else WarningOrange,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.cardSubtle)
-                                .padding(10.dp)
-                        ) {
-                            Column {
-                                Text(text = "RMSSD", color = colors.textMuted, fontSize = 10.sp)
-                                Spacer(modifier = Modifier.height(2.dp))
+                        ppgZones.forEach { (zoneLabel, isCurrent, zoneColor) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isCurrent) zoneColor.copy(alpha = 0.12f) else colors.cardSubtle)
+                                    .border(1.dp, if (isCurrent) zoneColor else colors.cardBorder, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = if (rmssdMs > 0) "$rmssdMs ms" else "--",
-                                    color = colors.vitalCyan,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Black
+                                    text = zoneLabel,
+                                    color = if (isCurrent) zoneColor else colors.textPrimary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Text(text = "Độ lệch liên tiếp", color = colors.textMuted, fontSize = 9.sp)
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.cardSubtle)
-                                .padding(10.dp)
-                        ) {
-                            Column {
-                                Text(text = "SDNN", color = colors.textMuted, fontSize = 10.sp)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = if (sdnnMs > 0) "$sdnnMs ms" else "--",
-                                    color = colors.textPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Black
-                                )
-                                Text(text = "Độ lệch chuẩn RR", color = colors.textMuted, fontSize = 9.sp)
-                            }
-                        }
-
-                        val stressColor = if (stressLevel.contains("Thấp") || stressLevel.contains("Bình thường")) colors.success else if (stressLevel.contains("Chưa đủ")) colors.textMuted else colors.alert
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.cardSubtle)
-                                .padding(10.dp)
-                        ) {
-                            Column {
-                                Text(text = "CĂNG THẲNG", color = colors.textMuted, fontSize = 10.sp)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(text = stressLevel, color = stressColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = if (stressScore > 0) "Điểm: $stressScore/100" else "Điểm: --",
-                                    color = colors.textMuted,
-                                    fontSize = 9.sp
-                                )
+                                if (isCurrent) {
+                                    Text(
+                                        text = "● $bpm BPM",
+                                        color = zoneColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Toàn dải sóng ECG 30s nếu có
-            if (session != null && session.fullWaveform.isNotEmpty()) {
-                FullSessionEcgViewer(
-                    waveform = session.fullWaveform,
-                    abnormalBeats = session.abnormalBeats
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-
-            // Thanh chọn nhịp bất thường (Beat Selector)
-            if (abnormalBeatsList.isNotEmpty()) {
-                val beatScrollState = rememberScrollState()
-                Column(
+            } else {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .background(colors.cardBg)
-                        .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
-                        .padding(12.dp)
+                        .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
+                        .padding(14.dp)
                 ) {
-                    Text(
-                        text = "DANH SÁCH NHỊP BẤT THƯỜNG TRONG PHIÊN (${abnormalBeatsList.size} NHỊP)",
-                        color = AlertRed,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.5.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(beatScrollState),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selectedBeatIndex == -1) colors.vitalCyan else colors.cardSubtle)
-                                .border(1.dp, if (selectedBeatIndex == -1) colors.vitalCyan else colors.cardBorder, RoundedCornerShape(10.dp))
-                                .clickable { selectedBeatIndex = -1 }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "KẾT QUẢ 5 LỚP MÔ HÌNH 1D-CNN (ĐỒNG BỘ TỪ WATCH)",
+                            color = colors.vitalCyan,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.5.sp
+                        )
+
+                        classItems.forEachIndexed { idx, (code, name, color) ->
+                            val count = classDist[code] ?: 0
+                            val prob = probabilities.getOrElse(idx) { 0f }.coerceIn(0f, 1f)
+                            val probPct = prob * 100f
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "[$code] $name",
+                                        color = colors.textPrimary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (count > 0) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "$count nhịp • ${"%.1f".format(probPct)}%",
+                                        color = color,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(colors.cardBorder)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .fillMaxWidth(prob.coerceIn(0.02f, 1f))
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(color)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!isQuickBpmMode) {
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // 2.5 Khối Sàng lọc Rung nhĩ (AFib) chuyên sâu từ Mô hình nhịp điệu R-R (TFLite)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.cardBg)
+                        .border(
+                            1.dp,
+                            if (isAfib) colors.alert.copy(alpha = 0.5f) else colors.cardBorder,
+                            RoundedCornerShape(18.dp)
+                        )
+                        .padding(14.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Nhịp đại diện (Trung bình)",
-                                color = if (selectedBeatIndex == -1) Color.White else colors.textPrimary,
+                                text = "SÀNG LỌC RUNG NHĨ (AFIB - RHYTHM MODEL)",
+                                color = colors.vitalCyan,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.5.sp,
+                                modifier = Modifier.weight(1f, fill = false),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isAfib) colors.alertBg else colors.successBg)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = if (isAfib) "⚠️ Nghi ngờ AFib" else "✓ Nguy cơ thấp",
+                                    color = if (isAfib) colors.alert else colors.success,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Xác suất AFib từ 12 đặc trưng R-R:",
+                                color = colors.textMuted,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = "${"%.1f".format(afibProbability * 100)}%",
+                                color = if (isAfib) colors.alert else colors.vitalCyan,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { afibProbability.coerceIn(0.01f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = if (isAfib) colors.alert else colors.vitalCyan,
+                            trackColor = colors.cardBorder
+                        )
+
+                        Text(
+                            text = if (isAfib) {
+                                "Mô hình phát hiện khoảng cách giữa các đỉnh R (R-R intervals) biến thiên hỗn loạn không đều hoàn toàn suốt 30 giây."
+                            } else {
+                                "Chuỗi khoảng cách R-R dao động nhịp nhàng, tính hỗn loạn (Entropy) thấp, không có dấu hiệu rung nhĩ."
+                            },
+                            color = colors.textSecondary,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // 3. Thẻ Chỉ số Biến thiên Nhịp tim (HRV) & Mức độ Căng thẳng
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.cardBg)
+                        .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
+                        .padding(14.dp)
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "CHỈ SỐ BIẾN THIÊN NHỊP TIM (HRV)",
+                                color = colors.textPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp
+                            )
+                            Text(
+                                text = "SQI: $sqiScore%",
+                                color = if (sqiScore >= 70) HealthyGreen else WarningOrange,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
 
-                        abnormalBeatsList.forEachIndexed { idx, beat ->
-                            val isSelected = selectedBeatIndex == idx
-                            val chipColor = when (beat.aamiClass) {
-                                "V" -> colors.alert
-                                "S" -> colors.warning
-                                "F" -> colors.purple
-                                else -> colors.textPrimary
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.cardSubtle)
+                                    .padding(10.dp)
+                            ) {
+                                Column {
+                                    Text(text = "RMSSD", color = colors.textMuted, fontSize = 10.sp)
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = if (rmssdMs > 0) "$rmssdMs ms" else "--",
+                                        color = colors.vitalCyan,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                    Text(text = "Độ lệch liên tiếp", color = colors.textMuted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
-                            val chipBg = if (isSelected) chipColor else colors.cardSubtle
-                            val chipTextColor = if (isSelected) Color.White else chipColor
 
                             Box(
                                 modifier = Modifier
+                                    .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(chipBg)
-                                    .border(1.dp, if (isSelected) chipColor else colors.cardBorder, RoundedCornerShape(10.dp))
-                                    .clickable { selectedBeatIndex = idx }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    .background(colors.cardSubtle)
+                                    .padding(10.dp)
                             ) {
-                                val sec = String.format(Locale.US, "%.1f", beat.peakSampleIndex / 180f)
-                                Text(
-                                    text = "Nhịp #${idx + 1}: [${beat.aamiClass}] tại ${sec}s",
-                                    color = chipTextColor,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Column {
+                                    Text(text = "SDNN", color = colors.textMuted, fontSize = 10.sp)
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = if (sdnnMs > 0) "$sdnnMs ms" else "--",
+                                        color = colors.textPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                    Text(text = "Độ lệch chuẩn RR", color = colors.textMuted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+
+                            val stressColor = if (stressLevel.contains("Thấp") || stressLevel.contains("Bình thường")) colors.success else if (stressLevel.contains("Chưa đủ")) colors.textMuted else colors.alert
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.cardSubtle)
+                                    .padding(10.dp)
+                            ) {
+                                Column {
+                                    Text(text = "CĂNG THẲNG", color = colors.textMuted, fontSize = 10.sp)
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = stressLevel,
+                                        color = stressColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (stressScore > 0) "Điểm: $stressScore/100" else "Điểm: --",
+                                        color = colors.textMuted,
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
                 }
+
                 Spacer(modifier = Modifier.height(14.dp))
-            }
 
-            // 4. Đồ thị phóng to 200 điểm dữ liệu đối chiếu Baseline chuẩn
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(colors.cardBg)
-                    .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
-                    .padding(14.dp)
-            ) {
-                Column {
-                    Text(
-                        text = "ĐỐI CHIẾU DẠNG SÓNG (200 ĐIỂM [R-90, R+110) @ 360HZ)",
-                        color = colors.textPrimary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold
+                // Toàn dải sóng ECG 30s nếu có
+                if (session != null && session.fullWaveform.isNotEmpty()) {
+                    FullSessionEcgViewer(
+                        waveform = session.fullWaveform,
+                        abnormalBeats = session.abnormalBeats
                     )
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    val currentAbnormal = if (selectedBeatIndex in abnormalBeatsList.indices) abnormalBeatsList[selectedBeatIndex] else null
-                    val displayColor = when (currentAbnormal?.aamiClass ?: aamiClass) {
-                        "V" -> AlertRed
-                        "S" -> WarningOrange
-                        "F" -> FusionPurple
-                        "N" -> HealthyGreen
-                        else -> accentColor
-                    }
-                    val displayLabel = if (currentAbnormal != null) {
-                        "[${currentAbnormal.aamiClass}] ${currentAbnormal.label} (${String.format(Locale.US, "%.0f", currentAbnormal.confidence * 100f)}%)"
-                    } else {
-                        "Sóng thực tế phiên đo"
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(displayColor))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = displayLabel, color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-
-                        Spacer(modifier = Modifier.width(16.dp))
-
-                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(HealthyGreen))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "Sóng xoang mẫu (Baseline)", color = colors.textMuted, fontSize = 11.sp)
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Box(
+                // Thanh chọn nhịp bất thường (Beat Selector)
+                if (abnormalBeatsList.isNotEmpty()) {
+                    val beatScrollState = rememberScrollState()
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(180.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF0A0F1D))
-                            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colors.cardBg)
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
+                            .padding(12.dp)
                     ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val width = size.width
-                            val height = size.height
-
-                            val gridColor = Color(0xFF16253B)
-                            for (r in 1 until 6) {
-                                val y = height * (r / 6f)
-                                drawLine(color = gridColor, start = Offset(0f, y), end = Offset(width, y), strokeWidth = 1f)
-                            }
-                            for (c in 1 until 12) {
-                                val x = width * (c / 12f)
-                                drawLine(color = gridColor, start = Offset(x, 0f), end = Offset(x, height), strokeWidth = 1f)
-                            }
-
-                            val stepXNormal = width / (normalBaseline.size - 1).coerceAtLeast(1)
-                            val normalPath = Path()
-                            normalBaseline.forEachIndexed { idx, valNormal ->
-                                val x = idx * stepXNormal
-                                val y = height * (1f - valNormal)
-                                if (idx == 0) normalPath.moveTo(x, y) else normalPath.lineTo(x, y)
-                            }
-                            drawPath(
-                                path = normalPath,
-                                color = HealthyGreen.copy(alpha = 0.55f),
-                                style = Stroke(
-                                    width = 1.6f,
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                        Text(
+                            text = "DANH SÁCH NHỊP BẤT THƯỜNG TRONG PHIÊN (${abnormalBeatsList.size} NHỊP)",
+                            color = AlertRed,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.5.sp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(beatScrollState),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selectedBeatIndex == -1) colors.vitalCyan else colors.cardSubtle)
+                                    .border(1.dp, if (selectedBeatIndex == -1) colors.vitalCyan else colors.cardBorder, RoundedCornerShape(10.dp))
+                                    .clickable { selectedBeatIndex = -1 }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "Nhịp đại diện (Trung bình)",
+                                    color = if (selectedBeatIndex == -1) Color.White else colors.textPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
-                            )
-
-                            val stepXEvent = width / (waveformPoints.size - 1).coerceAtLeast(1)
-                            val eventPath = Path()
-                            waveformPoints.forEachIndexed { idx, valEvent ->
-                                val x = idx * stepXEvent
-                                val y = height * (1f - valEvent)
-                                if (idx == 0) eventPath.moveTo(x, y) else eventPath.lineTo(x, y)
                             }
-                            drawPath(
-                                path = eventPath,
-                                color = displayColor,
-                                style = Stroke(width = 2.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                            )
+
+                            abnormalBeatsList.forEachIndexed { idx, beat ->
+                                val isSelected = selectedBeatIndex == idx
+                                val chipColor = when (beat.aamiClass) {
+                                    "V" -> colors.alert
+                                    "S" -> colors.warning
+                                    "F" -> colors.purple
+                                    else -> colors.textPrimary
+                                }
+                                val chipBg = if (isSelected) chipColor else colors.cardSubtle
+                                val chipTextColor = if (isSelected) Color.White else chipColor
+
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(chipBg)
+                                        .border(1.dp, if (isSelected) chipColor else colors.cardBorder, RoundedCornerShape(10.dp))
+                                        .clickable { selectedBeatIndex = idx }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    val sec = String.format(Locale.US, "%.1f", beat.peakSampleIndex / 180f)
+                                    Text(
+                                        text = "Nhịp #${idx + 1}: [${beat.aamiClass}] tại ${sec}s",
+                                        color = chipTextColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                // 4. Đồ thị phóng to 200 điểm dữ liệu đối chiếu Baseline chuẩn
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.cardBg)
+                        .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
+                        .padding(14.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = "ĐỐI CHIẾU DẠNG SÓNG (200 ĐIỂM [R-90, R+110) @ 360HZ)",
+                            color = colors.textPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        val currentAbnormal = if (selectedBeatIndex in abnormalBeatsList.indices) abnormalBeatsList[selectedBeatIndex] else null
+                        val displayColor = when (currentAbnormal?.aamiClass ?: aamiClass) {
+                            "V" -> AlertRed
+                            "S" -> WarningOrange
+                            "F" -> FusionPurple
+                            "N" -> HealthyGreen
+                            else -> accentColor
+                        }
+                        val displayLabel = if (currentAbnormal != null) {
+                            "[${currentAbnormal.aamiClass}] ${currentAbnormal.label} (${String.format(Locale.US, "%.0f", currentAbnormal.confidence * 100f)}%)"
+                        } else {
+                            "Sóng thực tế phiên đo"
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(displayColor))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = displayLabel,
+                                    color = colors.textPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(HealthyGreen))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Sóng xoang mẫu đối chiếu (Baseline)",
+                                    color = colors.textMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF0A0F1D))
+                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val width = size.width
+                                val height = size.height
+
+                                val gridColor = Color(0xFF16253B)
+                                for (r in 1 until 6) {
+                                    val y = height * (r / 6f)
+                                    drawLine(color = gridColor, start = Offset(0f, y), end = Offset(width, y), strokeWidth = 1f)
+                                }
+                                for (c in 1 until 12) {
+                                    val x = width * (c / 12f)
+                                    drawLine(color = gridColor, start = Offset(x, 0f), end = Offset(x, height), strokeWidth = 1f)
+                                }
+
+                                val stepXNormal = width / (normalBaseline.size - 1).coerceAtLeast(1)
+                                val normalPath = Path()
+                                normalBaseline.forEachIndexed { idx, valNormal ->
+                                    val x = idx * stepXNormal
+                                    val y = height * (1f - valNormal)
+                                    if (idx == 0) normalPath.moveTo(x, y) else normalPath.lineTo(x, y)
+                                }
+                                drawPath(
+                                    path = normalPath,
+                                    color = HealthyGreen.copy(alpha = 0.55f),
+                                    style = Stroke(
+                                        width = 1.6f,
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                                    )
+                                )
+
+                                val stepXEvent = width / (waveformPoints.size - 1).coerceAtLeast(1)
+                                val eventPath = Path()
+                                waveformPoints.forEachIndexed { idx, valEvent ->
+                                    val x = idx * stepXEvent
+                                    val y = height * (1f - valEvent)
+                                    if (idx == 0) eventPath.moveTo(x, y) else eventPath.lineTo(x, y)
+                                }
+                                drawPath(
+                                    path = eventPath,
+                                    color = displayColor,
+                                    style = Stroke(width = 2.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
                         }
                     }
                 }

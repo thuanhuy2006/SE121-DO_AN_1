@@ -1,5 +1,7 @@
 ﻿package com.example.mobile_app.ui.components
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -279,10 +281,11 @@ fun SettingsGearIcon(color: Color, modifier: Modifier = Modifier.size(22.dp)) {
     }
 }
 
-
 /**
  * Hiển thị danh sách huy hiệu triệu chứng người dùng ghi nhận sau khi đo (Symptom Badges)
+ * Tự động xuống dòng bằng FlowRow, không bao giờ bị tràn mép màn hình.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SymptomBadgesRow(
     symptoms: List<String>,
@@ -291,10 +294,10 @@ fun SymptomBadgesRow(
     if (symptoms.isEmpty()) return
     val colors = OneUiTheme.colors
 
-    Row(
+    FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         symptoms.forEach { symptom ->
             val isUrgent = symptom.contains("Tức ngực") || symptom.contains("Đau ngực") || symptom.contains("Khó thở")

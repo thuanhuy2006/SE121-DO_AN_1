@@ -4,6 +4,8 @@ import com.example.mobile_app.ui.components.OneUiCard
 import com.example.mobile_app.ui.components.OneUiPillBadge
 import com.example.mobile_app.ui.theme.OneUiTheme
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
@@ -426,11 +428,12 @@ fun FullSessionEcgViewer(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Chú thích nhãn phân loại (Legend)
-            Row(
+            // Chú thích nhãn phân loại (Legend) với FlowRow linh hoạt
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.ecgCoral))
