@@ -401,7 +401,10 @@ fun FullSessionEcgViewer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
                             .size(8.dp)
@@ -414,9 +417,12 @@ fun FullSessionEcgViewer(
                         color = colors.textPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 0.4.sp
+                        letterSpacing = 0.4.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Text(
                     text = "${totalSamples} mẫu • ${String.format(Locale.US, "%.1f", durationSeconds)}s",

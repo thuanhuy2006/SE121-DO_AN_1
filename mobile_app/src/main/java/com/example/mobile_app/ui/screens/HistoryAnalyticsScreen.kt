@@ -346,7 +346,9 @@ fun SessionHistoryCardItem(
                         color = colors.textSecondary,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 }
 

@@ -299,10 +299,11 @@ fun BeatInspectorScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "PHIÊN ĐO: $timeFormatted • $dateFormatted",
-                            color = colors.textMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = "$timeFormatted • $dateFormatted",
+                            color = colors.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
                             modifier = Modifier.weight(1f, fill = false),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

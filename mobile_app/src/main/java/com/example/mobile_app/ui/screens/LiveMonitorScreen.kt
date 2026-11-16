@@ -122,25 +122,30 @@ private fun LatestSessionReportCard(
         cornerRadius = 24.dp,
         borderColor = cardBorderColor
     ) {
-        // Hàng 1: Tiêu đề nhỏ + Ngày giờ đo
+        // Hàng 1: Tiêu đề nhỏ + Ngày giờ đo (chống tràn, chống rớt dòng)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (isQuickBpmMode) "KẾT QUẢ ĐO NHANH (QUICK BPM)" else "KẾT QUẢ ĐIỆN TÂM ĐỒ (ECG 30S)",
+                text = if (isQuickBpmMode) "ĐO NHANH PPG (5S)" else "ĐIỆN TÂM ĐỒ (30S)",
                 color = colors.textMuted,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
+                letterSpacing = 0.4.sp,
+                modifier = Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "${session.timeFormatted} • ${session.dateFormatted}",
                 color = colors.textSecondary,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
             )
         }
 
