@@ -68,26 +68,6 @@ fun LiveMonitorScreen(
             EmptyLatestReportCard()
         }
 
-        // 2. Khuyến cáo an toàn y tế ngắn gọn chuẩn GEMINI.md
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.cardSubtle)
-                .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(text = "ℹ️", fontSize = 14.sp)
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "Kết quả Lead I mang tính sàng lọc tham khảo, không thay thế chẩn đoán y khoa chuyên sâu.",
-                color = colors.textSecondary,
-                fontSize = 11.5.sp,
-                lineHeight = 15.sp
-            )
-        }
-
         Spacer(modifier = Modifier.height(16.dp))
     }
 

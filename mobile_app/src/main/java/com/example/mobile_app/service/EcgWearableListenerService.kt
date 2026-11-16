@@ -76,7 +76,7 @@ object EcgWearableListenerNotificationHelper {
             )
 
             val notificationText = formatNotificationText(session)
-            val subtext = "Chỉ số sàng lọc Lead I (Tham khảo)"
+            val subtext = "Chỉ số điện tâm đồ Lead I"
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -189,7 +189,7 @@ class EcgWearableListenerService : WearableListenerService() {
                 val duration = json.optInt("durationSeconds", 30)
                 val totalBeats = json.optInt("totalBeats", 0)
                 val avgBpm = json.optInt("avgBpm", 0)
-                val diagnosisLabel = json.optString("diagnosisLabel", "Nhịp xoang ổn định (Tham khảo)")
+                val diagnosisLabel = json.optString("diagnosisLabel", "Nhịp xoang ổn định")
                 val aamiClass = json.optString("aamiClass", "N")
                 val confidence = json.optDouble("confidence", 0.0).toFloat()
                 val isNormal = json.optBoolean("isNormal", true)

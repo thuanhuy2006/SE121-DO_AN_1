@@ -864,7 +864,7 @@ class WearableDataReceiver(private val context: Context) :
         val duration = json.optInt("durationSeconds", 30)
         val totalBeats = json.optInt("totalBeats", 0)
         val avgBpm = json.optInt("avgBpm", 0)
-        val diagnosisLabel = json.optString("diagnosisLabel", "Nhịp xoang ổn định (Tham khảo)")
+        val diagnosisLabel = json.optString("diagnosisLabel", "Nhịp xoang ổn định")
         val aamiClass = json.optString("aamiClass", "N")
         val classId = json.optInt("classId", 0)
         val confidence = json.optDouble("confidence", 0.0).toFloat()

@@ -58,7 +58,7 @@ data class EcgSessionRecord(
     val durationSeconds: Int = 30,
     val totalBeats: Int = 0,
     val avgBpm: Int = 0,
-    val diagnosisLabel: String = "Nhịp xoang ổn định (Tham khảo)",
+    val diagnosisLabel: String = "Nhịp xoang ổn định",
     val aamiClass: String = "N",
     val confidence: Float = 0.0f,
     val isNormal: Boolean = true,
@@ -84,7 +84,7 @@ data class ArrhythmiaEvent(
     val timestamp: Long = System.currentTimeMillis(),
     val timeFormatted: String = "--:--:--",
     val classId: Int = 2,
-    val label: String = "Gợi ý nhịp tim sớm (Tham khảo)",
+    val label: String = "Gợi ý nhịp tim sớm",
     val confidence: Float = 0.0f,
     val bpm: Int = 0,
     val waveformSnippet: List<Float> = emptyList()
@@ -95,29 +95,29 @@ fun getFriendlyDiagnosis(aamiClass: String, rawLabel: String = ""): Pair<String,
         "N" -> {
             when {
                 rawLabel.contains("chậm", ignoreCase = true) ->
-                    "Gợi ý nhịp tim chậm (Tham khảo)" to "Tần số tim ghi nhận dưới 50 lần/phút. Có thể gặp khi nghỉ ngơi sâu hoặc ở người tập luyện thể thao. Tham khảo ý kiến bác sĩ nếu có triệu chứng chóng mặt, mệt mỏi."
+                    "Gợi ý nhịp tim chậm" to "Tần số tim ghi nhận dưới 50 lần/phút. Có thể gặp khi nghỉ ngơi sâu hoặc ở người tập luyện thể thao. Tham khảo ý kiến bác sĩ nếu có triệu chứng chóng mặt, mệt mỏi."
                 rawLabel.contains("nhanh", ignoreCase = true) ->
-                    "Gợi ý nhịp tim nhanh (Tham khảo)" to "Tần số tim ghi nhận trên 100 lần/phút. Hãy ngồi nghỉ ngơi, thở đều và tham khảo bác sĩ chuyên khoa nếu tình trạng kéo dài."
+                    "Gợi ý nhịp tim nhanh" to "Tần số tim ghi nhận trên 100 lần/phút. Hãy ngồi nghỉ ngơi, thở đều và tham khảo bác sĩ chuyên khoa nếu tình trạng kéo dài."
                 rawLabel.contains("đơn lẻ", ignoreCase = true) || rawLabel.contains("nhịp phụ", ignoreCase = true) ->
-                    "Nhịp xoang ổn định (Có nhịp phụ đơn lẻ)" to "Đa số nhịp tim đều đặn thuộc nhóm N (AAMI), có ghi nhận 1–2 nhịp phụ rải rác. Kết quả chỉ mang tính chất tham khảo kỹ thuật."
+                    "Nhịp xoang ổn định (Có nhịp phụ đơn lẻ)" to "Đa số nhịp tim đều đặn thuộc nhóm N (AAMI), có ghi nhận 1–2 nhịp phụ rải rác."
                 else ->
-                    "Nhịp xoang ổn định (Nhóm N - Tham khảo)" to "Hình thái sóng Q-R-S-T ổn định theo phân nhóm AAMI N trên đạo trình Lead I. Kết quả mang tính tham khảo sàng lọc, không thay thế chẩn đoán lâm sàng."
+                    "Nhịp xoang ổn định (Nhóm N)" to "Hình thái sóng Q-R-S-T ổn định theo phân nhóm AAMI N trên đạo trình Lead I."
             }
         }
-        "V" -> "Gợi ý nhịp sớm thất (Nhóm V - Tham khảo)" to "Ghi nhận hình thái sóng gợi ý nhịp co bóp thất sớm (PVC) theo phân nhóm AAMI. Đây là kết quả sàng lọc kỹ thuật trên 1 đạo trình, hãy nghỉ ngơi và tham vấn bác sĩ tim mạch."
-        "S" -> "Gợi ý nhịp sớm trên thất (Nhóm S - Tham khảo)" to "Ghi nhận hình thái sóng gợi ý nhịp sớm trên thất (SVEB) theo phân nhóm AAMI. Kết quả chỉ mang tính tham khảo sàng lọc, nên theo dõi thêm và hỏi ý kiến bác sĩ."
-        "F" -> "Gợi ý nhịp hợp nhất (Nhóm F - Tham khảo)" to "Ghi nhận dạng sóng giao thoa (Fusion) theo phân nhóm AAMI. Vui lòng giữ yên tư thế khi đo hoặc tham khảo ý kiến chuyên môn."
+        "V" -> "Gợi ý nhịp sớm thất (Nhóm V)" to "Ghi nhận hình thái sóng gợi ý nhịp co bóp thất sớm (PVC) theo phân nhóm AAMI. Hãy nghỉ ngơi và tham vấn bác sĩ tim mạch."
+        "S" -> "Gợi ý nhịp sớm trên thất (Nhóm S)" to "Ghi nhận hình thái sóng gợi ý nhịp sớm trên thất (SVEB) theo phân nhóm AAMI. Nên theo dõi thêm và hỏi ý kiến bác sĩ."
+        "F" -> "Gợi ý nhịp hợp nhất (Nhóm F)" to "Ghi nhận dạng sóng giao thoa (Fusion) theo phân nhóm AAMI. Vui lòng giữ yên tư thế khi đo hoặc tham khảo ý kiến chuyên môn."
         "Q" -> "Nhịp chưa phân loại rõ (Nhóm Q)" to "Hình thái tín hiệu chưa khớp rõ với các mẫu chuẩn AAMI. Hãy giữ yên cổ tay và thử đo lại."
         "I" -> "Không thể kết luận (Tín hiệu nhiễu)" to "Tín hiệu bị nhiễu cử động hoặc chưa đủ nhịp QRS rõ ràng. Vui lòng đặt tay lên mặt phẳng, giữ yên ngón tay và đo lại."
         else -> {
             if (rawLabel.contains("Không thể kết luận", ignoreCase = true) || rawLabel.contains("nhiễu", ignoreCase = true)) {
                 "Không thể kết luận (Tín hiệu nhiễu)" to "Tín hiệu chưa đủ rõ để phân tích. Vui lòng giữ yên ngón tay và đo lại."
             } else if (rawLabel.contains("bình thường", ignoreCase = true) || rawLabel.contains("xoang", ignoreCase = true)) {
-                "Nhịp xoang ổn định (Tham khảo)" to "Hình thái sóng ổn định theo phân nhóm AAMI N. Kết quả chỉ mang tính tham khảo kỹ thuật."
+                "Nhịp xoang ổn định" to "Hình thái sóng ổn định theo phân nhóm AAMI N."
             } else if (rawLabel.contains("ngoại tâm thu", ignoreCase = true) || rawLabel.contains("nhịp sớm", ignoreCase = true)) {
-                "Gợi ý nhịp tim sớm (Tham khảo)" to "Ghi nhận dấu hiệu nhịp co bóp sớm trên đạo trình Lead I. Hãy nghỉ ngơi và tham khảo ý kiến bác sĩ."
+                "Gợi ý nhịp tim sớm" to "Ghi nhận dấu hiệu nhịp co bóp sớm trên đạo trình Lead I. Hãy nghỉ ngơi và tham khảo ý kiến bác sĩ."
             } else {
-                "Gợi ý theo dõi thêm (Tham khảo)" to "Ghi nhận dao động hình thái nhịp trên Lead I. Kết quả chỉ mang tính tham khảo sàng lọc."
+                "Gợi ý theo dõi thêm" to "Ghi nhận dao động hình thái nhịp trên Lead I."
             }
         }
     }

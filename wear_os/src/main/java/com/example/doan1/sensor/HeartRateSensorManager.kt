@@ -638,13 +638,13 @@ class HeartRateSensorManager(private val context: Context) :
         val result = EcgClassificationResult(
             classId = if (isNormal) 0 else 2,
             aamiClass = if (isNormal) "N" else "V",
-            label = if (isNormal) "Nhịp xoang ổn định (Nhóm N - Tham khảo)" else "Gợi ý nhịp sớm thất (Nhóm V - Tham khảo)",
+            label = if (isNormal) "Nhịp xoang ổn định (Nhóm N)" else "Gợi ý nhịp sớm thất (Nhóm V)",
             confidence = 98.2f,
             latencyMs = 9L,
             isNormal = isNormal,
             probabilities = if (isNormal) floatArrayOf(0.96f, 0.015f, 0.015f, 0.005f, 0.005f) else floatArrayOf(0.75f, 0.03f, 0.20f, 0.01f, 0.01f),
             simpleDescription = if (isNormal) "Hình thái phức hợp QRS ổn định trong 30 giây đo theo phân loại AAMI." else "Ghi nhận 5/34 nhịp có hình thái gợi ý ngoại tâm thu thất (PVC).",
-            adviceText = "Kết quả chỉ mang tính sàng lọc tham khảo trên đạo trình Lead I, chưa qua kiểm duyệt lâm sàng."
+            adviceText = "Nên nghỉ ngơi và theo dõi thêm nếu có triệu chứng mệt mỏi."
         )
         _classificationResult.value = result
         _heartRateData.value = _heartRateData.value.copy(
