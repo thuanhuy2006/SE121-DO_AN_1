@@ -108,6 +108,7 @@ class WearableDataReceiver(private val context: Context) :
     private val storageManager = EcgStorageManager(context)
     private var simulationJob: Job? = null
     private var nodePollingJob: Job? = null
+    private var modelDeploymentJob: Job? = null
 
     private val bluetoothStateReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: android.content.Intent?) {
@@ -1165,100 +1166,145 @@ class WearableDataReceiver(private val context: Context) :
             return
         }
 
-        addLog("Bắt đầu nạp mô hình: ${modelItem.name} sang $currentName qua Wearable Data Layer...")
-        _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Preparing(modelItem.name)
+        addLog("Đang kích hoạt mô hình: ${modelItem.name} trên $currentName...")
+        _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Installing(modelItem.name)
 
-        scope.launch(Dispatchers.IO) {
+        modelDeploymentJob?.cancel()
+        modelDeploymentJob = scope.launch(Dispatchers.IO) {
             try {
-                val assetPath = "models/${modelItem.fileName}"
-                val modelBytes = try {
-                    context.assets.open(assetPath).use { it.readBytes() }
-                } catch (_: Exception) {
-                    try {
-                        context.assets.open(modelItem.fileName).use { it.readBytes() }
-                    } catch (e2: Exception) {
-                        throw IllegalStateException("Không tìm thấy file mô hình $assetPath trong assets điện thoại")
+                // 1. Thử gửi lệnh kích hoạt nhanh /model_switch trước (nếu model đã có sẵn trong assets của Watch)
+                val switchJson = JSONObject().apply {
+                    put("path", "/model_switch")
+                    put("modelId", modelItem.id)
+                    put("modelName", modelItem.name)
+                    put("fileName", modelItem.fileName)
+                    put("timestamp", System.currentTimeMillis())
+                }.toString()
+
+                sendDirectOrWearableMessage("/model_switch", switchJson)
+
+                // Chờ phản hồi nhanh từ Watch (tối đa 2 giây)
+                val startTime = System.currentTimeMillis()
+                while (System.currentTimeMillis() - startTime < 2000L) {
+                    if (_modelTransferState.value is com.example.mobile_app.data.ModelTransferState.Success ||
+                        _modelTransferState.value is com.example.mobile_app.data.ModelTransferState.Error) {
+                        return@launch
                     }
+                    delay(100)
                 }
 
-                if (modelBytes.isEmpty()) {
-                    throw IllegalStateException("File mô hình rỗng!")
+                // 2. Nếu sau 2s mà Watch chưa phản hồi thành công (model tùy biến chưa có trên Watch), tiến hành truyền file OTA
+                if (_modelTransferState.value !is com.example.mobile_app.data.ModelTransferState.Success) {
+                    addLog("Model chưa có sẵn trên Watch, bắt đầu truyền tải file qua Bluetooth OTA...")
+                    performOtaFileTransfer(modelItem)
                 }
-
-                addLog("Đã đọc ${modelItem.fileName} (${modelBytes.size / 1024} KB). Đang truyền qua Wearable Data Layer...")
-
-                val chunkSize = 32768
-                val totalBytes = modelBytes.size.toLong()
-                val totalChunks = ((modelBytes.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
-                val sha256Hex = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(modelBytes)
-                    .joinToString("") { "%02x".format(it) }
-
-                val startJson = JSONObject().apply {
-                    put("path", "/model_transfer_start")
-                    put("action", "START")
-                    put("modelId", modelItem.id)
-                    put("modelName", modelItem.name)
-                    put("fileName", modelItem.fileName)
-                    put("totalBytes", totalBytes)
-                    put("totalChunks", totalChunks)
-                    put("sha256", sha256Hex)
-                    put("timestamp", System.currentTimeMillis())
-                }.toString()
-
-                sendDirectOrWearableMessage("/model_transfer_start", startJson)
-                delay(120)
-
-                for (chunkIndex in 0 until totalChunks) {
-                    val fromIdx = chunkIndex * chunkSize
-                    val toIdx = kotlin.math.min(fromIdx + chunkSize, modelBytes.size)
-                    val chunkData = modelBytes.copyOfRange(fromIdx, toIdx)
-                    val base64Str = android.util.Base64.encodeToString(chunkData, android.util.Base64.NO_WRAP)
-
-                    val chunkJson = JSONObject().apply {
-                        put("path", "/model_transfer_chunk")
-                        put("modelId", modelItem.id)
-                        put("chunkIndex", chunkIndex)
-                        put("totalChunks", totalChunks)
-                        put("data", base64Str)
-                    }.toString()
-
-                    sendDirectOrWearableMessage("/model_transfer_chunk", chunkJson)
-
-                    val progress = ((chunkIndex + 1) * 100 / totalChunks).coerceIn(1, 98)
-                    _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Transferring(
-                        modelName = modelItem.name,
-                        progressPercent = progress,
-                        currentChunk = chunkIndex + 1,
-                        totalChunks = totalChunks,
-                        bytesSent = toIdx.toLong(),
-                        totalBytes = totalBytes
-                    )
-
-                    delay(60)
-                }
-
-                val completeJson = JSONObject().apply {
-                    put("path", "/model_transfer_complete")
-                    put("action", "COMPLETE")
-                    put("modelId", modelItem.id)
-                    put("modelName", modelItem.name)
-                    put("fileName", modelItem.fileName)
-                    put("totalBytes", totalBytes)
-                    put("sha256", sha256Hex)
-                    put("timestamp", System.currentTimeMillis())
-                }.toString()
-
-                _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Installing(modelItem.name)
-                addLog("Đang kích hoạt ${modelItem.name} trên Galaxy Watch 7...")
-                sendDirectOrWearableMessage("/model_transfer_complete", completeJson)
-
             } catch (e: Exception) {
-                val err = "Lỗi truyền mô hình: ${e.localizedMessage ?: e.message}"
+                val err = "Lỗi nạp mô hình: ${e.localizedMessage ?: e.message}"
                 Log.e(TAG, err, e)
                 addLog(err)
                 _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error(modelItem.name, err)
             }
+        }
+    }
+
+    private suspend fun performOtaFileTransfer(modelItem: com.example.mobile_app.data.AiModelItem) {
+        val assetPath = "models/${modelItem.fileName}"
+        val modelBytes = try {
+            context.assets.open(assetPath).use { it.readBytes() }
+        } catch (_: Exception) {
+            try {
+                context.assets.open(modelItem.fileName).use { it.readBytes() }
+            } catch (e2: Exception) {
+                throw IllegalStateException("Không tìm thấy file mô hình $assetPath trong assets điện thoại")
+            }
+        }
+
+        if (modelBytes.isEmpty()) {
+            throw IllegalStateException("File mô hình rỗng!")
+        }
+
+        addLog("Đã đọc ${modelItem.fileName} (${modelBytes.size / 1024} KB). Đang truyền qua Wearable Data Layer...")
+
+        val chunkSize = 32768
+        val totalBytes = modelBytes.size.toLong()
+        val totalChunks = ((modelBytes.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
+        val sha256Hex = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(modelBytes)
+            .joinToString("") { "%02x".format(it) }
+
+        val startJson = JSONObject().apply {
+            put("path", "/model_transfer_start")
+            put("action", "START")
+            put("modelId", modelItem.id)
+            put("modelName", modelItem.name)
+            put("fileName", modelItem.fileName)
+            put("totalBytes", totalBytes)
+            put("totalChunks", totalChunks)
+            put("sha256", sha256Hex)
+            put("timestamp", System.currentTimeMillis())
+        }.toString()
+
+        sendDirectOrWearableMessage("/model_transfer_start", startJson)
+        delay(120)
+
+        for (chunkIndex in 0 until totalChunks) {
+            val fromIdx = chunkIndex * chunkSize
+            val toIdx = kotlin.math.min(fromIdx + chunkSize, modelBytes.size)
+            val chunkData = modelBytes.copyOfRange(fromIdx, toIdx)
+            val base64Str = android.util.Base64.encodeToString(chunkData, android.util.Base64.NO_WRAP)
+
+            val chunkJson = JSONObject().apply {
+                put("path", "/model_transfer_chunk")
+                put("modelId", modelItem.id)
+                put("chunkIndex", chunkIndex)
+                put("totalChunks", totalChunks)
+                put("data", base64Str)
+            }.toString()
+
+            sendDirectOrWearableMessage("/model_transfer_chunk", chunkJson)
+
+            val progress = ((chunkIndex + 1) * 100 / totalChunks).coerceIn(1, 98)
+            _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Transferring(
+                modelName = modelItem.name,
+                progressPercent = progress,
+                currentChunk = chunkIndex + 1,
+                totalChunks = totalChunks,
+                bytesSent = toIdx.toLong(),
+                totalBytes = totalBytes
+            )
+
+            delay(60)
+        }
+
+        val completeJson = JSONObject().apply {
+            put("path", "/model_transfer_complete")
+            put("action", "COMPLETE")
+            put("modelId", modelItem.id)
+            put("modelName", modelItem.name)
+            put("fileName", modelItem.fileName)
+            put("totalBytes", totalBytes)
+            put("sha256", sha256Hex)
+            put("timestamp", System.currentTimeMillis())
+        }.toString()
+
+        _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Installing(modelItem.name)
+        addLog("Đang kích hoạt ${modelItem.name} trên Galaxy Watch 7...")
+        sendDirectOrWearableMessage("/model_transfer_complete", completeJson)
+
+        // Timeout theo dõi hoàn tất cài đặt (tối đa 15 giây)
+        val completeWaitStart = System.currentTimeMillis()
+        while (System.currentTimeMillis() - completeWaitStart < 15000L) {
+            if (_modelTransferState.value is com.example.mobile_app.data.ModelTransferState.Success ||
+                _modelTransferState.value is com.example.mobile_app.data.ModelTransferState.Error) {
+                return
+            }
+            delay(200)
+        }
+
+        if (_modelTransferState.value !is com.example.mobile_app.data.ModelTransferState.Success) {
+            val timeoutErr = "Quá thời gian chờ Galaxy Watch xác nhận cài đặt. Vui lòng thử lại."
+            addLog(timeoutErr)
+            _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error(modelItem.name, timeoutErr)
         }
     }
 
@@ -1291,6 +1337,8 @@ class WearableDataReceiver(private val context: Context) :
     }
 
     fun clearModelTransferState() {
+        modelDeploymentJob?.cancel()
+        modelDeploymentJob = null
         _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Idle
     }
 

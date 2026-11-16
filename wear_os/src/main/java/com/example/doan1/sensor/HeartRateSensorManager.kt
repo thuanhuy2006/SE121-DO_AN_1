@@ -974,6 +974,14 @@ class HeartRateSensorManager(private val context: Context) :
                 vibrateShort()
                 startListening(forceSimulation = enable)
             }
+            "/model_switch" -> {
+                try {
+                    val json = JSONObject(payloadStr)
+                    handleModelSwitch(json, sourceNodeId)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Lỗi parse JSON /model_switch: ${e.message}")
+                }
+            }
             "/model_transfer_start" -> {
                 try {
                     val json = JSONObject(payloadStr)
@@ -2542,6 +2550,90 @@ class HeartRateSensorManager(private val context: Context) :
     private fun computeSha256Hex(bytes: ByteArray): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
         return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun handleModelSwitch(json: JSONObject, fromNodeId: String?) {
+        synchronized(modelTransferLock) {
+            val modelId = json.optString("modelId", "").take(64)
+            val modelName = json.optString("modelName", "").take(80)
+            val fileName = json.optString("fileName", "")
+
+            Log.i(TAG, "Yêu cầu chuyển đổi nhanh sang model: $modelName ($modelId, $fileName)")
+
+            val switched = classifier.switchModel(modelId, modelName, fileName)
+            if (switched) {
+                val isQuick = (modelId == "quick_heart_rate")
+                sessionJob?.cancel()
+                sessionJob = null
+                simulationJob?.cancel()
+                simulationJob = null
+
+                if (isQuick) {
+                    stopSamsungEcgTracker()
+                    watchdogJob?.cancel()
+                    watchdogJob = null
+                    inferenceJob?.cancel()
+                    inferenceJob = null
+                    signalProcessor.reset()
+                } else {
+                    lastPpgBpm = 0
+                    signalProcessor.reset()
+                    startSamsungEcgTracker()
+                    startWatchdog()
+                    startInferenceLoop()
+                }
+
+                val prefs = context.getSharedPreferences("active_ai_model_prefs", Context.MODE_PRIVATE)
+                prefs.edit()
+                    .putString("active_model_id", modelId)
+                    .putString("active_model_name", modelName)
+                    .putLong("active_model_installed_at", System.currentTimeMillis())
+                    .apply()
+
+                vibrateShort()
+
+                _heartRateData.update {
+                    it.copy(
+                        activeModelId = modelId,
+                        activeModelName = modelName,
+                        sessionTargetSeconds = if (isQuick) 5 else 30,
+                        sessionElapsedSeconds = 0,
+                        isSessionActive = false,
+                        isSessionCompleted = false,
+                        isMeasuring = false,
+                        isPoorFitOrFlatline = false,
+                        isEcgLeadContact = isQuick,
+                        isSamsungBioActiveActive = (!isQuick && isSamsungServiceConnected),
+                        bpm = 0,
+                        statusMessage = if (isQuick) "Sẵn sàng đo nhịp tim" else "Sẵn sàng đo ECG",
+                        classCounts = listOf(0, 0, 0, 0, 0),
+                        sampleBeat = emptyList(),
+                        syncStatusMessage = ""
+                    )
+                }
+
+                sendModelTransferStatus(
+                    status = "SUCCESS",
+                    progress = 100,
+                    modelId = modelId,
+                    modelName = modelName,
+                    message = "Đã kích hoạt thành công $modelName trên Galaxy Watch!",
+                    targetNodeId = fromNodeId
+                )
+
+                broadcastMeasurementState()
+            } else {
+                Log.w(TAG, "Model $modelName chưa có trong assets, thông báo cần truyền file OTA")
+                sendModelTransferStatus(
+                    status = "NEED_OTA",
+                    progress = 0,
+                    modelId = modelId,
+                    modelName = modelName,
+                    message = "Chưa có sẵn mô hình trên đồng hồ, cần truyền tải file",
+                    targetNodeId = fromNodeId
+                )
+            }
+        }
     }
 
     private fun handleModelTransferStart(json: JSONObject, fromNodeId: String?) {

@@ -153,6 +153,36 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
     }
 
     /**
+     * Chuyển đổi mô hình tức thì nếu model đã có sẵn trong assets hoặc bộ nhớ nội bộ.
+     * Tránh việc truyền file OTA lặp lại không cần thiết qua Bluetooth.
+     */
+    fun switchModel(modelId: String, modelName: String, fileName: String): Boolean {
+        val customModelFile = File(context.filesDir, "models/active_model.tflite")
+        val cleanFileName = fileName.substringAfterLast("/")
+
+        // Kiểm tra xem model có sẵn trong thư mục assets hay không
+        val assetPath = when {
+            try { context.assets.open(cleanFileName).close(); true } catch (_: Exception) { false } -> cleanFileName
+            try { context.assets.open("models/$cleanFileName").close(); true } catch (_: Exception) { false } -> "models/$cleanFileName"
+            cleanFileName == "ecg_1d_cnn.tflite" || modelId == "ecg_1d_cnn" -> "ecg_1d_cnn.tflite"
+            cleanFileName == "ecg_tiny_cnn.tflite" || modelId == "ecg_tiny_cnn" -> "ecg_tiny_cnn.tflite"
+            cleanFileName == "quick_heart_rate.tflite" || modelId == "quick_heart_rate" -> "quick_heart_rate.tflite"
+            else -> null
+        }
+
+        if (assetPath != null) {
+            // Khi nạp model có sẵn từ assets, xóa bỏ hoàn toàn file custom cũ để tránh lồng ghép
+            if (customModelFile.exists()) {
+                customModelFile.delete()
+            }
+            return loadFromAssetInternal(assetPath, modelId, modelName)
+        } else if (customModelFile.exists()) {
+            return loadFromFileInternal(customModelFile, modelId, modelName)
+        }
+        return false
+    }
+
+    /**
      * Gỡ bỏ model tùy biến và khôi phục về model gốc mặc định
      */
     fun resetToDefaultAssetModel(): Boolean {
