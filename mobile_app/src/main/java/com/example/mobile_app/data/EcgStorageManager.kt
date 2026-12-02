@@ -161,7 +161,6 @@ class EcgStorageManager(private val context: Context) {
     }
 
     private val sessionsFile: File get() = File(context.filesDir, SESSIONS_FILE)
-    private val eventsFile: File get() = File(context.filesDir, EVENTS_FILE)
     private val waveformsDir: File
         get() = File(context.filesDir, "waveforms").apply {
             if (!exists()) mkdirs()
@@ -232,6 +231,10 @@ class EcgStorageManager(private val context: Context) {
             if (sessionsFile.exists()) {
                 sessionsFile.delete()
             }
+            val legacyEventsFile = File(context.filesDir, EVENTS_FILE)
+            if (legacyEventsFile.exists()) {
+                legacyEventsFile.delete()
+            }
             waveformsDir.listFiles()?.forEach { file ->
                 if (file.isFile) {
                     try { file.delete() } catch (_: Exception) {}
@@ -241,55 +244,6 @@ class EcgStorageManager(private val context: Context) {
             Log.d(TAG, "Đã dọn dẹp sạch tệp lưu trữ phiên đo.")
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi xóa tệp phiên đo: ${e.message}", e)
-        }
-    }
-
-    // ==========================================
-    // 2. Quản lý Nhật ký Sự kiện Loạn nhịp
-    // ==========================================
-
-    fun loadArrhythmiaEvents(): List<ArrhythmiaEvent> = synchronized(storageLock) {
-        val file = eventsFile
-        if (!file.exists()) return emptyList()
-
-        return try {
-            val jsonStr = file.readText(StandardCharsets.UTF_8)
-            val jsonArray = JSONArray(jsonStr)
-            val result = mutableListOf<ArrhythmiaEvent>()
-
-            for (i in 0 until jsonArray.length()) {
-                val obj = jsonArray.getJSONObject(i)
-                result.add(parseArrhythmiaEvent(obj))
-            }
-            Log.d(TAG, "Đã nạp thành công ${result.size} sự kiện loạn nhịp từ bộ nhớ nội bộ.")
-            result
-        } catch (e: Exception) {
-            Log.e(TAG, "Lỗi đọc sự kiện loạn nhịp: ${e.message}", e)
-            emptyList()
-        }
-    }
-
-    fun saveArrhythmiaEvents(events: List<ArrhythmiaEvent>) = synchronized(storageLock) {
-        try {
-            val jsonArray = JSONArray()
-            events.forEach { event ->
-                jsonArray.put(arrhythmiaEventToJson(event))
-            }
-            atomicWrite(eventsFile, jsonArray.toString())
-            Log.d(TAG, "Đã lưu vĩnh viễn ${events.size} sự kiện loạn nhịp vào bộ nhớ nội bộ.")
-        } catch (e: Exception) {
-            Log.e(TAG, "Lỗi ghi sự kiện loạn nhịp: ${e.message}", e)
-        }
-    }
-
-    fun clearArrhythmiaEvents() = synchronized(storageLock) {
-        try {
-            if (eventsFile.exists()) {
-                eventsFile.delete()
-            }
-            Log.d(TAG, "Đã dọn dẹp sạch tệp lưu trữ sự kiện loạn nhịp.")
-        } catch (e: Exception) {
-            Log.e(TAG, "Lỗi xóa tệp sự kiện: ${e.message}", e)
         }
     }
 
@@ -535,48 +489,6 @@ class EcgStorageManager(private val context: Context) {
                 }
                 list
             }
-        )
-    }
-
-    // ==========================================
-    // Chuyển đổi ArrhythmiaEvent <-> JSON
-    // ==========================================
-
-    private fun arrhythmiaEventToJson(event: ArrhythmiaEvent): JSONObject {
-        val obj = JSONObject()
-        obj.put("id", event.id)
-        obj.put("timestamp", event.timestamp)
-        obj.put("timeFormatted", event.timeFormatted)
-        obj.put("classId", event.classId)
-        obj.put("label", event.label)
-        obj.put("confidence", event.confidence.toDouble())
-        obj.put("bpm", event.bpm)
-
-        val waveArray = JSONArray()
-        event.waveformSnippet.forEach { waveArray.put(it.toDouble()) }
-        obj.put("waveformSnippet", waveArray)
-
-        return obj
-    }
-
-    private fun parseArrhythmiaEvent(obj: JSONObject): ArrhythmiaEvent {
-        val waveformSnippet = mutableListOf<Float>()
-        val waveArray = obj.optJSONArray("waveformSnippet")
-        if (waveArray != null) {
-            for (i in 0 until waveArray.length()) {
-                waveformSnippet.add(waveArray.optDouble(i, 0.5).toFloat())
-            }
-        }
-
-        return ArrhythmiaEvent(
-            id = obj.optString("id", java.util.UUID.randomUUID().toString()),
-            timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
-            timeFormatted = obj.optString("timeFormatted", "--:--:--"),
-            classId = obj.optInt("classId", 0),
-            label = obj.optString("label", "Bình thường (Normal)"),
-            confidence = obj.optDouble("confidence", 0.0).toFloat(),
-            bpm = obj.optInt("bpm", 0),
-            waveformSnippet = waveformSnippet
         )
     }
 }

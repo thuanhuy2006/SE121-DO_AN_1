@@ -35,10 +35,20 @@ import com.example.mobile_app.data.EcgSessionRecord
 
 @Composable
 fun HistoryAnalyticsScreen(
-    sessionHistory: List<EcgSessionRecord>
+    sessionHistory: List<EcgSessionRecord>,
+    initialInspectSessionId: String? = null,
+    onInspectConsumed: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     var inspectingSession by remember { mutableStateOf<EcgSessionRecord?>(null) }
+
+    LaunchedEffect(initialInspectSessionId, sessionHistory) {
+        val id = initialInspectSessionId ?: return@LaunchedEffect
+        sessionHistory.firstOrNull { it.id == id }?.let {
+            inspectingSession = it
+            onInspectConsumed()
+        }
+    }
     var selectedFilter by remember { mutableStateOf("ALL") } // ALL, NORMAL, ABNORMAL
 
     val realSessions = remember(sessionHistory) {

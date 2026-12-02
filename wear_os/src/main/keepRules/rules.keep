@@ -1,12 +1,9 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
-
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# R8 keep rules for Wear OS ECG 1D-CNN app
+-keep class com.samsung.android.service.health.** { *; }
+-dontwarn com.samsung.android.service.health.**
+-keep class com.google.ai.edge.litert.** { *; }
+-keep class org.tensorflow.lite.** { *; }
+-dontwarn org.tensorflow.lite.**
+-dontwarn com.google.ai.edge.litert.**
+-keep class * extends com.google.android.gms.wearable.WearableListenerService
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod

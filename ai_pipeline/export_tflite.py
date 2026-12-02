@@ -7,6 +7,9 @@ import tensorflow as tf
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from preprocess import resample_to_length  # noqa: E402
+
 # Ngân sách dung lượng model cho Galaxy Watch 7 (khớp .githooks/pre-commit & .gemini/hooks)
 MAX_TFLITE_KB = 2048
 WINDOW_SIZE = 200
@@ -42,9 +45,7 @@ def _load_calibration_samples(csv_path: str, num_samples: int = 500) -> np.ndarr
         X = df.iloc[:, :-1].values.astype(np.float32)
 
     if X.shape[1] != WINDOW_SIZE:
-        x_old = np.linspace(0.0, 1.0, X.shape[1])
-        x_new = np.linspace(0.0, 1.0, WINDOW_SIZE)
-        X = np.apply_along_axis(lambda r: np.interp(x_new, x_old, r), axis=1, arr=X).astype(np.float32)
+        X = resample_to_length(X, WINDOW_SIZE).astype(np.float32)
 
     rng = np.random.default_rng(42)
     idx = rng.choice(len(X), size=min(num_samples, len(X)), replace=False)

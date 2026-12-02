@@ -161,7 +161,6 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
     private val beatInferenceChannel = Channel<SessionBeatEntry>(Channel.BUFFERED)
     private var sessionSampleBeat: FloatArray? = null
     private val lastSessionAbnormalBeats = mutableListOf<JSONObject>()
-    private val currentSessionSymptoms = mutableListOf<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val transportBridge: WatchTransportBridge by lazy {
@@ -531,32 +530,6 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
             startListening(forceSimulation = false)
         }
         broadcastMeasurementState()
-    }
-
-    fun updateSessionSymptoms(symptoms: List<String>) {
-        synchronized(currentSessionSymptoms) {
-            currentSessionSymptoms.clear()
-            currentSessionSymptoms.addAll(symptoms)
-        }
-        val lastJson = lastCompletedSessionJson
-        val sessionId = if (lastJson != null) {
-            try { JSONObject(lastJson).optString("id", "") } catch (_: Exception) { "" }
-        } else ""
-
-        scope.launch(Dispatchers.IO) {
-            val payloadObj = JSONObject().apply {
-                put("path", "/update_symptoms")
-                put("sessionId", sessionId)
-                put("timestamp", System.currentTimeMillis())
-                val arr = JSONArray()
-                symptoms.forEach { arr.put(it) }
-                put("symptoms", arr)
-            }
-            val jsonStr = payloadObj.toString()
-            val payload = jsonStr.toByteArray(Charsets.UTF_8)
-            transportBridge.sendToDataLayerBridgeSockets(jsonStr)
-            transportBridge.sendMessageToTargetOrAll("/update_symptoms", payload)
-        }
     }
 
     fun dismissDevModeGuide() {
@@ -1572,7 +1545,6 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
         signalProcessor.reset()
         signalProcessor.startSessionWaveformRecording()
         lastSessionAbnormalBeats.clear()
-        synchronized(currentSessionSymptoms) { currentSessionSymptoms.clear() }
 
         _heartRateData.update {
             it.copy(
@@ -1742,7 +1714,6 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
 
         var totalBeats = analyzedList.size
         lastSessionAbnormalBeats.clear()
-        synchronized(currentSessionSymptoms) { currentSessionSymptoms.clear() }
 
         val classCounts = IntArray(5)
         val probSums = FloatArray(5)
@@ -1881,16 +1852,6 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
         )
     }
 
-    fun resyncLatestSessionToPhone() {
-        val jsonStr = lastCompletedSessionJson ?: transportBridge.getLastPendingOfflineSession() ?: return
-        _heartRateData.update {
-            it.copy(syncStatusMessage = "Đang đồng bộ lại qua Wearable Data Layer...")
-        }
-        scope.launch(Dispatchers.IO) {
-            transportBridge.pushSessionJsonViaDataLayer(jsonStr)
-        }
-    }
-
     private fun sendSessionCompletedToPhone(
         finalResult: EcgClassificationResult,
         totalBeats: Int,
@@ -1977,11 +1938,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 put("afibProbability", afibResult?.probability?.let { (kotlin.math.round(it * 1000f) / 1000f).toDouble() } ?: 0.0)
                 put("afibValid", afibResult?.isValid ?: false)
                 put("sqiScore", signalProcessor.getSignalQualityScore())
-                val sympArray = JSONArray()
-                synchronized(currentSessionSymptoms) {
-                    currentSessionSymptoms.forEach { sympArray.put(it) }
-                }
-                put("symptoms", sympArray)
+                put("symptoms", JSONArray())
             }
 
             val jsonString = json.toString()

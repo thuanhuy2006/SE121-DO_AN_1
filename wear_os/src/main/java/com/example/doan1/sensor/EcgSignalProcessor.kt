@@ -139,9 +139,7 @@ class EcgSignalProcessor(
     private var historyWritePos = 0
     private var historySize = 0
     private val pendingPeaks = ArrayDeque<Int>(4)
-    private var latestSegmentedBeat: FloatArray? = null
     private var isSignalQualityGood = true
-    private var newBeatReady = false
 
     private fun historyGet(logicalIndex: Int): Float {
         val physicalIdx = (historyWritePos - historySize + logicalIndex + historyCapacity) % historyCapacity
@@ -210,9 +208,7 @@ class EcgSignalProcessor(
         historyWritePos = 0
         historySize = 0
         pendingPeaks.clear()
-        latestSegmentedBeat = null
         isSignalQualityGood = true
-        newBeatReady = false
         sessionWaveformSize = 0
         isRecordingSessionWaveform = false
 
@@ -577,9 +573,6 @@ class EcgSignalProcessor(
         // 1. SQI: Kiểm tra biên độ sinh lý [0.03 mV .. 12.0 mV]
         if (span < 0.03f || span > 12.0f) {
             isSignalQualityGood = false
-            newBeatReady = false
-
-
             return
         }
 
@@ -612,8 +605,6 @@ class EcgSignalProcessor(
         }
 
         isSignalQualityGood = true
-        latestSegmentedBeat = beat200
-        newBeatReady = true
 
         // Kích hoạt callback đẩy nhịp trực tiếp sang HeartRateSensorManager với vị trí đỉnh R thực
         val peakPos = (sessionWaveformSize - availablePost).coerceAtLeast(0)
@@ -700,28 +691,8 @@ class EcgSignalProcessor(
         return result
     }
 
-    /**
-     * Lấy mảng 200 điểm chuẩn hóa cho TFLite Model
-     */
-    @Synchronized
-    fun getModelInputWindow(): FloatArray? {
-        if (latestSegmentedBeat != null && isSignalQualityGood) {
-            return latestSegmentedBeat
-        }
-        return null
-    }
-
     @Synchronized
     fun isSignalQualityGood(): Boolean = isSignalQualityGood
-
-    @Synchronized
-    fun hasNewBeatReady(): Boolean {
-        val ready = newBeatReady
-        newBeatReady = false
-
-
-        return ready
-    }
 
     /**
      * Lấy điểm chất lượng tín hiệu Realtime SQI [0..100]

@@ -62,19 +62,36 @@ import com.example.mobile_app.ui.theme.DoAn1Theme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val pendingSessionId = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingSessionId.value = intent?.getStringExtra("extra_session_id")
         enableEdgeToEdge()
         setContent {
             DoAn1Theme {
-                MainAppContainer()
+                MainAppContainer(
+                    pendingSessionId = pendingSessionId.value,
+                    onSessionDeepLinkConsumed = { pendingSessionId.value = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("extra_session_id")?.let {
+            pendingSessionId.value = it
         }
     }
 }
 
 @Composable
-fun MainAppContainer() {
+fun MainAppContainer(
+    pendingSessionId: String? = null,
+    onSessionDeepLinkConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     val receiver = remember { WearableDataReceiver.getInstance(context) }
 
@@ -180,6 +197,12 @@ fun MainAppContainer() {
         }
     }
 
+    LaunchedEffect(pendingSessionId) {
+        if (pendingSessionId != null) {
+            pagerState.scrollToPage(1)
+        }
+    }
+
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -234,7 +257,9 @@ fun MainAppContainer() {
 
                     1 -> {
                         HistoryAnalyticsScreen(
-                            sessionHistory = sessionHistory
+                            sessionHistory = sessionHistory,
+                            initialInspectSessionId = pendingSessionId,
+                            onInspectConsumed = onSessionDeepLinkConsumed
                         )
                     }
 

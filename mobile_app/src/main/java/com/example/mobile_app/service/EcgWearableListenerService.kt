@@ -10,7 +10,6 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.mobile_app.MainActivity
-import com.example.mobile_app.data.ArrhythmiaEvent
 import com.example.mobile_app.data.EcgSessionRecord
 import com.example.mobile_app.data.EcgStorageManager
 import com.google.android.gms.wearable.DataEvent
@@ -198,20 +197,6 @@ class EcgWearableListenerService : WearableListenerService() {
                     .sortedByDescending { it.timestamp }
                     .take(100)
                 storageManager.saveSessions(updatedSessions)
-
-                if (!sessionRecord.isNormal && sessionRecord.aamiClass != "I") {
-                    val newEvent = ArrhythmiaEvent(
-                        timeFormatted = "${sessionRecord.timeFormatted} (${sessionRecord.dateFormatted})",
-                        classId = json.optInt("classId", 2),
-                        label = sessionRecord.diagnosisLabel,
-                        confidence = sessionRecord.confidence,
-                        bpm = sessionRecord.avgBpm,
-                        waveformSnippet = sessionRecord.sampleWaveformSnippet
-                    )
-                    val existingEvents = storageManager.loadArrhythmiaEvents()
-                    val updatedEvents = (listOf(newEvent) + existingEvents).take(50)
-                    storageManager.saveArrhythmiaEvents(updatedEvents)
-                }
 
                 sendAckToWatch(sessionRecord.id, sourceNodeId)
 

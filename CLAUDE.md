@@ -16,12 +16,16 @@ Repo gồm 3 phần chính:
 
 ## 2. Ràng buộc kỹ thuật (BẮT BUỘC)
 
-- Kích thước model `.tflite` **< 2 MB** (`export_tflite.py`, hook `.gemini/hooks` và `.githooks/pre-commit` đều chặn nếu vượt 2048 KB).
+- Kích thước các model `.tflite` hiện hành (ngân sách **< 2 MB** = 2048 KB; được hook kiểm tra trước commit):
+  - `ecg_1d_cnn.tflite`: **177,064 bytes (~172.9 KB)** (`DEFAULT` dynamic-range quantization, DS2 inter-patient Acc 90.30%, Se_V 92.73%, PPV_V 56.89%)
+  - `ecg_tiny_cnn.tflite`: **21,184 bytes (~20.7 KB)** (bản nén nhẹ, DS2 Acc 89.01%, Se_V 82.08%, PPV_V 69.52%)
+  - `afib_rr.tflite`: **6,820 bytes (~6.7 KB)** (MLP 12 đặc trưng R-R, ngưỡng OOF hiệu chỉnh `0.35`, Test Se 97.48%, Sp 91.25%, F1 92.16%)
+- Quick Heart Rate (5s): đo trung vị cảm biến PPG `Sensor.TYPE_HEART_RATE` (không dùng model `.tflite`).
 - Latency **< 15 ms / inference** trên Exynos W1000.
-- Quantization: `DEFAULT` (dynamic-range), `FLOAT16` hoặc `INT8` (full-integer quantization với `representative_dataset`, giữ tensor I/O `FLOAT32`).
-- Input model: tensor `float32` shape **`[1, 200, 1]`**, giá trị Min-Max về `[0, 1]`. Output: `float32 [1, 5]` softmax.
+- Quantization: `DEFAULT` (dynamic-range — mặc định cho `ecg_1d_cnn`), `FLOAT16` hoặc `INT8` (full-integer quantization với `representative_dataset`, giữ tensor I/O `FLOAT32`).
+- Input model: 1D-CNN nhận `float32 [1, 200, 1]` chuẩn hóa Min-Max `[0, 1]` → output `float32 [1, 5]` softmax; `afib_rr.tflite` nhận `float32 [1, 12]` → output `float32 [1, 2]`.
 - Cửa sổ cắt nhịp: **`[R - 90, R + 110)` = 200 mẫu** tại 360 Hz (đỉnh R cố định tại index `90`) — đồng bộ tuyệt đối giữa `build_aami_interpatient_dataset.py` và `EcgSignalProcessor.kt`.
-- Tần số xử lý: **360 Hz** (chuẩn MIT-BIH). Cảm biến gốc 500 Hz → resample tỉ lệ 18/25.
+- Tần số xử lý: **360 Hz** (chuẩn MIT-BIH; cảm biến gốc 500 Hz → resample tỉ lệ 18/25); khoảng R-R sinh lý hợp lệ **`330..2000 ms`** đồng bộ giữa `afib_features.py`, `AfibFeatureExtractor.kt` và `EcgSignalProcessor.kt`.
 - **An toàn y tế:** không dùng nhãn khẳng định chẩn đoán tuyệt đối trên UI; luôn giữ disclaimer "chưa kiểm duyệt lâm sàng".
 - **Quyền riêng tư:** không hardcode giá trị dữ liệu ECG thô (`raw_ecg_stream = [...]`), `patient_id = "..."`, `volunteer_name = "..."` trong file `.kt/.py/.json/.xml` (hook `sanitize_ecg_logs.py` sẽ chặn commit; tên cột/biến `df['patient_id']` vẫn hợp lệ).
 
@@ -33,8 +37,9 @@ BioActive Sensor (500 Hz, Samsung Health Sensor SDK)
   → DC blocker thích nghi → Notch 50 Hz (Q=8) → Butterworth Bandpass 0.5–45 Hz (2 SOS, order 2)
   → Pan-Tompkins R-peak detection (+ SQI, motion artifact, flatline detection)
   → Beat segmentation quanh đỉnh R [R-90, R+110) → Auto-polarity inversion → Min-Max [0,1] → 200 điểm
-  → TFLite 1D-CNN → Confidence margin + consensus 8 nhịp
-  → UI đồng hồ / rung / notification → gửi kết quả sang phone (Wearable MessageClient / Bluetooth)
+  → Incremental per-beat TFLite 1D-CNN (classifySingleBeat qua beatInferenceChannel trong lúc đo 30s)
+  → SessionDecisionEngine (kết hợp SQI, tỷ lệ nhịp AAMI, afib_rr.tflite ở ngưỡng 0.35, HR)
+  → UI đồng hồ / rung → đồng bộ báo cáo phiên đo (120 Hz fullWaveform) sang phone qua WatchTransportBridge
 ```
 
 Hệ số filter trong `EcgSignalProcessor.kt` được tính sẵn từ SciPy (`butter`, `iirnotch` ở `fs=360`) và được kiểm tra tự động bởi `ai_pipeline/test_filter.py`. **Nếu đổi tham số filter hoặc cửa sổ cắt nhịp ở một phía, bắt buộc cập nhật phía còn lại và chạy `python -m unittest ai_pipeline/test_filter.py -v`.**
@@ -49,19 +54,18 @@ Hệ số filter trong `EcgSignalProcessor.kt` được tính sẵn từ SciPy (
 | 3 | F | Nhịp hợp nhất – Fusion |
 | 4 | Q | Không xác định / Paced (/, f, Q) |
 
-`heart_rate_cnn.tflite` dùng bộ nhãn khác: Normal / Bradycardia / Tachycardia / Irregular / Motion Artifact.
-
 ## 4. AI Pipeline (`ai_pipeline/`)
 
 | File | Chức năng |
 |---|---|
-| `build_aami_interpatient_dataset.py` | Tải MIT-BIH qua `wfdb`, lọc, cắt cửa sổ `[R-90, R+110)`, chia **inter-patient DS1/DS2** (De Chazal 2004), bỏ record pacemaker 102/104/107/217 → `data/mitbih_aami_ds1_train.csv`, `data/mitbih_aami_ds2_test.csv` |
-| `preprocess.py` | `filter_ecg` (notch + bandpass, `filtfilt`), `normalize_signal`, `resample_to_length` (187→200) |
-| `train_1d_cnn.py` | `build_model` (4 khối Conv1D 48/96/128/144 + GAP + Dense 64 + Dropout 0.35), `StratifiedGroupKFold` theo bệnh nhân, class weight `sqrt(balanced)`, EarlyStopping, tự export TFLite |
-| `evaluate.py` | Classification report + confusion matrix trên DS2 |
+| `build_aami_interpatient_dataset.py` | Tải MIT-BIH qua `wfdb`, lọc nhân quả `filter_ecg_causal` (`lfilter` + `sosfilt`), cắt `[R-90, R+110)`, chia **inter-patient DS1/DS2** (De Chazal 2004), bỏ pacemaker 102/104/107/217 → `data/mitbih_aami_ds1_train.csv`, `data/mitbih_aami_ds2_test.csv` |
+| `preprocess.py` | `filter_ecg` (`filtfilt`), `filter_ecg_causal` (`lfilter` + `sosfilt` khớp Wear OS), `normalize_signal`, `resample_to_length` |
+| `train_1d_cnn.py` | `build_model` (4 khối Conv1D + GAP + Dense 64 + Dropout 0.35), `StratifiedGroupKFold` 5-fold theo bệnh nhân, augmentation, EarlyStopping, tự export `.tflite` (`--quantization`) |
+| `evaluate.py` | Đánh giá độ chính xác, AAMI `Se_V`/`PPV_V`/`Sp_V` & Confusion Matrix trên DS2 cho cả `.keras` và `--tflite` |
 | `export_tflite.py` | `export_and_quantize(...)` hỗ trợ `DEFAULT`, `FLOAT16`, `INT8` (có `representative_dataset`) → đồng bộ sang `wear_os/src/main/assets/ecg_1d_cnn.tflite`, `mobile_app/src/main/assets/models/ecg_1d_cnn.tflite` và `ai_pipeline/ecg_1d_cnn.tflite` |
-| `create_additional_models.py` | Sinh `heart_rate_cnn.tflite` và `ecg_tiny_cnn.tflite` (Low Power, < 50 KB) cho Dynamic Model Switcher |
-| `test_filter.py` | Unit test bộ lọc DSP, chuẩn hóa, nội suy và kiểm tra đồng bộ hệ số lọc / cửa sổ cắt nhịp giữa Python và `EcgSignalProcessor.kt` |
+| `create_additional_models.py` | Sinh `ecg_tiny_cnn.tflite` (20.7 KB, DS1 causal inter-patient + `StratifiedGroupKFold`) cho chế độ tiết kiệm pin |
+| `afib_features.py` & `train_afib.py` | Trích xuất 12 đặc trưng R-R `[330, 2000] ms` và huấn luyện `afib_rr.tflite` (6.7 KB) kèm hiệu chỉnh ngưỡng OOF (`threshold=0.35`) |
+| `test_filter.py` | Unit test DSP nhân quả/zero-phase, đồng bộ hệ số/cửa sổ Kotlin, golden AFib features, và contract SHA-256 + smoke test `.tflite` |
 
 Hỗ trợ cả CSV Kaggle gốc (187 cột + nhãn, không header → nội suy lên 200) và CSV inter-patient (200 cột + `label` + `patient_id`).
 
@@ -84,29 +88,38 @@ python ai_pipeline/evaluate.py --test-data ai_pipeline/data/mitbih_aami_ds2_test
 python ai_pipeline/export_tflite.py ai_pipeline/ecg_model.keras DEFAULT
 python ai_pipeline/export_tflite.py ai_pipeline/ecg_model.keras INT8 --calib ai_pipeline/data/mitbih_aami_ds1_train.csv
 
-# Tạo thêm các model phụ (heart_rate_cnn, ecg_tiny_cnn)
+# Tạo lại toàn bộ các dòng phụ & AFib:
 python ai_pipeline/create_additional_models.py
+python ai_pipeline/train_afib.py
+
+# Chạy unit test Kotlin trên cả Wear OS & Mobile:
+.\gradlew.bat :wear_os:testDebugUnitTest :mobile_app:testDebugUnitTest --console=plain --no-configuration-cache
 ```
 
 Dữ liệu CSV (> 100 MB) bị `.gitignore` — tải từ Kaggle "shayanfazeli/heartbeat" hoặc build bằng `wfdb`.
 
 ## 5. Ứng dụng Wear OS (`wear_os/`, package `com.example.doan1`)
 
-- `sensor/HeartRateSensorManager.kt` — kết nối Samsung Health Sensor SDK (`libs/samsung-health-sensor-api-1.4.1.aar`), fallback cảm biến chuẩn / chế độ mô phỏng, phiên đo 30 s, chế độ sạc, notification, rung, giao tiếp với phone qua `MessageClient`.
-- `sensor/EcgSignalProcessor.kt` — toàn bộ DSP realtime (resampler, notch, bandpass, Pan-Tompkins, cắt nhịp `[R - PRE_R_SAMPLES, R + POST_R_SAMPLES)` với `PRE_R_SAMPLES = 90`, `POST_R_SAMPLES = 110`, SQI, flatline, HRV: RMSSD/SDNN/stress).
-- `ml/TfliteEcgClassifier.kt` — nạp model từ assets hoặc file (hot-swap), `classify()` với ngưỡng tin cậy (abnormal ≥ 0.70, Q ≥ 0.85) + consensus (≥ 2 nhịp bất thường liên tiếp hoặc ≥ 3/8).
-- `presentation/MainActivity.kt` — Wear Compose UI (`HeartRateApp`, `SamsungEcgMeasuringScreen`, `EcgSessionResultScreen`, `RealtimeEcgCanvas`).
-- `assets/` — `ecg_1d_cnn.tflite`, `ecg_tiny_cnn.tflite`, `heart_rate_cnn.tflite` (không nén: `noCompress += "tflite"`).
+- `sensor/HeartRateSensorManager.kt` — điều phối Samsung Health Sensor SDK (`libs/samsung-health-sensor-api-1.4.1.aar`), Quick HR 5s PPG median, watchdog mất tiếp xúc, phiên đo 30 s với suy luận từng nhịp bất đồng bộ qua `beatInferenceChannel`.
+- `sensor/EcgSignalProcessor.kt` — toàn bộ DSP realtime (resampler, DC blocker, notch, bandpass, Pan-Tompkins với `ArrayDeque` pending peaks chờ đủ `POST_R_SAMPLES = 110`, `FloatArray` session buffer, RR `330..2000 ms`, SQI, flatline, HRV).
+- `sensor/AfibFeatureExtractor.kt` & `ml/AfibRhythmClassifier.kt` — trích xuất 12 đặc trưng R-R (parity 100% với `afib_features.py`) và chạy `afib_rr.tflite` ở ngưỡng `0.35f`.
+- `sensor/SessionDecisionEngine.kt` — engine quyết định kết quả phiên 30 s thuần Kotlin (xử lý SQI, AFib narrow-QRS khi `ectopicRatio < 0.30f`, AAMI V/S/F/Q, HR < 50 / > 100 BPM, N).
+- `ml/TfliteEcgClassifier.kt` & `ml/OtaModelManager.kt` — suy luận đơn nhịp `classifySingleBeat()` (`[1,200,1] -> [1,5]`), quản lý nạp/kiểm tra SHA-256/hot-swap model OTA tối đa 2 MB.
+- `sync/WatchTransportBridge.kt` — Wearable Data Layer + Bluetooth RFCOMM (ưu tiên kết nối mã hóa trước insecure) + Wi-Fi LAN bridge (chỉ bật trong debug) + cache offline `pending_sessions` và xóa item sau `/session_ack`.
+- `presentation/MainActivity.kt` — Wear Compose UI (`keepAwake` chỉ giữ sáng khi đang đo hoặc có tiếp xúc, `ACTION_TEST_SIMULATION` chỉ mở khi `FLAG_DEBUGGABLE`).
+- `assets/` — `ecg_1d_cnn.tflite`, `ecg_tiny_cnn.tflite`, `afib_rr.tflite` (không nén: `noCompress += "tflite"`).
 
-**Message paths (phone → watch):** `/handshake_request`, `/ping_test`, `/disconnect`, `/start_measurement`, `/stop_measurement`, `/restart_session`, `/set_simulation_mode`, `/model_transfer_start|chunk|complete`, `/model_reset_default`.
-**(watch → phone):** `/handshake_ack`, `/watch_status`, `/measurement_state`, `/ecg_stream`, `/ecg_session_completed`, `/model_transfer_status`.
-Khi thêm path mới, cập nhật **cả hai** phía (`HeartRateSensorManager.kt` và `WearableDataReceiver.kt`).
+**Message paths (phone → watch):** `/handshake_request`, `/sync_data_layer`, `/ping_test`, `/disconnect`, `/start_measurement`, `/stop_measurement`, `/restart_session`, `/set_simulation_mode`, `/model_switch`, `/model_transfer_start|chunk|complete`, `/model_reset_default`, `/session_ack`, `/update_symptoms`.
+**(watch → phone):** `/handshake_ack`, `/watch_status`, `/measurement_state`, `/ecg_session_completed`, `/model_transfer_status`.
+Khi thêm path mới, cập nhật **cả hai** phía (`WatchTransportBridge.kt`/`HeartRateSensorManager.kt` và `WearableDataReceiver.kt`).
 
 ## 6. Companion App (`mobile_app/`, package `com.example.mobile_app`)
 
-- `service/WearableDataReceiver.kt` — trung tâm kết nối: scan thiết bị, Wearable Node API hoặc Bluetooth socket (JSON có trường `path`), StateFlow cho UI, gửi model OTA theo chunk.
-- `data/EcgDataModels.kt` — data class (`LiveEcgPacket`, `EcgSessionRecord`, `ArrhythmiaEvent`, `ModelTransferState`...), `getFriendlyDiagnosis()`.
-- `data/EcgStorageManager.kt` — lưu JSON (`ecg_sessions.json`, `arrhythmia_events.json`) bằng atomic write.
+- `MainActivity.kt` — host 3 tab Compose + nhận `extra_session_id` từ notification để mở thẳng `BeatInspectorScreen`, giữ kết nối qua rotation (`isChangingConfigurations`).
+- `service/WearableDataReceiver.kt` — singleton (`getInstance(context)`), lắng nghe Data Layer/Bluetooth RFCOMM/debug LAN, đẩy parsing sang `Dispatchers.Default`, đồng bộ qua `sessionsChangedEvent`, gửi model OTA.
+- `service/EcgWearableListenerService.kt` — service nền nhận báo cáo phiên đo, gửi `/session_ack`, bắn notification kèm `extra_session_id`.
+- `data/EcgDataModels.kt` — `LiveEcgPacket`, `EcgSessionRecord`, `AbnormalBeatMarker`, `ModelTransferState`, `getFriendlyDiagnosis()` (hỗ trợ nhãn `AF`).
+- `data/EcgStorageManager.kt` — lưu metadata JSON (`ecg_sessions.json`) bằng atomic write + `fd.sync()` và tách `fullWaveform` ra file nhị phân `waveforms/<id>.bin` (Float32 LE), giữ tối đa 100 phiên.
 - `ui/screens/` — `LiveMonitorScreen`, `RealtimeRollingEcgMonitor`, `BeatInspectorScreen`, `HistoryAnalyticsScreen`, `ReportsAndSettingsScreen`, `DevicePairingSheet`, `ModelManagementSheet`.
 
 ## 7. Build Android

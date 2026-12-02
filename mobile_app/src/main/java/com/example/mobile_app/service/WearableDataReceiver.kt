@@ -7,9 +7,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.util.Log
 import com.example.mobile_app.data.AiDiagnosticResult
-import com.example.mobile_app.data.ArrhythmiaEvent
 import com.example.mobile_app.data.ConnectionState
-import com.example.mobile_app.data.DailyHeartSummary
 import com.example.mobile_app.data.DiscoveredWatchDevice
 import com.example.mobile_app.data.EcgSessionRecord
 import com.example.mobile_app.data.EcgStorageManager
@@ -81,14 +79,8 @@ class WearableDataReceiver private constructor(rawContext: Context) :
     private val _livePacket = MutableStateFlow(LiveEcgPacket())
     val livePacket: StateFlow<LiveEcgPacket> = _livePacket.asStateFlow()
 
-    private val _arrhythmiaEvents = MutableStateFlow<List<ArrhythmiaEvent>>(emptyList())
-    val arrhythmiaEvents: StateFlow<List<ArrhythmiaEvent>> = _arrhythmiaEvents.asStateFlow()
-
     private val _sessionHistory = MutableStateFlow<List<EcgSessionRecord>>(emptyList())
     val sessionHistory: StateFlow<List<EcgSessionRecord>> = _sessionHistory.asStateFlow()
-
-    private val _dailySummary = MutableStateFlow(DailyHeartSummary())
-    val dailySummary: StateFlow<DailyHeartSummary> = _dailySummary.asStateFlow()
 
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -143,12 +135,9 @@ class WearableDataReceiver private constructor(rawContext: Context) :
     init {
         scope.launch(Dispatchers.IO) {
             val savedSessions = storageManager.loadSessions()
-            val savedEvents = storageManager.loadArrhythmiaEvents()
             _sessionHistory.value = savedSessions
-            _arrhythmiaEvents.value = savedEvents
-            recomputeDailySummary(savedSessions)
-            if (savedSessions.isNotEmpty() || savedEvents.isNotEmpty()) {
-                addLog("Đã nạp ${savedSessions.size} báo cáo phiên đo và ${savedEvents.size} sự kiện từ bộ nhớ máy.")
+            if (savedSessions.isNotEmpty()) {
+                addLog("Đã nạp ${savedSessions.size} báo cáo phiên đo từ bộ nhớ máy.")
             }
             EcgStorageManager.sessionsChangedEvent.collect {
                 val latest = storageManager.loadSessions()
@@ -158,7 +147,6 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                     latest.firstOrNull()?.symptoms != cur.firstOrNull()?.symptoms
                 ) {
                     _sessionHistory.value = latest
-                    recomputeDailySummary(latest)
                 }
             }
         }
@@ -166,70 +154,8 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         addLog("Wearable Data Layer (DataClient + Multi-Transport Bridge) đã sẵn sàng.")
     }
 
-    private fun recomputeDailySummary(sessions: List<EcgSessionRecord>) {
-        if (sessions.isEmpty()) {
-            _dailySummary.value = DailyHeartSummary(
-                avgBpm = 0,
-                minBpm = 0,
-                maxBpm = 0,
-                restingBpm = 0,
-                totalBeatsToday = 0,
-                normalRatioPercent = 100f,
-                pvcCount = 0,
-                svebCount = 0,
-                afibEpisodeCount = 0
-            )
-            return
-        }
-
-        val validBpms = sessions.map { it.avgBpm }.filter { it > 0 }
-        val avgBpm = if (validBpms.isNotEmpty()) validBpms.average().toInt() else 0
-        val minBpm = validBpms.minOrNull() ?: 0
-        val maxBpm = validBpms.maxOrNull() ?: 0
-        val restingBpm = if (minBpm > 0) ((minBpm + avgBpm) / 2) else 0
-
-        val totalBeats = sessions.sumOf { it.totalBeats }
-        val totalN = sessions.sumOf { it.classDistribution["N"] ?: 0 }
-        val totalS = sessions.sumOf { it.classDistribution["S"] ?: 0 }
-        val totalV = sessions.sumOf { it.classDistribution["V"] ?: 0 }
-        val totalF = sessions.sumOf { it.classDistribution["F"] ?: 0 }
-
-        val normalRatio = if (totalBeats > 0) {
-            (totalN.toFloat() * 100f / totalBeats.toFloat()).coerceIn(0f, 100f)
-        } else {
-            val normalSessions = sessions.count { it.isNormal }
-            (normalSessions.toFloat() * 100f / sessions.size.toFloat()).coerceIn(0f, 100f)
-        }
-
-        val hourlyTrend = sessions.take(12).reversed().map {
-            it.timeFormatted.take(5) to (if (it.avgBpm > 0) it.avgBpm else 72)
-        }
-
-        _dailySummary.value = DailyHeartSummary(
-            avgBpm = avgBpm,
-            minBpm = minBpm,
-            maxBpm = maxBpm,
-            restingBpm = restingBpm,
-            totalBeatsToday = totalBeats,
-            normalRatioPercent = kotlin.math.round(normalRatio * 10f) / 10f,
-            pvcCount = totalV,
-            svebCount = totalS,
-            afibEpisodeCount = sessions.count { it.isAfib },
-            hourlyBpmTrend = if (hourlyTrend.size >= 2) hourlyTrend else listOf("08h" to avgBpm.coerceAtLeast(68), "12h" to maxBpm.coerceAtLeast(75))
-        )
-    }
-
-    fun clearArrhythmiaEvents() {
-        _arrhythmiaEvents.value = emptyList()
-        scope.launch(Dispatchers.IO) {
-            storageManager.clearArrhythmiaEvents()
-        }
-        addLog("Đã xóa toàn bộ nhật ký sự kiện bất thường.")
-    }
-
     fun clearSessionHistory() {
         _sessionHistory.value = emptyList()
-        recomputeDailySummary(emptyList())
         scope.launch(Dispatchers.IO) {
             storageManager.clearSessions()
         }
@@ -900,26 +826,9 @@ class WearableDataReceiver private constructor(rawContext: Context) :
             .sortedByDescending { it.timestamp }
             .take(100)
         _sessionHistory.value = updatedSessions
-        recomputeDailySummary(updatedSessions)
 
         scope.launch(Dispatchers.IO) {
             storageManager.saveSessions(updatedSessions)
-        }
-
-        if (!rawRecord.isNormal && rawRecord.aamiClass != "I") {
-            val newEvent = ArrhythmiaEvent(
-                timeFormatted = "${rawRecord.timeFormatted} (${rawRecord.dateFormatted})",
-                classId = classId,
-                label = rawRecord.diagnosisLabel,
-                confidence = rawRecord.confidence,
-                bpm = rawRecord.avgBpm,
-                waveformSnippet = rawRecord.sampleWaveformSnippet
-            )
-            val updatedEvents = (listOf(newEvent) + _arrhythmiaEvents.value).take(50)
-            _arrhythmiaEvents.value = updatedEvents
-            scope.launch(Dispatchers.IO) {
-                storageManager.saveArrhythmiaEvents(updatedEvents)
-            }
         }
 
         _connectionState.value = ConnectionState.CONNECTED

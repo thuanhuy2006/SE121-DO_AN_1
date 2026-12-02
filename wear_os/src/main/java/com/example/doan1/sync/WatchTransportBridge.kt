@@ -314,12 +314,6 @@ class WatchTransportBridge(
         }
     }
 
-    fun getLastPendingOfflineSession(): String? {
-        return synchronized(offlineLock) {
-            offlinePrefs.getStringSet("pending_sessions", emptySet())?.lastOrNull()
-        }
-    }
-
     fun flushPendingOfflineSessions() {
         scope.launch(Dispatchers.IO) {
             try {

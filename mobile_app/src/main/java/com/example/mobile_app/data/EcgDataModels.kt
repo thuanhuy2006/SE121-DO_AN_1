@@ -125,27 +125,6 @@ fun getFriendlyDiagnosis(aamiClass: String, rawLabel: String = ""): Pair<String,
     }
 }
 
-data class DailyHeartSummary(
-    val minBpm: Int = 0,
-    val avgBpm: Int = 0,
-    val maxBpm: Int = 0,
-    val restingBpm: Int = 0,
-    val totalBeatsToday: Int = 0,
-    val normalRatioPercent: Float = 100f,
-    val normalCount: Int = 0,
-    val pvcCount: Int = 0,
-    val svebCount: Int = 0,
-    val fusionCount: Int = 0,
-    val unknownCount: Int = 0,
-    val afibEpisodeCount: Int = 0,
-    val hrvRmssdMs: Int = 0,
-    val hourlyBpmTrend: List<Pair<String, Int>> = listOf(
-        "00h" to 62, "02h" to 58, "04h" to 60, "06h" to 68,
-        "08h" to 82, "10h" to 76, "12h" to 79, "14h" to 85,
-        "16h" to 78, "18h" to 92, "20h" to 75, "22h" to 67
-    )
-)
-
 enum class ConnectionState {
     DISCONNECTED,
     SCANNING,

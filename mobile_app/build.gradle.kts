@@ -22,7 +22,7 @@ android {
     buildTypes {
         release {
             optimization {
-                enable = false
+                enable = true
             }
         }
     }
@@ -42,6 +42,7 @@ dependencies {
     implementation(libs.play.services.wearable)
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
+    implementation(libs.fragment)
     implementation(libs.core.ktx)
     implementation(libs.lifecycle.runtime.ktx)
     implementation(libs.material3)
