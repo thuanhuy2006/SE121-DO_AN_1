@@ -63,6 +63,7 @@ import com.example.doan1.sensor.HeartRateSensorManager
 
 class MainActivity : ComponentActivity() {
     private lateinit var sensorManager: HeartRateSensorManager
+    private var isTestReceiverRegistered = false
 
     private val testReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
@@ -146,15 +147,21 @@ class MainActivity : ComponentActivity() {
             finish()
         }
 
-        try {
-            val testFilter = android.content.IntentFilter("com.example.doan1.ACTION_TEST_SIMULATION")
-            ContextCompat.registerReceiver(
-                this,
-                testReceiver,
-                testFilter,
-                ContextCompat.RECEIVER_EXPORTED
-            )
-        } catch (_: Exception) {}
+        val isDebuggable =
+            (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (isDebuggable) {
+            try {
+                val testFilter =
+                    android.content.IntentFilter("com.example.doan1.ACTION_TEST_SIMULATION")
+                ContextCompat.registerReceiver(
+                    this,
+                    testReceiver,
+                    testFilter,
+                    ContextCompat.RECEIVER_EXPORTED
+                )
+                isTestReceiverRegistered = true
+            } catch (_: Exception) {}
+        }
 
         setContent {
             DoAn1Theme {
@@ -223,9 +230,12 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        try {
-            unregisterReceiver(testReceiver)
-        } catch (_: Exception) {}
+        if (isTestReceiverRegistered) {
+            try {
+                unregisterReceiver(testReceiver)
+            } catch (_: Exception) {}
+            isTestReceiverRegistered = false
+        }
         if (::sensorManager.isInitialized) {
             sensorManager.release()
         }
@@ -244,7 +254,7 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
 
     // Chỉ giữ sáng màn hình AMOLED khi đang chạm đo thực tế hoặc đang trong phiên đo 30s,
     // tự động nhả Wakelock màn hình khi chờ hoặc đã xem kết quả để chống nóng máy & tụt pin
-    val keepAwake = !heartRateData.isPoorFitOrFlatline
+    val keepAwake = heartRateData.isSessionActive || heartRateData.isEcgLeadContact
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.LaunchedEffect(keepAwake) {
         view.keepScreenOn = keepAwake
