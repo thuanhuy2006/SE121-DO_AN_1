@@ -46,9 +46,11 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.sin
 
-class WearableDataReceiver(private val context: Context) :
+class WearableDataReceiver private constructor(rawContext: Context) :
     MessageClient.OnMessageReceivedListener,
     DataClient.OnDataChangedListener {
+
+    private val context: Context = rawContext.applicationContext
 
     private val TAG = "WearableReceiver"
 
@@ -1273,12 +1275,23 @@ class WearableDataReceiver(private val context: Context) :
             "/watch_status",
             "/ecg_session_completed",
             "/model_transfer_status" -> {
-                handleIncomingJson(jsonString)
+                scope.launch(Dispatchers.Default) {
+                    handleIncomingJson(jsonString)
+                }
             }
         }
     }
 
     companion object {
+        @Volatile
+        private var instance: WearableDataReceiver? = null
+
+        fun getInstance(context: Context): WearableDataReceiver {
+            return instance ?: synchronized(this) {
+                instance ?: WearableDataReceiver(context.applicationContext).also { instance = it }
+            }
+        }
+
         fun generateSampleBeat(classId: Int): List<Float> {
             val list = mutableListOf<Float>()
             for (i in 0 until 200) {

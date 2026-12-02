@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainAppContainer() {
     val context = LocalContext.current
-    val receiver = remember { WearableDataReceiver(context) }
+    val receiver = remember { WearableDataReceiver.getInstance(context) }
 
     val livePacket by receiver.livePacket.collectAsState()
     val sessionHistory by receiver.sessionHistory.collectAsState()
@@ -183,16 +183,20 @@ fun MainAppContainer() {
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            val isRotating = (context as? android.app.Activity)?.isChangingConfigurations == true
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_START -> receiver.start()
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> receiver.stop()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> if (!isRotating) receiver.stop()
                 else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            val isRotating = (context as? android.app.Activity)?.isChangingConfigurations == true
             lifecycleOwner.lifecycle.removeObserver(observer)
-            receiver.stop()
+            if (!isRotating) {
+                receiver.stop()
+            }
         }
     }
 

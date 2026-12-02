@@ -9,9 +9,12 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 /**
  * Trình quản lý lưu trữ cục bộ (Local Persistence) cho lịch sử phiên đo ECG và nhật ký loạn nhịp.
@@ -159,6 +162,16 @@ class EcgStorageManager(private val context: Context) {
 
     private val sessionsFile: File get() = File(context.filesDir, SESSIONS_FILE)
     private val eventsFile: File get() = File(context.filesDir, EVENTS_FILE)
+    private val waveformsDir: File
+        get() = File(context.filesDir, "waveforms").apply {
+            if (!exists()) mkdirs()
+        }
+
+    private fun safeWaveformFileName(sessionId: String): String =
+        sessionId.replace(Regex("[^a-zA-Z0-9._-]"), "_") + ".bin"
+
+    private fun waveformFileFor(sessionId: String): File =
+        File(waveformsDir, safeWaveformFileName(sessionId))
 
     // ==========================================
     // 1. Quản lý Lịch sử Phiên đo ECG 30 Giây
@@ -187,13 +200,28 @@ class EcgStorageManager(private val context: Context) {
 
     fun saveSessions(sessions: List<EcgSessionRecord>) = synchronized(storageLock) {
         try {
+            val capped = if (sessions.size > 100) sessions.take(100) else sessions
+            val keepFileNames = HashSet<String>(capped.size)
             val jsonArray = JSONArray()
-            sessions.forEach { record ->
+            capped.forEach { record ->
+                val waveFileName = safeWaveformFileName(record.id)
+                val waveFile = File(waveformsDir, waveFileName)
+                if (record.fullWaveform.isNotEmpty()) {
+                    keepFileNames.add(waveFileName)
+                    writeWaveformBinary(waveFile, record.fullWaveform)
+                } else if (waveFile.exists()) {
+                    keepFileNames.add(waveFileName)
+                }
                 jsonArray.put(sessionRecordToJson(record))
+            }
+            waveformsDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.endsWith(".bin") && !keepFileNames.contains(file.name)) {
+                    try { file.delete() } catch (_: Exception) {}
+                }
             }
             atomicWrite(sessionsFile, jsonArray.toString())
             sessionsChangedEvent.tryEmit(Unit)
-            Log.d(TAG, "Đã lưu vĩnh viễn ${sessions.size} phiên đo vào bộ nhớ nội bộ.")
+            Log.d(TAG, "Đã lưu vĩnh viễn ${capped.size} phiên đo vào bộ nhớ nội bộ.")
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi ghi danh sách phiên đo: ${e.message}", e)
         }
@@ -203,6 +231,11 @@ class EcgStorageManager(private val context: Context) {
         try {
             if (sessionsFile.exists()) {
                 sessionsFile.delete()
+            }
+            waveformsDir.listFiles()?.forEach { file ->
+                if (file.isFile) {
+                    try { file.delete() } catch (_: Exception) {}
+                }
             }
             sessionsChangedEvent.tryEmit(Unit)
             Log.d(TAG, "Đã dọn dẹp sạch tệp lưu trữ phiên đo.")
@@ -264,15 +297,7 @@ class EcgStorageManager(private val context: Context) {
     // Helper: Ghi tệp an toàn (Atomic File Write)
     // ==========================================
 
-    private fun atomicWrite(targetFile: File, content: String) {
-        val tempFile = File(targetFile.parentFile, "${targetFile.name}.${Thread.currentThread().id}.tmp")
-        FileOutputStream(tempFile).use { fos ->
-            OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                writer.write(content)
-                writer.flush()
-            }
-            fos.fd.sync()
-        }
+    private fun atomicMoveOrCopy(tempFile: File, targetFile: File) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 Files.move(
@@ -290,6 +315,45 @@ class EcgStorageManager(private val context: Context) {
             tempFile.copyTo(targetFile, overwrite = true)
             tempFile.delete()
         }
+    }
+
+    private fun atomicWrite(targetFile: File, content: String) {
+        val tempFile = File(targetFile.parentFile, "${targetFile.name}.${UUID.randomUUID()}.tmp")
+        FileOutputStream(tempFile).use { fos ->
+            OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
+                writer.write(content)
+                writer.flush()
+            }
+            fos.fd.sync()
+        }
+        atomicMoveOrCopy(tempFile, targetFile)
+    }
+
+    private fun writeWaveformBinary(targetFile: File, waveform: List<Float>) {
+        val tempFile = File(targetFile.parentFile, "${targetFile.name}.${UUID.randomUUID()}.tmp")
+        val buffer = ByteBuffer.allocate(waveform.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        for (v in waveform) {
+            buffer.putFloat(v)
+        }
+        FileOutputStream(tempFile).use { fos ->
+            fos.write(buffer.array())
+            fos.flush()
+            fos.fd.sync()
+        }
+        atomicMoveOrCopy(tempFile, targetFile)
+    }
+
+    private fun readWaveformBinary(file: File): List<Float> {
+        if (!file.exists()) return emptyList()
+        val bytes = file.readBytes()
+        if (bytes.size < 4 || bytes.size % 4 != 0) return emptyList()
+        val count = bytes.size / 4
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val result = ArrayList<Float>(count)
+        for (i in 0 until count) {
+            result.add(buffer.getFloat())
+        }
+        return result
     }
 
     // ==========================================
@@ -335,10 +399,6 @@ class EcgStorageManager(private val context: Context) {
         val sympArray = JSONArray()
         record.symptoms.forEach { sympArray.put(it) }
         obj.put("symptoms", sympArray)
-
-        val fullWaveArray = JSONArray()
-        record.fullWaveform.forEach { fullWaveArray.put(it.toDouble()) }
-        obj.put("fullWaveform", fullWaveArray)
 
         val abnormalArray = JSONArray()
         record.abnormalBeats.forEach { beat ->
@@ -387,8 +447,9 @@ class EcgStorageManager(private val context: Context) {
         }
 
         val durationSeconds = obj.optInt("durationSeconds", 30)
+        val sessionId = obj.optString("id", UUID.randomUUID().toString())
         return EcgSessionRecord(
-            id = obj.optString("id", java.util.UUID.randomUUID().toString()),
+            id = sessionId,
             timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
             timeFormatted = obj.optString("timeFormatted", "--:--:--"),
             dateFormatted = obj.optString("dateFormatted", "--/--/----"),
@@ -427,14 +488,24 @@ class EcgStorageManager(private val context: Context) {
                 list
             },
             fullWaveform = run {
-                val list = mutableListOf<Float>()
-                val arr = obj.optJSONArray("fullWaveform")
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        list.add(arr.optDouble(i, 0.0).toFloat())
-                    }
+                val binFile = waveformFileFor(sessionId)
+                val binWave = try {
+                    readWaveformBinary(binFile)
+                } catch (_: Exception) {
+                    emptyList()
                 }
-                list
+                if (binWave.isNotEmpty()) {
+                    binWave
+                } else {
+                    val list = mutableListOf<Float>()
+                    val arr = obj.optJSONArray("fullWaveform")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            list.add(arr.optDouble(i, 0.0).toFloat())
+                        }
+                    }
+                    list
+                }
             },
             abnormalBeats = run {
                 val list = mutableListOf<AbnormalBeatMarker>()

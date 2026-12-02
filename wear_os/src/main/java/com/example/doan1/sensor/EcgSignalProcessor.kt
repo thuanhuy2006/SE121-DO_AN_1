@@ -38,7 +38,8 @@ class EcgSignalProcessor(
 
     // Bộ đệm lưu trữ toàn bộ mẫu sóng 360 Hz trong phiên đo 30s (tối đa 35s = 12600 mẫu)
     private val sessionWaveformCapacity = 12600
-    private val sessionWaveformBuffer = ArrayList<Float>(sessionWaveformCapacity)
+    private val sessionWaveformBuffer = FloatArray(sessionWaveformCapacity)
+    private var sessionWaveformSize = 0
     @Volatile
     private var isRecordingSessionWaveform = false
 
@@ -83,9 +84,6 @@ class EcgSignalProcessor(
     private var dcOffset = 0.0f
     private var hasDcInitialized = false
     private var startupSamples = 0
-
-    // Bộ đệm cửa sổ cho mô hình AI (200 điểm)
-    private val windowBuffer = ArrayDeque<Float>(windowSize)
 
     // Bộ đệm hiển thị thời gian thực (1080 mẫu = 3.0 giây thời gian thực ở 360 Hz) - Ring buffer nguyên thủy chống cấp phát GC
     private val displayCapacity = 1080
@@ -172,8 +170,6 @@ class EcgSignalProcessor(
         hasDcInitialized = false
         startupSamples = 0
 
-        windowBuffer.clear()
-        repeat(windowSize) { windowBuffer.add(0.0f) }
         displayRing.fill(0.0f)
         displayWritePos = 0
         displaySize = 0
@@ -217,7 +213,7 @@ class EcgSignalProcessor(
         latestSegmentedBeat = null
         isSignalQualityGood = true
         newBeatReady = false
-        sessionWaveformBuffer.clear()
+        sessionWaveformSize = 0
         isRecordingSessionWaveform = false
 
 
@@ -295,19 +291,14 @@ class EcgSignalProcessor(
         z1_1 = b1_1 * y0 - a1_1 * filteredMv + z2_1
         z2_1 = b2_1 * y0 - a2_1 * filteredMv
 
-        // 4. Lưu mẫu vào bộ đệm cửa sổ AI, bộ đệm hiển thị đồ thị và lịch sử (Ring buffer nguyên thủy O(1))
-        if (windowBuffer.size >= windowSize) {
-            windowBuffer.removeFirst()
-        }
-        windowBuffer.addLast(filteredMv)
-
+        // 4. Lưu mẫu vào bộ đệm hiển thị đồ thị và lịch sử (Ring buffer nguyên thủy O(1))
         displayRing[displayWritePos] = filteredMv
         displayWritePos = (displayWritePos + 1) % displayCapacity
         if (displaySize < displayCapacity) displaySize++
 
-        if (isRecordingSessionWaveform && sessionWaveformBuffer.size < sessionWaveformCapacity) {
+        if (isRecordingSessionWaveform && sessionWaveformSize < sessionWaveformCapacity) {
             val norm = (0.5f + filteredMv / 0.90f).coerceIn(0.02f, 0.98f)
-            sessionWaveformBuffer.add(norm)
+            sessionWaveformBuffer[sessionWaveformSize++] = norm
         }
 
         sampleHistory[historyWritePos] = filteredMv
@@ -625,7 +616,7 @@ class EcgSignalProcessor(
         newBeatReady = true
 
         // Kích hoạt callback đẩy nhịp trực tiếp sang HeartRateSensorManager với vị trí đỉnh R thực
-        val peakPos = (sessionWaveformBuffer.size - availablePost).coerceAtLeast(0)
+        val peakPos = (sessionWaveformSize - availablePost).coerceAtLeast(0)
         onBeatSegmented?.invoke(beat200)
         onBeatSegmentedWithIndex?.invoke(beat200, peakPos)
     }
@@ -860,7 +851,7 @@ class EcgSignalProcessor(
 
     @Synchronized
     fun startSessionWaveformRecording() {
-        sessionWaveformBuffer.clear()
+        sessionWaveformSize = 0
         isRecordingSessionWaveform = true
     }
 
@@ -871,7 +862,7 @@ class EcgSignalProcessor(
 
     @Synchronized
     fun getSessionWaveformDownsampled(step: Int = 2): FloatArray {
-        val size = sessionWaveformBuffer.size
+        val size = sessionWaveformSize
         if (size == 0) return FloatArray(0)
         val outLen = (size + step - 1) / step
         val result = FloatArray(outLen)
@@ -885,7 +876,7 @@ class EcgSignalProcessor(
     }
 
     @Synchronized
-    fun getSessionWaveformSize(): Int = sessionWaveformBuffer.size
+    fun getSessionWaveformSize(): Int = sessionWaveformSize
 
     fun resetFlatline() {
         flatlineSampleCounter = 0
