@@ -108,6 +108,7 @@ fun getFriendlyDiagnosis(aamiClass: String, rawLabel: String = ""): Pair<String,
         "S" -> "Gợi ý nhịp sớm trên thất (Nhóm S)" to "Ghi nhận hình thái sóng gợi ý nhịp sớm trên thất (SVEB) theo phân nhóm AAMI. Nên theo dõi thêm và hỏi ý kiến bác sĩ."
         "F" -> "Gợi ý nhịp hợp nhất (Nhóm F)" to "Ghi nhận dạng sóng giao thoa (Fusion) theo phân nhóm AAMI. Vui lòng giữ yên tư thế khi đo hoặc tham khảo ý kiến chuyên môn."
         "Q" -> "Nhịp chưa phân loại rõ (Nhóm Q)" to "Hình thái tín hiệu chưa khớp rõ với các mẫu chuẩn AAMI. Hãy giữ yên cổ tay và thử đo lại."
+        "AF" -> "Dấu hiệu nghi ngờ Rung nhĩ (AFib)" to "Phát hiện nhịp tim không đều hoàn toàn từ phân tích biến thiên khoảng R-R trong 30 giây. Kết quả chỉ mang tính sàng lọc tham khảo; vui lòng nghỉ ngơi và tham khảo ý kiến bác sĩ chuyên khoa tim mạch."
         "I" -> "Không thể kết luận (Tín hiệu nhiễu)" to "Tín hiệu bị nhiễu cử động hoặc chưa đủ nhịp QRS rõ ràng. Vui lòng đặt tay lên mặt phẳng, giữ yên ngón tay và đo lại."
         else -> {
             if (rawLabel.contains("Không thể kết luận", ignoreCase = true) || rawLabel.contains("nhiễu", ignoreCase = true)) {

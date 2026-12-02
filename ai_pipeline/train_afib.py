@@ -2,11 +2,10 @@
 Huấn luyện mô hình phát hiện Rung nhĩ (AFib) mức nhịp điệu từ 12 đặc trưng R-R (afib_features.py).
 
 Kiến trúc: MLP siêu nhỏ  12 → [Normalization z-score nhúng sẵn] → 32 → 16 → 2 (softmax)
-- ~1K tham số, TFLite float32 vài KB, latency << 1 ms trên Exynos W1000.
-- Lớp Normalization nhúng trong model ⇒ watch chỉ cần đưa đặc trưng thô vào.
-
-Ngưỡng quyết định được chọn trên tập validation (tách theo bản ghi từ tập train) để đạt
-Specificity ≥ 95% (ưu tiên ít báo động giả trên thiết bị đeo), sau đó đánh giá 1 lần trên tập test.
+- Dùng StratifiedGroupKFold(n_splits=5) theo `record` (0% rò rỉ bệnh nhân) để tính xác suất OOF
+  trên toàn tập train, chọn ngưỡng quyết định trong [0.35, 0.95] đạt Specificity ≥ 95%.
+- Huấn luyện mô hình cuối trên toàn bộ tập train với số epoch tối ưu trung bình của OOF,
+  sau đó đánh giá 1 lần duy nhất trên tập test độc lập.
 
 Đầu ra:
 - ai_pipeline/afib_rr.tflite  (+ đồng bộ wear_os/src/main/assets, mobile_app/src/main/assets/models)
@@ -18,6 +17,7 @@ import shutil
 import sys
 
 import numpy as np
+from sklearn.model_selection import StratifiedGroupKFold
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -55,9 +55,9 @@ def metrics(y_true, prob, thr):
 
 
 def pick_threshold(y, prob):
-    """Ngưỡng nhỏ nhất đạt Specificity ≥ mục tiêu (tối đa Sensitivity tương ứng)."""
-    best = 0.5
-    for thr in np.linspace(0.05, 0.95, 181):
+    """Ngưỡng nhỏ nhất trong [0.35, 0.95] đạt Specificity ≥ mục tiêu."""
+    best = 0.75
+    for thr in np.linspace(0.35, 0.95, 121):
         if metrics(y, prob, thr)["specificity"] >= TARGET_SPECIFICITY:
             best = float(thr)
             break
@@ -79,6 +79,11 @@ def build_model(X_train):
     return model
 
 
+def _class_weights(y_arr):
+    n0, n1 = int(np.sum(y_arr == 0)), int(np.sum(y_arr == 1))
+    return {0: len(y_arr) / max(2 * n0, 1), 1: len(y_arr) / max(2 * n1, 1)}
+
+
 def main():
     tf.keras.utils.set_random_seed(SEED)
     tr = np.load(os.path.join(DATA, "afib_rr_train.npz"), allow_pickle=True)
@@ -86,42 +91,58 @@ def main():
     X, y, rec = tr["X"], tr["y"], tr["record"]
     X_te, y_te = te["X"], te["y"]
 
-    # Validation theo bản ghi (không rò rỉ bệnh nhân) — giữ ~20% bản ghi train
-    rng = np.random.default_rng(SEED)
-    uniq = np.unique(rec)
-    af_recs = [r for r in uniq if y[rec == r].sum() > 0]
-    non_recs = [r for r in uniq if r not in af_recs]
-    val_recs = set(rng.choice(af_recs, max(1, len(af_recs) // 5), replace=False)) | \
-        set(rng.choice(non_recs, max(1, len(non_recs) // 5), replace=False))
-    vmask = np.isin(rec, list(val_recs))
-    X_tr, y_tr, X_va, y_va = X[~vmask], y[~vmask], X[vmask], y[vmask]
-    print(f"Train {len(y_tr)} (AF {y_tr.sum()}) | Val {len(y_va)} (AF {y_va.sum()}) | Test {len(y_te)} (AF {y_te.sum()})")
+    sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=SEED)
+    oof_probs = np.zeros(len(y), dtype=np.float32)
+    best_epochs = []
 
-    n0, n1 = np.sum(y_tr == 0), np.sum(y_tr == 1)
-    class_weight = {0: len(y_tr) / (2 * n0), 1: len(y_tr) / (2 * n1)}
+    print(f"Train tổng {len(y)} (AF {y.sum()}) | Test {len(y_te)} (AF {y_te.sum()})")
+    for fold, (tr_idx, va_idx) in enumerate(sgkf.split(X, y, groups=rec), start=1):
+        X_tr, y_tr = X[tr_idx], y[tr_idx]
+        X_va, y_va = X[va_idx], y[va_idx]
+        assert not (set(rec[tr_idx]) & set(rec[va_idx])), f"Rò rỉ bệnh nhân ở fold {fold}"
 
-    model = build_model(X_tr)
-    model.summary()
-    model.fit(
-        X_tr, y_tr, validation_data=(X_va, y_va), epochs=60, batch_size=256,
-        class_weight=class_weight, verbose=2,
-        callbacks=[tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=8, restore_best_weights=True)],
+        m = build_model(X_tr)
+        es = tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=8, restore_best_weights=True)
+        hist = m.fit(
+            X_tr, y_tr,
+            validation_data=(X_va, y_va),
+            epochs=60,
+            batch_size=256,
+            class_weight=_class_weights(y_tr),
+            callbacks=[es],
+            verbose=0,
+        )
+        best_ep = int(np.argmin(hist.history["val_loss"])) + 1
+        best_epochs.append(best_ep)
+        oof_probs[va_idx] = m.predict(X_va, verbose=0)[:, 1]
+        print(f"  Fold {fold}/5: val={len(y_va)} (AF={y_va.sum()}), best_epoch={best_ep}")
+
+    thr = pick_threshold(y, oof_probs)
+    m_oof = metrics(y, oof_probs, thr)
+    avg_epochs = max(8, int(round(float(np.mean(best_epochs)))))
+    print(f"\nOOF 5-Fold (Sp ≥ {TARGET_SPECIFICITY:.0%}) -> chọn ngưỡng {thr:.3f}, avg_epochs={avg_epochs}")
+
+    # Huấn luyện mô hình cuối trên toàn bộ tập train
+    tf.keras.utils.set_random_seed(SEED)
+    final_model = build_model(X)
+    final_model.summary()
+    final_model.fit(
+        X, y,
+        epochs=avg_epochs,
+        batch_size=256,
+        class_weight=_class_weights(y),
+        verbose=2,
     )
 
-    p_va = model.predict(X_va, verbose=0)[:, 1]
-    thr = pick_threshold(y_va, p_va)
-    p_te = model.predict(X_te, verbose=0)[:, 1]
-    m_va = metrics(y_va, p_va, thr)
+    p_te = final_model.predict(X_te, verbose=0)[:, 1]
     m_te = metrics(y_te, p_te, thr)
     m_te_05 = metrics(y_te, p_te, 0.5)
-    print(f"\nNgưỡng chọn (Sp_val ≥ {TARGET_SPECIFICITY:.0%}): {thr:.3f}")
-    for name, m in [("Val", m_va), ("Test", m_te), ("Test@0.5", m_te_05)]:
+    for name, m in [("OOF_Val", m_oof), ("Test", m_te), ("Test@0.5", m_te_05)]:
         print(f"{name:9s} Se={m['sensitivity']:.4f} Sp={m['specificity']:.4f} "
               f"PPV={m['ppv']:.4f} F1={m['f1']:.4f} Acc={m['accuracy']:.4f} "
               f"(TP={m['tp']} FP={m['fp']} FN={m['fn']} TN={m['tn']})")
 
-    # Xuất TFLite float32 (model quá nhỏ — lượng tử hóa INT8 không có lợi, chỉ làm lệch xác suất)
-    converter = tf.lite.TFLiteConverter.from_keras_model(model)
+    converter = tf.lite.TFLiteConverter.from_keras_model(final_model)
     tflite = converter.convert()
     interp = tf.lite.Interpreter(model_content=tflite)
     interp.allocate_tensors()
@@ -145,7 +166,7 @@ def main():
         model="afib_rr.tflite", input_shape=[1, NUM_FEATURES], output="softmax [non_afib, afib]",
         feature_names=FEATURE_NAMES, rr_min_ms=RR_MIN_MS, rr_max_ms=RR_MAX_MS, min_rr_count=MIN_RR_COUNT,
         threshold=round(thr, 3), target_specificity=TARGET_SPECIFICITY,
-        validation=m_va, test=m_te, tflite_bytes=len(tflite),
+        validation=m_oof, test=m_te, tflite_bytes=len(tflite),
     )
     with open(os.path.join(BASE, "afib_rr_meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)

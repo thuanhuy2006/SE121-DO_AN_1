@@ -81,7 +81,8 @@ private fun LatestSessionReportCard(
     val colors = OneUiTheme.colors
     val isQuickBpmMode = session.activeModelId == "quick_heart_rate"
     val isInconclusive = session.aamiClass == "I" || session.diagnosisLabel.contains("Không thể kết luận")
-    val isNormal = session.isNormal && !isInconclusive
+    val isAfib = session.isAfib || session.aamiClass == "AF"
+    val isNormal = session.isNormal && !isInconclusive && !isAfib
 
     val bpmColor = when {
         session.avgBpm < 60 -> colors.warning

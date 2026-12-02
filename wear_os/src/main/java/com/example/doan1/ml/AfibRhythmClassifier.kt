@@ -29,8 +29,8 @@ class AfibRhythmClassifier(
     companion object {
         private const val TAG = "AfibClassifier"
         const val NUM_FEATURES = 12
-        // Ngưỡng quyết định mặc định (nâng lên 0.75f để triệt tiêu dương tính giả trên thiết bị đeo Lead I)
-        const val DEFAULT_THRESHOLD = 0.75f
+        // Ngưỡng quyết định khớp afib_rr_meta.json (hiệu chỉnh 5-fold OOF đạt Specificity ≥ 95% trên validation)
+        const val DEFAULT_THRESHOLD = 0.35f
     }
 
     private var interpreter: Interpreter? = null

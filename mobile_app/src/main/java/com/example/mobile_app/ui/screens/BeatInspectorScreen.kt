@@ -217,7 +217,7 @@ fun BeatInspectorScreen(
         } else {
             when (aamiClass) {
                 "N" -> HealthyGreen
-                "V" -> AlertRed
+                "V", "AF" -> AlertRed
                 else -> WarningOrange
             }
         }
@@ -231,7 +231,7 @@ fun BeatInspectorScreen(
         } else {
             when (aamiClass) {
                 "N" -> HealthyGreenLight
-                "V" -> AlertRedLight
+                "V", "AF" -> AlertRedLight
                 else -> WarningOrangeLight
             }
         }

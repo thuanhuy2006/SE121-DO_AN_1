@@ -1908,7 +1908,7 @@ class HeartRateSensorManager(private val context: Context) :
         val sqiScore = signalProcessor.getSignalQualityScore()
 
         val normalCount = classCounts[0]
-        val normalRatio = if (evaluatedCount > 0) normalCount.toFloat() / evaluatedCount else 1.0f
+        val ectopicRatio = if (evaluatedCount > 0) (pvcCount + svebCount).toFloat() / evaluatedCount else 0f
 
         if (evaluatedCount < 5 || noiseRatio >= 0.35f || sqiScore < 45) {
             finalClassId = 0
@@ -1920,7 +1920,7 @@ class HeartRateSensorManager(private val context: Context) :
                 "Chưa trích xuất đủ nhịp QRS rõ ràng do tiếp xúc điện cực kém."
             advice = "Tựa cẳng tay lên bàn phẳng, giữ ngón tay yên trên nút Home và thử đo lại."
             isNormalSession = false
-        } else if (afibRes.isValid && afibRes.isAfib && normalRatio < 0.85f) {
+        } else if (afibRes.isValid && afibRes.isAfib && ectopicRatio < 0.30f) {
             finalClassId = 0
             finalAami = "AF"
             finalLabel = "Nghi ngờ Rung nhĩ"
