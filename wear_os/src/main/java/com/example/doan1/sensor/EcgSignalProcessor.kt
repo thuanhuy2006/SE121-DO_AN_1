@@ -499,33 +499,22 @@ class EcgSignalProcessor(
                 // Cập nhật nhịp tim BPM tức thời từ khoảng R-R theo đỉnh R thực
                 if (lastPeakSampleIndex > 0L) {
                     val interval = (actualSamplesSinceLast * 1000.0 / 360.0).toLong()
-                    // Khoảng RR sinh lý hợp lệ: 400 ms (150 BPM) đến 2000 ms (30 BPM)
-                    if (interval in 400..2000) {
-                        // Kiểm tra bảo vệ chống Double-Counting:
-                        // Nếu đã có lịch sử RR và khoảng này đột ngột ngắn < 60% trung vị trước đó (dấu hiệu điển hình của việc bắt nhầm sóng T/P)
-                        val isLikelyDoubleCount = if (rrIntervals.size >= 3) {
-                            val sortedPrev = rrIntervals.sorted()
-                            val prevMedian = sortedPrev[sortedPrev.size / 2]
-                            prevMedian >= 500 && interval < (prevMedian * 0.60).toLong()
-                        } else {
-                            false
-                        }
+                    // Khoảng RR sinh lý thống nhất: 330 ms (~182 BPM) đến 2000 ms (30 BPM)
+                    // Không drop các khoảng ngắn đột ngột để bảo toàn PVC/PAC sớm và nhịp AFib nhanh
+                    if (interval in 330..2000) {
+                        if (rrIntervals.size >= 8) rrIntervals.removeFirst()
+                        rrIntervals.addLast(interval)
+                        sessionRrIntervals.add(interval)
 
-                        if (!isLikelyDoubleCount) {
-                            if (rrIntervals.size >= 8) rrIntervals.removeFirst()
-                            rrIntervals.addLast(interval)
-                            sessionRrIntervals.add(interval)
-
-                            // Sử dụng trung vị (Median) các khoảng R-R để loại trừ ngoại lai
-                            val sorted = rrIntervals.sorted()
-                            val medianInterval = sorted[sorted.size / 2]
-                            if (medianInterval > 0) {
-                                val instantBpm = (60000.0 / medianInterval).toInt().coerceIn(35, 180)
-                                currentBpm = if (currentBpm <= 0) {
-                                    instantBpm
-                                } else {
-                                    (0.70f * currentBpm + 0.30f * instantBpm).toInt().coerceIn(35, 180)
-                                }
+                        // Sử dụng trung vị (Median) các khoảng R-R để hiển thị BPM tức thời ổn định
+                        val sorted = rrIntervals.sorted()
+                        val medianInterval = sorted[sorted.size / 2]
+                        if (medianInterval > 0) {
+                            val instantBpm = (60000.0 / medianInterval).toInt().coerceIn(30, 185)
+                            currentBpm = if (currentBpm <= 0) {
+                                instantBpm
+                            } else {
+                                (0.70f * currentBpm + 0.30f * instantBpm).toInt().coerceIn(30, 185)
                             }
                         }
                     }
@@ -652,9 +641,9 @@ class EcgSignalProcessor(
      */
     @Synchronized
     fun getSessionAverageBpm(): Int {
-        val validIntervals = sessionRrIntervals.filter { it in 400..1800 }
+        val validIntervals = sessionRrIntervals.filter { it in 330..2000 }
         if (validIntervals.isEmpty()) {
-            return if (currentBpm in 35..180) currentBpm else 0
+            return if (currentBpm in 30..185) currentBpm else 0
         }
         val sorted = validIntervals.sorted()
         val median = sorted[sorted.size / 2].toDouble()
@@ -664,9 +653,9 @@ class EcgSignalProcessor(
         }.ifEmpty { validIntervals }
         val meanRr = clean.average()
         return if (meanRr > 0) {
-            (60000.0 / meanRr).toInt().coerceIn(35, 180)
+            (60000.0 / meanRr).toInt().coerceIn(30, 185)
         } else {
-            if (currentBpm in 35..180) currentBpm else 0
+            if (currentBpm in 30..185) currentBpm else 0
         }
     }
 
@@ -769,7 +758,7 @@ class EcgSignalProcessor(
      */
     @Synchronized
     fun getHrvResult(): HrvResult {
-        val validIntervals = sessionRrIntervals.filter { it in 400..1800 }
+        val validIntervals = sessionRrIntervals.filter { it in 330..2000 }
 
         if (validIntervals.size < 4) {
             return HrvResult(
@@ -857,22 +846,8 @@ class EcgSignalProcessor(
      */
     @Synchronized
     fun getRrFeatures(): FloatArray? {
-        val raw = sessionRrIntervals
-        if (raw.size < AfibFeatureExtractor.MIN_RR_COUNT) return null
-
-        // Lọc khử ngoại lai đột biến đơn lẻ (Spike rejection) trước khi trích xuất đặc trưng AFib:
-        // Loại trừ các khoảng R-R bất thường do gián đoạn tiếp xúc điện cực ngón tay
-        val sorted = raw.sorted()
-        val median = sorted[sorted.size / 2]
-        val sanitized = ArrayList<Long>(raw.size)
-        for (v in raw) {
-            if (v < median * 0.55 || v > median * 1.85) {
-                sanitized.add(v.coerceIn((median * 0.65).toLong(), (median * 1.50).toLong()))
-            } else {
-                sanitized.add(v)
-            }
-        }
-        return AfibFeatureExtractor.extractFeatures(sanitized)
+        if (sessionRrIntervals.size < AfibFeatureExtractor.MIN_RR_COUNT) return null
+        return AfibFeatureExtractor.extractFeatures(sessionRrIntervals)
     }
 
     @Synchronized

@@ -14,7 +14,7 @@ from typing import Optional, Sequence
 
 import numpy as np
 
-RR_MIN_MS = 360
+RR_MIN_MS = 330
 RR_MAX_MS = 2000
 MIN_RR_COUNT = 15
 SAMPEN_M = 2

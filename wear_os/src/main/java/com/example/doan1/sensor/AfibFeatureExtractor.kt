@@ -24,7 +24,7 @@ import kotlin.math.sqrt
  * 11: shannon_entropy (16 bins, chia ln(16))
  */
 object AfibFeatureExtractor {
-    const val RR_MIN_MS = 360L
+    const val RR_MIN_MS = 330L
     const val RR_MAX_MS = 2000L
     const val MIN_RR_COUNT = 15
     const val NUM_FEATURES = 12

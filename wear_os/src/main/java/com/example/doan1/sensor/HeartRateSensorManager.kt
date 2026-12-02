@@ -1962,11 +1962,11 @@ class HeartRateSensorManager(private val context: Context) :
             simpleDesc = "Nhịp tim trung bình $avgBpm BPM thấp hơn mức sinh lý thông thường khi nghỉ ngơi (< 50 BPM)."
             advice = "Nếu bạn không phải vận động viên thể thao và cảm thấy mệt mỏi, hãy tham khảo ý kiến bác sĩ."
             isNormalSession = false
-        } else if (avgBpm >= 115) {
+        } else if (avgBpm > 100) {
             finalClassId = 0
             finalAami = "N"
             finalLabel = "Nhịp tim nhanh"
-            simpleDesc = "Nhịp tim trung bình $avgBpm BPM cao hơn mức bình thường khi nghỉ ngơi (> 110 BPM)."
+            simpleDesc = "Nhịp tim trung bình $avgBpm BPM cao hơn mức bình thường khi nghỉ ngơi (> 100 BPM)."
             advice = "Hãy ngồi thư giãn, hít thở sâu và đo lại sau vài phút nghỉ ngơi."
             isNormalSession = false
         } else if (pvcCount in 1..2) {
