@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -76,6 +77,9 @@ class WatchTransportBridge(
     @Volatile
     var cachedTargetNodeId: String? = null
         private set
+
+    private val enableLanBridge: Boolean =
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     private val offlinePrefs by lazy {
         context.getSharedPreferences("ecg_watch_offline_cache", Context.MODE_PRIVATE)
@@ -251,7 +255,6 @@ class WatchTransportBridge(
             }
 
             val deliveredViaBridge = sendToDataLayerBridgeSockets(jsonString)
-            broadcastSessionViaUdpLan(jsonString)
             if (deliveredViaBridge) {
                 onSyncStatusMessage("Đã truyền qua Bridge • Chờ Phone ACK...")
             }
@@ -369,7 +372,9 @@ class WatchTransportBridge(
 
     fun startBridgeServers() {
         startBluetoothDataLayerServer()
-        startWifiLanDataLayerServer()
+        if (enableLanBridge) {
+            startWifiLanDataLayerServer()
+        }
     }
 
     private fun stopBridgeServers() {
@@ -389,23 +394,8 @@ class WatchTransportBridge(
         connectedTcpSocket = null
     }
 
-    private fun broadcastSessionViaUdpLan(jsonString: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                DatagramSocket().use { udpSocket ->
-                    udpSocket.broadcast = true
-                    val bytes = jsonString.toByteArray(Charsets.UTF_8)
-                    if (bytes.size < 60000) {
-                        val bcastAddr = InetAddress.getByName("255.255.255.255")
-                        val pkt = DatagramPacket(bytes, bytes.size, bcastAddr, 48951)
-                        udpSocket.send(pkt)
-                    }
-                }
-            } catch (_: Exception) {}
-        }
-    }
-
     private fun startWifiLanDataLayerServer() {
+        if (!enableLanBridge) return
         if (wifiTcpServerJob?.isActive != true) {
             wifiTcpServerJob = scope.launch(Dispatchers.IO) {
                 while (isActive) {
@@ -447,7 +437,6 @@ class WatchTransportBridge(
                             val ack = buildStatusJson("/handshake_ack").toByteArray(Charsets.UTF_8)
                             val reply = DatagramPacket(ack, ack.size, pkt.address, pkt.port)
                             udp.send(reply)
-                            flushPendingSessionsToUdpAddress(pkt.address)
                         }
                     }
                 } catch (_: Exception) {
@@ -455,27 +444,6 @@ class WatchTransportBridge(
                     try { udp?.close() } catch (_: Exception) {}
                 }
             }
-        }
-    }
-
-    private fun flushPendingSessionsToUdpAddress(phoneAddress: InetAddress) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                val pending = synchronized(offlineLock) {
-                    offlinePrefs.getStringSet("pending_sessions", emptySet())?.toSet() ?: emptySet()
-                }
-                if (pending.isEmpty()) return@launch
-
-                DatagramSocket().use { udpSocket ->
-                    for (sessionJson in pending) {
-                        val bytes = sessionJson.toByteArray(Charsets.UTF_8)
-                        if (bytes.size < 60000) {
-                            val pkt = DatagramPacket(bytes, bytes.size, phoneAddress, 48951)
-                            udpSocket.send(pkt)
-                        }
-                    }
-                }
-            } catch (_: Exception) {}
         }
     }
 
@@ -501,9 +469,9 @@ class WatchTransportBridge(
 
                 try {
                     val server = try {
-                        adapter.listenUsingInsecureRfcommWithServiceRecord("GalaxyWatchEcg", sppUuid)
-                    } catch (_: Exception) {
                         adapter.listenUsingRfcommWithServiceRecord("GalaxyWatchEcg", sppUuid)
+                    } catch (_: Exception) {
+                        adapter.listenUsingInsecureRfcommWithServiceRecord("GalaxyWatchEcg", sppUuid)
                     }
                     bluetoothServerSocket = server
                     Log.i(tag, "Bluetooth Data Layer Fallback Server sẵn sàng nhận kết nối từ Mobile...")

@@ -284,7 +284,9 @@ class WearableDataReceiver(private val context: Context) :
             val filter = android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
             context.registerReceiver(bluetoothStateReceiver, filter)
         } catch (_: Exception) {}
-        startWifiUdpDataLayerListener()
+        if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            startWifiUdpDataLayerListener()
+        }
         refreshBluetoothStatus()
         scanDevices()
         syncPendingReportsFromDataLayer()
@@ -362,7 +364,9 @@ class WearableDataReceiver(private val context: Context) :
             put("timestamp", System.currentTimeMillis())
         }.toString()
         sendBridgePacket(syncCmd)
-        discoverAndSyncViaWifiLan()
+        if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            discoverAndSyncViaWifiLan()
+        }
     }
 
     private fun startWifiUdpDataLayerListener() {
@@ -657,12 +661,12 @@ class WearableDataReceiver(private val context: Context) :
                 try { bluetoothAdapter?.cancelDiscovery() } catch (_: Exception) {}
 
                 try {
-                    socket = remoteDevice.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+                    socket = remoteDevice.createRfcommSocketToServiceRecord(SPP_UUID)
                     socket.connect()
                 } catch (e1: Exception) {
                     try { socket?.close() } catch (_: Exception) {}
                     try {
-                        socket = remoteDevice.createRfcommSocketToServiceRecord(SPP_UUID)
+                        socket = remoteDevice.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
                         socket.connect()
                     } catch (e2: Exception) {
                         try { socket?.close() } catch (_: Exception) {}
