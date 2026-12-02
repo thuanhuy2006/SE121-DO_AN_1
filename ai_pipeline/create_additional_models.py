@@ -1,51 +1,26 @@
 """
 create_additional_models.py
 ---------------------------
-Tạo, huấn luyện trên dữ liệu ECG MIT-BIH thực tế và xuất các mô hình TFLite phục vụ tính năng
-chuyển đổi mô hình động (Dynamic Model Switcher):
-1. ecg_1d_cnn.tflite: Mô hình gốc phân loại 5 nhóm nhịp tim AAMI (N, S, V, F, Q).
-2. heart_rate_cnn.tflite: Mô hình 1D-CNN kernel rộng phân tích xung nhịp & tần số theo 5 nhóm AAMI.
-3. ecg_tiny_cnn.tflite: Mô hình 1D-CNN siêu nén tiết kiệm pin cho Wear OS / Exynos W1000 (< 50 KB).
+Huấn luyện và xuất mô hình ecg_tiny_cnn.tflite (Low Power < 50 KB) trên dữ liệu ECG MIT-BIH
+chuẩn AAMI EC57 Inter-patient 360 Hz [R-90, R+110) từ build_aami_interpatient_dataset.py.
 """
 
 import os
-import sys
 import shutil
+import sys
 import numpy as np
 import pandas as pd
 import tensorflow as tf
 from tensorflow.keras import layers, models
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.utils.class_weight import compute_class_weight
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 
-
-def build_heart_rate_model(input_shape=(200, 1), num_classes=5):
-    """
-    Kiến trúc Heart Rate 1D-CNN với receptive field rộng (kernel 9-7-5)
-    tương thích 5 nhóm phân loại chuẩn AAMI [0: N, 1: S, 2: V, 3: F, 4: Q].
-    """
-    model = models.Sequential([
-        layers.Input(shape=input_shape, name="pulse_input"),
-        layers.Conv1D(32, kernel_size=9, padding='same', activation='relu', name="conv_pulse_1"),
-        layers.BatchNormalization(momentum=0.9),
-        layers.MaxPooling1D(pool_size=2),
-
-        layers.Conv1D(64, kernel_size=7, padding='same', activation='relu', name="conv_pulse_2"),
-        layers.BatchNormalization(momentum=0.9),
-        layers.MaxPooling1D(pool_size=2),
-
-        layers.Conv1D(96, kernel_size=5, padding='same', activation='relu', name="conv_pulse_3"),
-        layers.BatchNormalization(momentum=0.9),
-        layers.GlobalAveragePooling1D(),
-
-        layers.Dense(48, activation='relu'),
-        layers.Dropout(0.3),
-        layers.Dense(num_classes, activation='softmax', name="rate_classification")
-    ])
-    return model
+DS1_PATH = "ai_pipeline/data/mitbih_aami_ds1_train.csv"
+WINDOW_SIZE = 200
+MAX_TINY_KB = 50
 
 
 def build_tiny_ecg_model(input_shape=(200, 1), num_classes=5):
@@ -83,167 +58,129 @@ def normalize_beats_minmax(X: np.ndarray) -> np.ndarray:
     return ((X - mins) / ranges).astype(np.float32)
 
 
-def load_real_ecg_training_data(max_per_class: int = 5000):
+def augment_beats(X: np.ndarray, y: np.ndarray, rng: np.random.Generator, max_shift: int = 6) -> tuple:
     """
-    Nạp dữ liệu ECG thực tế từ mitbih_aami_ds1_train.csv hoặc mitbih_train.csv.
-    Cân bằng số mẫu tối đa mỗi lớp để huấn luyện nhanh và tránh lệch lớp N.
+    Tăng cường dữ liệu mô phỏng jitter Pan-Tompkins (±max_shift mẫu),
+    biến thiên biên độ và nhiễu EMG nhẹ trên tập train; chuẩn hóa lại về [0, 1].
     """
-    ds1_path = "ai_pipeline/data/mitbih_aami_ds1_train.csv"
-    kaggle_path = "ai_pipeline/data/mitbih_train.csv"
+    n, length = X.shape[0], X.shape[1]
+    X_aug = np.empty_like(X, dtype=np.float32)
+    shifts = rng.integers(-max_shift, max_shift + 1, size=n)
+    scales = rng.uniform(0.9, 1.1, size=(n, 1)).astype(np.float32)
+    noise = rng.normal(0.0, 0.015, size=(n, length)).astype(np.float32)
 
-    if os.path.exists(ds1_path):
-        print(f"Đang nạp dữ liệu ECG thực tế từ {ds1_path}...")
-        df = pd.read_csv(ds1_path)
-        feature_cols = [c for c in df.columns if c not in ['label', 'patient_id']]
-        X = df[feature_cols].values.astype(np.float32)
-        y = df['label'].values.astype(np.int32)
-    elif os.path.exists(kaggle_path):
-        print(f"Đang nạp dữ liệu ECG thực tế từ {kaggle_path}...")
-        df_raw = pd.read_csv(kaggle_path, header=None)
-        X_raw = df_raw.iloc[:, :-1].values.astype(np.float32)
-        y = df_raw.iloc[:, -1].values.astype(np.int32)
-
-        if X_raw.shape[1] != 200:
-            x_old = np.linspace(0.0, 1.0, X_raw.shape[1])
-            x_new = np.linspace(0.0, 1.0, 200)
-            indices = np.clip(np.searchsorted(x_old, x_new), 1, X_raw.shape[1] - 1)
-            x0 = x_old[indices - 1]
-            x1 = x_old[indices]
-            weight = ((x_new - x0) / (x1 - x0)).astype(np.float32)
-            X = X_raw[:, indices - 1] * (1.0 - weight) + X_raw[:, indices] * weight
+    for i in range(n):
+        s = int(shifts[i])
+        row = X[i, :, 0] if X.ndim == 3 else X[i]
+        if s > 0:
+            shifted = np.concatenate([np.repeat(row[0], s), row[:-s]])
+        elif s < 0:
+            k = -s
+            shifted = np.concatenate([row[k:], np.repeat(row[-1], k)])
         else:
-            X = X_raw
-    else:
+            shifted = row
+        val = shifted * scales[i, 0] + noise[i]
+        if X.ndim == 3:
+            X_aug[i, :, 0] = val
+        else:
+            X_aug[i] = val
+
+    flat = X_aug[:, :, 0] if X_aug.ndim == 3 else X_aug
+    flat = normalize_beats_minmax(flat)
+    X_aug = flat.reshape(X.shape)
+    return X_aug, y.copy()
+
+
+def load_aami_ds1_data():
+    """Nạp toàn bộ tập DS1 chuẩn AAMI 360 Hz [R-90, R+110) kèm patient_id."""
+    if not os.path.exists(DS1_PATH):
         raise FileNotFoundError(
-            "Không tìm thấy dữ liệu huấn luyện ECG thực tế tại ai_pipeline/data/."
+            f"Không tìm thấy {DS1_PATH}. Vui lòng chạy `python ai_pipeline/build_aami_interpatient_dataset.py` trước "
+            "(không fallback sang Kaggle 125 Hz để tránh lệch phân phối)."
         )
 
-    rng = np.random.default_rng(42)
-    selected_indices = []
-    for cls in np.unique(y):
-        cls_idx = np.where(y == cls)[0]
-        if len(cls_idx) > max_per_class:
-            cls_idx = rng.choice(cls_idx, size=max_per_class, replace=False)
-        selected_indices.append(cls_idx)
-
-    selected_indices = np.concatenate(selected_indices)
-    rng.shuffle(selected_indices)
-
-    X = normalize_beats_minmax(X[selected_indices]).reshape(-1, 200, 1)
-    y = y[selected_indices]
-    print(f"  ✓ Đã chuẩn bị {len(X)} nhịp tim thực tế (shape={X.shape}), phân bố nhãn: {dict(zip(*np.unique(y, return_counts=True)))}")
-    return X, y
+    print(f"Đang nạp dữ liệu AAMI DS1 360 Hz từ {DS1_PATH}...")
+    df = pd.read_csv(DS1_PATH)
+    feature_cols = [c for c in df.columns if c not in ['label', 'patient_id']]
+    X = normalize_beats_minmax(df[feature_cols].values.astype(np.float32)).reshape(-1, WINDOW_SIZE, 1)
+    y = df['label'].values.astype(np.int32)
+    patient_ids = df['patient_id'].astype(str).values
+    print(f"  ✓ Nạp {len(X)} nhịp từ {len(np.unique(patient_ids))} bệnh nhân, phân bố: {dict(zip(*np.unique(y, return_counts=True)))}")
+    return X, y, patient_ids
 
 
-def convert_to_tflite(model, output_path):
+def convert_to_tflite(model, output_path: str):
     converter = tf.lite.TFLiteConverter.from_keras_model(model)
     converter.optimizations = [tf.lite.Optimize.DEFAULT]
     tflite_bytes = converter.convert()
+
+    size_kb = len(tflite_bytes) / 1024.0
+    if size_kb > MAX_TINY_KB:
+        raise RuntimeError(f"Model {output_path} ({size_kb:.2f} KB) vượt ngưỡng Tiny-CNN {MAX_TINY_KB} KB")
 
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     with open(output_path, "wb") as f:
         f.write(tflite_bytes)
 
-    size_kb = len(tflite_bytes) / 1024
     print(f"  ✓ Đã xuất {output_path} ({size_kb:.2f} KB)")
     return output_path
 
 
 def main():
-    print("=== Huấn luyện & Xuất các mô hình TFLite trên dữ liệu ECG thực tế ===")
-    tf.random.set_seed(42)
-    np.random.seed(42)
+    print("=== Huấn luyện ECG Tiny-CNN trên tập AAMI Inter-patient DS1 (360 Hz) ===")
+    tf.keras.utils.set_random_seed(42)
+    rng = np.random.default_rng(42)
 
-    X, y = load_real_ecg_training_data(max_per_class=6000)
-    X_train, X_val, y_train, y_val = train_test_split(
-        X, y, test_size=0.15, stratify=y, random_state=42
-    )
+    X, y, patient_ids = load_aami_ds1_data()
 
-    classes = np.unique(y_train)
-    weights = np.sqrt(compute_class_weight(class_weight='balanced', classes=classes, y=y_train))
+    sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)
+    train_idx, val_idx = next(sgkf.split(X, y, groups=patient_ids))
+    X_tr, y_tr = X[train_idx], y[train_idx]
+    X_val, y_val = X[val_idx], y[val_idx]
+
+    overlap = set(patient_ids[train_idx]) & set(patient_ids[val_idx])
+    assert len(overlap) == 0, f"Phát hiện rò rỉ bệnh nhân: {overlap}"
+    print(f"  ✓ Train: {len(X_tr)} mẫu ({len(np.unique(patient_ids[train_idx]))} BN) | Val: {len(X_val)} mẫu ({len(np.unique(patient_ids[val_idx]))} BN)")
+
+    # Ghép dữ liệu gốc + dữ liệu tăng cường (jitter ±6 mẫu + scale + nhiễu EMG nhẹ)
+    X_aug, y_aug = augment_beats(X_tr, y_tr, rng=rng, max_shift=6)
+    X_tr_full = np.concatenate([X_tr, X_aug], axis=0)
+    y_tr_full = np.concatenate([y_tr, y_aug], axis=0)
+    perm = rng.permutation(len(X_tr_full))
+    X_tr_full, y_tr_full = X_tr_full[perm], y_tr_full[perm]
+
+    classes = np.unique(y_tr)
+    weights = np.sqrt(compute_class_weight(class_weight='balanced', classes=classes, y=y_tr))
     class_weights = dict(zip(classes, weights))
 
-    # 1. Heart Rate 1D-CNN
-    print("\n1. Huấn luyện mô hình Heart Rate 1D-CNN...")
-    hr_model = build_heart_rate_model()
-    hr_model.compile(
-        optimizer=tf.keras.optimizers.Adam(learning_rate=1e-3),
-        loss='sparse_categorical_crossentropy',
-        metrics=['accuracy']
-    )
-    hr_callbacks = [
-        tf.keras.callbacks.EarlyStopping(
-            monitor='val_loss', patience=4, restore_best_weights=True
-        )
-    ]
-    hr_hist = hr_model.fit(
-        X_train, y_train,
-        validation_data=(X_val, y_val),
-        epochs=10,
-        batch_size=128,
-        class_weight=class_weights,
-        callbacks=hr_callbacks,
-        verbose=1
-    )
-    print(f"  -> Heart Rate 1D-CNN Val Accuracy: {max(hr_hist.history['val_accuracy']) * 100:.2f}%")
-
-    hr_tflite_path = "ai_pipeline/heart_rate_cnn.tflite"
-    convert_to_tflite(hr_model, hr_tflite_path)
-
-    # 2. ECG Tiny-CNN
-    print("\n2. Huấn luyện mô hình ECG Tiny-CNN...")
-    tiny_model = build_tiny_ecg_model()
+    tiny_model = build_tiny_ecg_model(input_shape=(WINDOW_SIZE, 1), num_classes=5)
     tiny_model.compile(
         optimizer=tf.keras.optimizers.Adam(learning_rate=1.5e-3),
         loss='sparse_categorical_crossentropy',
         metrics=['accuracy']
     )
-    tiny_callbacks = [
-        tf.keras.callbacks.EarlyStopping(
-            monitor='val_loss', patience=4, restore_best_weights=True
-        )
+    callbacks = [
+        tf.keras.callbacks.EarlyStopping(monitor='val_loss', patience=5, restore_best_weights=True, verbose=1),
+        tf.keras.callbacks.ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=2, min_lr=1e-5, verbose=1)
     ]
-    tiny_hist = tiny_model.fit(
-        X_train, y_train,
+    hist = tiny_model.fit(
+        X_tr_full, y_tr_full,
         validation_data=(X_val, y_val),
-        epochs=10,
+        epochs=18,
         batch_size=128,
         class_weight=class_weights,
-        callbacks=tiny_callbacks,
+        callbacks=callbacks,
         verbose=1
     )
-    print(f"  -> ECG Tiny-CNN Val Accuracy: {max(tiny_hist.history['val_accuracy']) * 100:.2f}%")
+    print(f"  -> ECG Tiny-CNN Best Val Accuracy: {max(hist.history['val_accuracy']) * 100:.2f}%")
 
     tiny_tflite_path = "ai_pipeline/ecg_tiny_cnn.tflite"
     convert_to_tflite(tiny_model, tiny_tflite_path)
 
-    # 3. Đồng bộ mô hình vào assets của mobile_app và wear_os
-    mobile_assets_dir = "mobile_app/src/main/assets/models"
-    os.makedirs(mobile_assets_dir, exist_ok=True)
-
-    wear_assets_dir = "wear_os/src/main/assets"
-    os.makedirs(wear_assets_dir, exist_ok=True)
-
-    models_to_copy = [
-        ("ai_pipeline/ecg_1d_cnn.tflite", "ecg_1d_cnn.tflite"),
-        (hr_tflite_path, "heart_rate_cnn.tflite"),
-        (tiny_tflite_path, "ecg_tiny_cnn.tflite")
-    ]
-
-    print("\n3. Đồng bộ models vào assets của mobile_app và wear_os:")
-    for src, fname in models_to_copy:
-        if os.path.exists(src):
-            dst_mobile = os.path.join(mobile_assets_dir, fname)
-            shutil.copy2(src, dst_mobile)
-            print(f"  ✓ Mobile App: {dst_mobile} ({os.path.getsize(dst_mobile)/1024:.2f} KB)")
-
-            dst_wear = os.path.join(wear_assets_dir, fname)
-            shutil.copy2(src, dst_wear)
-            print(f"  ✓ Wear OS   : {dst_wear} ({os.path.getsize(dst_wear)/1024:.2f} KB)")
-        else:
-            print(f"  ⚠️ Không tìm thấy {src}")
-
-    print("\nHoàn tất huấn luyện và đóng gói các mô hình AI!")
+    for dst in ("mobile_app/src/main/assets/models/ecg_tiny_cnn.tflite", "wear_os/src/main/assets/ecg_tiny_cnn.tflite"):
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(tiny_tflite_path, dst)
+        print(f"  ✓ Đã đồng bộ: {dst} ({os.path.getsize(dst) / 1024:.2f} KB)")
 
 
 if __name__ == "__main__":
