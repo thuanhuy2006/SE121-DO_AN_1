@@ -105,6 +105,7 @@ class HeartRateSensorManager(private val context: Context) :
     private val heartRateSensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_HEART_RATE)
     @Volatile
     private var lastPpgBpm: Int = 0
+    private val quickHrSamples = mutableListOf<Int>()
 
     @Suppress("DEPRECATION")
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -452,6 +453,7 @@ class HeartRateSensorManager(private val context: Context) :
     fun enterChargingMode() {
         isCharging = true
         stopSamsungEcgTracker()
+        unregisterQuickHeartRateSensor()
         pauseBackgroundJobs()
         _heartRateData.value = _heartRateData.value.copy(
             bpm = 0,
@@ -730,6 +732,7 @@ class HeartRateSensorManager(private val context: Context) :
 
     fun stopListening() {
         stopSamsungEcgTracker()
+        unregisterQuickHeartRateSensor()
 
         try {
             sensorManager?.unregisterListener(this)
@@ -846,9 +849,12 @@ class HeartRateSensorManager(private val context: Context) :
         offBodySensor?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
         }
-        heartRateSensor?.let {
-            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
-        }
+    }
+
+    private fun unregisterQuickHeartRateSensor() {
+        try {
+            heartRateSensor?.let { sensorManager?.unregisterListener(this, it) }
+        } catch (_: Exception) {}
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
@@ -892,9 +898,12 @@ class HeartRateSensorManager(private val context: Context) :
                 return
             }
             val rawBpm = event.values.firstOrNull()?.toInt() ?: 0
-            if (rawBpm > 30) {
+            if (rawBpm in 35..220) {
                 lastPpgBpm = rawBpm
                 if (_heartRateData.value.activeModelId == "quick_heart_rate" && _heartRateData.value.isSessionActive) {
+                    synchronized(quickHrSamples) {
+                        quickHrSamples.add(rawBpm)
+                    }
                     _heartRateData.update { it.copy(bpm = rawBpm) }
                 }
             }
@@ -1446,13 +1455,17 @@ class HeartRateSensorManager(private val context: Context) :
         inferenceJob?.cancel()
         inferenceJob = null
         signalProcessor.reset()
+        synchronized(quickHrSamples) {
+            quickHrSamples.clear()
+        }
+        lastPpgBpm = 0
 
         heartRateSensor?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST)
         }
 
         val targetSeconds = 5
-        val initialBpm = if (lastPpgBpm > 30) lastPpgBpm else if (simulated) 75 else 0
+        val initialBpm = if (simulated) 75 else 0
 
         _heartRateData.update {
             it.copy(
@@ -1493,6 +1506,7 @@ class HeartRateSensorManager(private val context: Context) :
                 tick++
 
                 if (!simulated && _heartRateData.value.isOffBody) {
+                    unregisterQuickHeartRateSensor()
                     _heartRateData.update {
                         it.copy(
                             isMeasuring = false,
@@ -1530,7 +1544,16 @@ class HeartRateSensorManager(private val context: Context) :
     }
 
     private fun onQuickHeartRateFinished(simulated: Boolean) {
-        if (!simulated && lastPpgBpm <= 30) {
+        unregisterQuickHeartRateSensor()
+        val samplesCopy = synchronized(quickHrSamples) { quickHrSamples.toList() }
+        val medianBpm = if (samplesCopy.isNotEmpty()) {
+            val sorted = samplesCopy.sorted()
+            sorted[sorted.size / 2]
+        } else {
+            lastPpgBpm
+        }
+
+        if (!simulated && medianBpm <= 30) {
             _heartRateData.update {
                 it.copy(
                     isMeasuring = false,
@@ -1546,7 +1569,7 @@ class HeartRateSensorManager(private val context: Context) :
             return
         }
 
-        val finalBpm = if (lastPpgBpm > 30) lastPpgBpm else if (simulated) 74 else 75
+        val finalBpm = if (medianBpm > 30) medianBpm else if (simulated) 74 else 75
         val classId = when {
             finalBpm < 60 -> 0 // Thấp
             finalBpm <= 100 -> 1 // Vừa / Bình thường
@@ -1563,22 +1586,16 @@ class HeartRateSensorManager(private val context: Context) :
             val t = idx.toFloat() / 25f
             (0.5f + 0.35f * (kotlin.math.sin(t) + 0.3f * kotlin.math.sin(2f * t - 0.7f))).coerceIn(0.12f, 0.92f)
         }
-        val modelRes = try { classifier.classify(beat200) } catch (_: Exception) { null }
 
         val finalResult = EcgClassificationResult(
             classId = classId,
-            aamiClass = if (isNormal) "N" else "BPM",
+            aamiClass = "HR",
             label = label,
-            confidence = modelRes?.confidence?.takeIf { it > 50f } ?: 98.2f,
-            latencyMs = modelRes?.latencyMs?.takeIf { it > 0 } ?: 6L,
+            confidence = 0f,
+            latencyMs = 0L,
             isNormal = isNormal,
-            probabilities = floatArrayOf(
-                if (classId == 0) 0.95f else 0.02f,
-                if (classId == 1) 0.95f else 0.02f,
-                if (classId == 2) 0.95f else 0.02f,
-                0f, 0f
-            ),
-            simpleDescription = "Nhịp tim đo được: $finalBpm BPM từ cảm biến quang học PPG đáy đồng hồ.",
+            probabilities = floatArrayOf(0f, 0f, 0f, 0f, 0f),
+            simpleDescription = "Nhịp tim trung vị 5s: $finalBpm BPM từ cảm biến quang học PPG đáy đồng hồ.",
             adviceText = when (classId) {
                 0 -> "Nhịp tim dưới 60 BPM. Nếu bạn cảm thấy mệt mỏi hoặc chóng mặt, hãy nghỉ ngơi và theo dõi thêm."
                 1 -> "Nhịp tim của bạn nằm trong dải sinh lý bình thường khi nghỉ ngơi (60 - 100 BPM)."

@@ -1093,10 +1093,16 @@ class WearableDataReceiver(private val context: Context) :
                     delay(100)
                 }
 
-                // 2. Nếu sau 2s mà Watch chưa phản hồi thành công (model tùy biến chưa có trên Watch), tiến hành truyền file OTA
+                // 2. Nếu sau 2s mà Watch chưa phản hồi thành công (model tùy biến chưa có trên Watch), chỉ truyền OTA khi có fileName
                 if (_modelTransferState.value !is com.example.mobile_app.data.ModelTransferState.Success) {
-                    addLog("Model chưa có sẵn trên Watch, bắt đầu truyền tải file qua Bluetooth OTA...")
-                    performOtaFileTransfer(modelItem)
+                    if (modelItem.fileName.isBlank()) {
+                        val timeoutErr = "Không nhận được phản hồi chuyển sang ${modelItem.name} từ Galaxy Watch."
+                        addLog(timeoutErr)
+                        _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error(modelItem.name, timeoutErr)
+                    } else {
+                        addLog("Model chưa có sẵn trên Watch, bắt đầu truyền tải file qua Bluetooth OTA...")
+                        performOtaFileTransfer(modelItem)
+                    }
                 }
             } catch (e: Exception) {
                 val err = "Lỗi nạp mô hình: ${e.localizedMessage ?: e.message}"

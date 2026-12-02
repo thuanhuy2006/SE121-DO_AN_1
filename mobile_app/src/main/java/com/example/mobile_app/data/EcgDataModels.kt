@@ -201,9 +201,9 @@ val DEFAULT_AI_MODELS = listOf(
     ),
     AiModelItem(
         id = "quick_heart_rate",
-        name = "Đo nhịp tim",
-        function = "Đo nhịp tim",
-        fileName = "quick_heart_rate.tflite",
+        name = "Đo nhịp tim nhanh (PPG 5s)",
+        function = "Đo nhịp tim nhanh 5 giây bằng cảm biến quang học PPG",
+        fileName = "",
         isDefault = false
     )
 )
