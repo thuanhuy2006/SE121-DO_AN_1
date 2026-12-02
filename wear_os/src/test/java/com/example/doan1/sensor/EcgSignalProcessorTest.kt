@@ -172,4 +172,85 @@ class EcgSignalProcessorTest {
         val sdnn = features!![1]
         assertTrue("SDNN phải nhỏ hơn 50ms khi chỉ có nhiễu cơ tay (thực tế: $sdnn)", sdnn < 50.0f)
     }
+
+    private fun feedSyntheticCycle500Hz(processor: EcgSignalProcessor, cycleSamples: Int, rPeakStart: Int = 35) {
+        val rEnd = rPeakStart + 12
+        val sStart = rEnd + 1
+        val sEnd = sStart + 8
+        val tStart = (cycleSamples * 0.38).toInt().coerceAtLeast(sEnd + 15)
+        val tEnd = (tStart + (cycleSamples * 0.16).toInt()).coerceAtMost(cycleSamples - 5)
+
+        for (idx in 0 until cycleSamples) {
+            val mv = when {
+                idx in 10 until rPeakStart.coerceAtMost(24) ->
+                    0.08f * kotlin.math.sin((idx - 10).toDouble() / 14.0 * Math.PI).toFloat()
+                idx in rPeakStart..rEnd ->
+                    0.78f * kotlin.math.sin((idx - rPeakStart).toDouble() / 12.0 * Math.PI).toFloat()
+                idx in sStart..sEnd ->
+                    -0.20f * kotlin.math.sin((idx - sStart).toDouble() / 8.0 * Math.PI).toFloat()
+                idx in tStart..tEnd ->
+                    0.16f * kotlin.math.sin((idx - tStart).toDouble() / (tEnd - tStart).coerceAtLeast(1) * Math.PI).toFloat()
+                else -> 0.0f
+            }
+            processor.processSample(mv)
+        }
+    }
+
+    @Test
+    fun testTachycardia165BpmNotFilteredOut() {
+        val processor = EcgSignalProcessor()
+        // 165 BPM ~ 364 ms RR = 182 mẫu ở 500 Hz
+        repeat(24) {
+            feedSyntheticCycle500Hz(processor, cycleSamples = 182, rPeakStart = 25)
+        }
+        val intervals = processor.getSessionRrIntervals()
+        val avgBpm = processor.getSessionAverageBpm()
+        assertTrue("Số R-R ở 165 BPM phải >= 15 (thực tế: ${intervals.size})", intervals.size >= 15)
+        assertTrue("BPM trung bình phải trong 155..175 BPM (thực tế: $avgBpm)", avgBpm in 155..175)
+    }
+
+    @Test
+    fun testBradycardia45BpmAcceptedWithinBounds() {
+        val processor = EcgSignalProcessor()
+        // 45 BPM ~ 1334 ms RR = 667 mẫu ở 500 Hz
+        repeat(18) {
+            feedSyntheticCycle500Hz(processor, cycleSamples = 667, rPeakStart = 50)
+        }
+        val intervals = processor.getSessionRrIntervals()
+        val avgBpm = processor.getSessionAverageBpm()
+        assertTrue("Số R-R ở 45 BPM phải >= 14 (thực tế: ${intervals.size})", intervals.size >= 14)
+        assertTrue("BPM trung bình phải trong 42..48 BPM (thực tế: $avgBpm)", avgBpm in 42..48)
+    }
+
+    @Test
+    fun testPrematurePvcShortRrNotDroppedAndPeakCenteredAt90() {
+        val processor = EcgSignalProcessor()
+        val segmentedBeats = mutableListOf<FloatArray>()
+        processor.onBeatSegmented = { segmentedBeats.add(it) }
+
+        // 10 nhịp xoang ổn định 75 BPM (800 ms = 400 mẫu @ 500 Hz)
+        repeat(10) {
+            feedSyntheticCycle500Hz(processor, cycleSamples = 400, rPeakStart = 50)
+        }
+        // Nhịp ngoại tâm thu thất (PVC) đến sớm sau 360 ms (180 mẫu @ 500 Hz, < 0.6 * 800 ms) + khoảng nghỉ bù 620 mẫu
+        feedSyntheticCycle500Hz(processor, cycleSamples = 180, rPeakStart = 25)
+        feedSyntheticCycle500Hz(processor, cycleSamples = 620, rPeakStart = 50)
+        // Tiếp thêm vài nhịp ổn định để pending peak kịp đủ POST_R_SAMPLES = 110
+        repeat(4) {
+            feedSyntheticCycle500Hz(processor, cycleSamples = 400, rPeakStart = 50)
+        }
+
+        val intervals = processor.getSessionRrIntervals()
+        assertTrue(
+            "Khoảng R-R sớm (330..430 ms) của PVC không được phép bị drop! RRs=$intervals",
+            intervals.any { it in 330L..430L }
+        )
+
+        assertTrue("Phải cắt được ít nhất 8 nhịp 200 điểm", segmentedBeats.size >= 8)
+        for (beat in segmentedBeats.drop(1)) {
+            assertEquals(200, beat.size)
+            val maxIdx = beat.indices.maxByOrNull { beat[it] } ?: -1
+            assertTrue("Đỉnh R của cửa sổ 200 điểm phải nằm gần index 90 (thực tế: $maxIdx)", maxIdx in 86..94)
+        }
+    }
 }

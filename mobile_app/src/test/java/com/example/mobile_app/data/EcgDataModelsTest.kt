@@ -64,4 +64,20 @@ class EcgDataModelsTest {
         assertTrue(recordWithSymptoms.symptoms.contains("Đánh trống ngực"))
         assertTrue(recordWithSymptoms.symptoms.contains("Mệt mỏi"))
     }
+
+    @Test
+    fun testFriendlyDiagnosisAfibAndHeartRateBounds() {
+        val (afTitle, afDesc) = getFriendlyDiagnosis("AF", "Nghi ngờ Rung nhĩ")
+        assertTrue(afTitle.contains("Rung nhĩ"))
+        assertTrue(afDesc.contains("tham khảo"))
+
+        val (slowTitle, _) = getFriendlyDiagnosis("N", "Nhịp tim chậm")
+        assertTrue(slowTitle.contains("chậm"))
+
+        val (fastTitle, _) = getFriendlyDiagnosis("N", "Nhịp tim nhanh")
+        assertTrue(fastTitle.contains("nhanh"))
+
+        val (normalTitle, _) = getFriendlyDiagnosis("N", "Nhịp xoang bình thường")
+        assertTrue(normalTitle.contains("Nhịp xoang"))
+    }
 }

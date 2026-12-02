@@ -8,6 +8,7 @@ Chạy từ thư mục gốc repo:
     python -m unittest ai_pipeline/test_filter.py -v
 """
 
+import hashlib
 import os
 import re
 import sys
@@ -22,7 +23,12 @@ if hasattr(sys.stdout, 'reconfigure'):
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, THIS_DIR)
 
+from afib_features import extract_rr_features  # noqa: E402
 from preprocess import filter_ecg, filter_ecg_causal, normalize_signal, resample_to_length  # noqa: E402
+
+REPO_ROOT = os.path.abspath(os.path.join(THIS_DIR, ".."))
+WEAR_ASSETS_DIR = os.path.join(REPO_ROOT, "wear_os", "src", "main", "assets")
+MOBILE_ASSETS_DIR = os.path.join(REPO_ROOT, "mobile_app", "src", "main", "assets", "models")
 
 FS = 360
 KOTLIN_PROCESSOR = os.path.join(
@@ -133,6 +139,96 @@ class TestKotlinSync(unittest.TestCase):
         kt_post = int(re.search(r"POST_R_SAMPLES\s*=\s*(\d+)", self.kt).group(1))
         self.assertEqual((kt_pre, kt_post), (py_pre, py_post))
         self.assertEqual(kt_pre + kt_post, 200)
+
+
+class TestAfibFeaturesGolden(unittest.TestCase):
+    """Kiểm tra parity công thức 12 đặc trưng AFib và dải lọc R-R [330, 2000] ms."""
+
+    GOLDEN_RR_MS = [820, 790, 845, 810, 780, 860, 805, 830, 795, 850, 815, 785, 840, 800, 825, 810, 795, 835]
+    GOLDEN_EXPECTED = [
+        816.11108398,
+        22.88592148,
+        41.85057449,
+        0.02804266,
+        0.05128049,
+        0.29411766,
+        29.58624649,
+        13.12192249,
+        2.25471902,
+        0.0,
+        0.8125,
+        0.98692572,
+    ]
+
+    def test_golden_12_features(self):
+        feats = extract_rr_features(self.GOLDEN_RR_MS)
+        self.assertIsNotNone(feats)
+        self.assertEqual(len(feats), 12)
+        np.testing.assert_allclose(feats, self.GOLDEN_EXPECTED, atol=1e-4)
+
+    def test_physiological_rr_filtering_330_2000(self):
+        # Chứa nhiễu <330ms và >2000ms bên cạnh đủ 18 nhịp hợp lệ
+        dirty_rr = [200, 329] + self.GOLDEN_RR_MS + [2001, 2500]
+        feats = extract_rr_features(dirty_rr)
+        self.assertIsNotNone(feats)
+        np.testing.assert_allclose(feats, self.GOLDEN_EXPECTED, atol=1e-4)
+
+        # Dưới 15 khoảng R-R hợp lệ phải trả về None
+        self.assertIsNone(extract_rr_features(self.GOLDEN_RR_MS[:14]))
+
+
+class TestTfliteAssetsContract(unittest.TestCase):
+    """Kiểm tra kích thước <= 2 MB, đồng bộ SHA-256 Watch == Mobile, I/O shape và smoke test .tflite."""
+
+    ACTIVE_MODELS = ("ecg_1d_cnn.tflite", "ecg_tiny_cnn.tflite", "afib_rr.tflite")
+
+    @staticmethod
+    def _sha256(path: str) -> str:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+
+    def test_assets_exist_size_and_sha256_match(self):
+        for name in self.ACTIVE_MODELS:
+            w_path = os.path.join(WEAR_ASSETS_DIR, name)
+            m_path = os.path.join(MOBILE_ASSETS_DIR, name)
+            self.assertTrue(os.path.exists(w_path), f"Thiếu {w_path}")
+            self.assertTrue(os.path.exists(m_path), f"Thiếu {m_path}")
+            self.assertLessEqual(os.path.getsize(w_path), 2048 * 1024, f"{name} vượt quá 2048 KB")
+            self.assertEqual(self._sha256(w_path), self._sha256(m_path), f"SHA-256 lệch ở {name}")
+
+    def test_tflite_shapes_and_smoke_inference(self):
+        import tensorflow as tf
+
+        idx = np.arange(200, dtype=np.float32)
+        diff = idx - 90.0
+        beat = (
+            0.08 * np.exp(-((diff + 45.0) ** 2) / 180.0)
+            + 0.88 * np.exp(-(diff ** 2) / 36.0)
+            - 0.14 * np.exp(-((diff + 12.0) ** 2) / 22.0)
+            - 0.18 * np.exp(-((diff - 12.0) ** 2) / 32.0)
+            + 0.28 * np.exp(-((diff - 62.0) ** 2) / 280.0)
+        )
+        beat = ((beat - beat.min()) / (beat.max() - beat.min())).astype(np.float32)
+        x_cnn = beat.reshape(1, 200, 1)
+
+        for cnn_name in ("ecg_1d_cnn.tflite", "ecg_tiny_cnn.tflite"):
+            interp = tf.lite.Interpreter(model_path=os.path.join(WEAR_ASSETS_DIR, cnn_name))
+            interp.allocate_tensors()
+            in_det = interp.get_input_details()[0]
+            out_det = interp.get_output_details()[0]
+            self.assertEqual(tuple(in_det["shape"]), (1, 200, 1))
+            self.assertEqual(tuple(out_det["shape"]), (1, 5))
+            interp.set_tensor(in_det["index"], x_cnn)
+            interp.invoke()
+            probs = interp.get_tensor(out_det["index"])[0]
+            self.assertEqual(int(np.argmax(probs)), 0, f"{cnn_name} không phân loại nhịp xoang giả lập về Class N (probs={probs})")
+
+        afib_interp = tf.lite.Interpreter(model_path=os.path.join(WEAR_ASSETS_DIR, "afib_rr.tflite"))
+        afib_interp.allocate_tensors()
+        a_in = afib_interp.get_input_details()[0]
+        a_out = afib_interp.get_output_details()[0]
+        self.assertEqual(tuple(a_in["shape"]), (1, 12))
+        self.assertEqual(tuple(a_out["shape"]), (1, 2))
 
 
 if __name__ == "__main__":
