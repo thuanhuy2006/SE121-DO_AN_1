@@ -24,7 +24,12 @@ import os
 import sys
 import numpy as np
 import pandas as pd
-from scipy.signal import butter, filtfilt, iirnotch
+
+THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+if THIS_DIR not in sys.path:
+    sys.path.insert(0, THIS_DIR)
+
+from preprocess import filter_ecg_causal
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
@@ -70,22 +75,9 @@ CLASS_NAMES = {
     4: "Q (Không xác định / Khác)"
 }
 
-def butter_bandpass_filter(data, lowcut=0.5, highcut=45.0, fs=360, order=2):
-    nyq = 0.5 * fs
-    low = lowcut / nyq
-    high = highcut / nyq
-    b, a = butter(order, [low, high], btype='band')
-    return filtfilt(b, a, data)
-
-def notch_filter(data, freq=50.0, q=8.0, fs=360):
-    b, a = iirnotch(w0=freq, Q=q, fs=fs)
-    return filtfilt(b, a, data)
-
 def preprocess_ecg(signal: np.ndarray, fs: int = 360) -> np.ndarray:
-    """Áp dụng chuỗi lọc số Notch 50Hz + Bandpass 0.5-45Hz tương thích với Watch."""
-    filtered = notch_filter(signal, freq=50.0, q=8.0, fs=fs)
-    filtered = butter_bandpass_filter(filtered, lowcut=0.5, highcut=45.0, fs=fs, order=2)
-    return filtered
+    """Áp dụng chuỗi lọc số nhân quả Notch 50Hz + Butterworth 0.5-45Hz khớp 1:1 với Watch."""
+    return filter_ecg_causal(signal, fs=fs)
 
 def extract_beats_from_record(record_name: str, cache_dir: str, target_len: int = 200, fs: int = 360):
     """
@@ -104,8 +96,10 @@ def extract_beats_from_record(record_name: str, cache_dir: str, target_len: int 
     record = wfdb.rdrecord(local_record_path)
     annotation = wfdb.rdann(local_record_path, 'atr')
 
-    # Sử dụng kênh MLII (hoặc kênh đầu tiên)
-    signal = record.p_signal[:, 0].astype(np.float32)
+    # Ưu tiên kênh MLII (đạo trình chi dưới-trên chuẩn MIT-BIH), fallback kênh 0
+    sig_names = getattr(record, 'sig_name', None) or []
+    ch_idx = sig_names.index('MLII') if 'MLII' in sig_names else 0
+    signal = record.p_signal[:, ch_idx].astype(np.float32)
 
     # Tiền xử lý DSP
     filtered_signal = preprocess_ecg(signal, fs=fs)

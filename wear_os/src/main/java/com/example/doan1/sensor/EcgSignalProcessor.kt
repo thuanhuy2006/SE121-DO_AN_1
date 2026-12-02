@@ -140,8 +140,7 @@ class EcgSignalProcessor(
     private val sampleHistory = FloatArray(historyCapacity)
     private var historyWritePos = 0
     private var historySize = 0
-    private var samplesSinceLastPeak = -1
-    private var pendingPeakHistoryIndex = -1
+    private val pendingPeaks = ArrayDeque<Int>(4)
     private var latestSegmentedBeat: FloatArray? = null
     private var isSignalQualityGood = true
     private var newBeatReady = false
@@ -214,8 +213,7 @@ class EcgSignalProcessor(
         sampleHistory.fill(0.0f)
         historyWritePos = 0
         historySize = 0
-        samplesSinceLastPeak = -1
-        pendingPeakHistoryIndex = -1
+        pendingPeaks.clear()
         latestSegmentedBeat = null
         isSignalQualityGood = true
         newBeatReady = false
@@ -271,7 +269,7 @@ class EcgSignalProcessor(
             z2_1 = 0.0f
         } else {
             val err = sampleMv - dcOffset
-            val adapt = if (kotlin.math.abs(err) > 2.0f) 0.08f else if (startupSamples < 200) 0.04f else 0.008f
+            val adapt = if (kotlin.math.abs(err) > 2.0f) 0.08f else if (startupSamples < 200) 0.04f else 0.001f
             dcOffset += err * adapt
             if (startupSamples < 200) startupSamples++
         }
@@ -317,7 +315,12 @@ class EcgSignalProcessor(
         if (historySize < historyCapacity) {
             historySize++
         } else {
-            if (pendingPeakHistoryIndex > 0) pendingPeakHistoryIndex--
+            for (i in pendingPeaks.indices) {
+                pendingPeaks[i] = pendingPeaks[i] - 1
+            }
+            while (pendingPeaks.isNotEmpty() && pendingPeaks.first() < 0) {
+                pendingPeaks.removeFirst()
+            }
         }
 
         // 5. Cập nhật khung bao động (Envelope tracking)
@@ -387,13 +390,15 @@ class EcgSignalProcessor(
             detectRPeakPanTompkins(mwi, timestampMs)
         }
 
-        // 8. Khi đã qua đỉnh QRS đủ 110 mẫu (~306 ms ở 360 Hz), trích xuất beat 200 điểm [R-90, R+110)
-        if (samplesSinceLastPeak >= 0) {
-            samplesSinceLastPeak++
-            if (samplesSinceLastPeak >= POST_R_SAMPLES) {
-                segmentBeatAroundPendingPeak()
-                samplesSinceLastPeak = -1
-                pendingPeakHistoryIndex = -1
+        // 8. Khi đã có đủ POST_R_SAMPLES (110 mẫu ~306 ms) sau đỉnh R, trích xuất beat 200 điểm [R-90, R+110)
+        while (pendingPeaks.isNotEmpty()) {
+            val headPeakIdx = pendingPeaks.first()
+            val availablePost = historySize - 1 - headPeakIdx
+            if (availablePost >= POST_R_SAMPLES) {
+                pendingPeaks.removeFirst()
+                segmentBeatAroundPendingPeak(headPeakIdx)
+            } else {
+                break
             }
         }
 
@@ -480,14 +485,20 @@ class EcgSignalProcessor(
 
             // Đảm bảo biên độ lệch tối thiểu của đỉnh QRS
             if (maxDeviation >= minDeviationRequired) {
-                // Nếu đang có 1 đỉnh R trước đó chờ xuất nhịp, xuất ngay lập tức trước khi nhận đỉnh mới
-                if (pendingPeakHistoryIndex >= 0 && samplesSinceLastPeak >= 50) {
-                    segmentBeatAroundPendingPeak()
+                val peakOffset = (historySize - 1 - bestIdx).coerceAtLeast(0)
+                val candidatePeakSampleIndex = totalSamples360Hz - peakOffset
+                val actualSamplesSinceLast = if (lastPeakSampleIndex > 0L) {
+                    candidatePeakSampleIndex - lastPeakSampleIndex
+                } else {
+                    180L
+                }
+                if (lastPeakSampleIndex > 0L && actualSamplesSinceLast < 80L) {
+                    return
                 }
 
-                // Cập nhật nhịp tim BPM tức thời từ khoảng R-R tính theo số mẫu
+                // Cập nhật nhịp tim BPM tức thời từ khoảng R-R theo đỉnh R thực
                 if (lastPeakSampleIndex > 0L) {
-                    val interval = sampleBasedTimeSinceLastMs
+                    val interval = (actualSamplesSinceLast * 1000.0 / 360.0).toLong()
                     // Khoảng RR sinh lý hợp lệ: 400 ms (150 BPM) đến 2000 ms (30 BPM)
                     if (interval in 400..2000) {
                         // Kiểm tra bảo vệ chống Double-Counting:
@@ -523,9 +534,10 @@ class EcgSignalProcessor(
                 runningPeakEnergy = (runningPeakEnergy * 0.85f + clampedMwi * 0.15f).coerceIn(0.008f, 0.06f)
                 lastPeakDeviation = (lastPeakDeviation * 0.80f + maxDeviation * 0.20f).coerceIn(0.08f, 0.60f)
                 lastPeakTimeMs = timestampMs
-                lastPeakSampleIndex = totalSamples360Hz
-                pendingPeakHistoryIndex = bestIdx
-                samplesSinceLastPeak = 0
+                lastPeakSampleIndex = candidatePeakSampleIndex
+                if (pendingPeaks.isEmpty() || bestIdx - pendingPeaks.last() >= 80) {
+                    pendingPeaks.addLast(bestIdx)
+                }
                 flatlineSampleCounter = 0
                 isFlatlineDetected = false
             } else {
@@ -553,11 +565,10 @@ class EcgSignalProcessor(
      * - Tự động phát hiện và ĐẢO HƯỚNG SÓNG nếu sóng R bị âm (Auto-Polarity Inversion).
      * - Chuẩn hóa [0.0, 1.0] thành tensor 200 điểm chuẩn 1D-CNN.
      */
-    private fun segmentBeatAroundPendingPeak() {
-        val peakIdx = pendingPeakHistoryIndex
+    private fun segmentBeatAroundPendingPeak(peakIdx: Int) {
         if (peakIdx < 0 || historySize == 0) return
 
-        // Yêu cầu tối thiểu 60 mẫu (~167 ms) sau đỉnh R để bao trọn phức hợp QRS + đoạn ST
+        // Yêu cầu tối thiểu POST_R_SAMPLES (hoặc >= 60 mẫu) sau đỉnh R để bao trọn phức hợp QRS + đoạn ST + T
         val availablePost = historySize - 1 - peakIdx
         if (availablePost < 60) return
 
@@ -592,10 +603,10 @@ class EcgSignalProcessor(
             return
         }
 
-        // 2. Tự động kiểm tra cực tính: Nếu đỉnh lệch xa nhất là âm (inverted QRS), đảo chiều thành dương
+        // 2. Chỉ đảo cực tính khi sóng R âm áp đảo rõ rệt so với biên độ dương (tránh lật nhầm PVC hai pha)
         val negDev = baseStart - minVal
         val posDev = maxVal - baseStart
-        val isInverted = negDev > posDev && negDev > 0.05f
+        val isInverted = negDev > posDev * 1.15f && negDev > 0.08f
 
         val processedSegment = FloatArray(beatLen)
         var pMin = Float.MAX_VALUE
@@ -624,8 +635,8 @@ class EcgSignalProcessor(
         latestSegmentedBeat = beat200
         newBeatReady = true
 
-        // Kích hoạt callback đẩy nhịp trực tiếp sang HeartRateSensorManager
-        val peakPos = (sessionWaveformBuffer.size - POST_R_SAMPLES).coerceAtLeast(0)
+        // Kích hoạt callback đẩy nhịp trực tiếp sang HeartRateSensorManager với vị trí đỉnh R thực
+        val peakPos = (sessionWaveformBuffer.size - availablePost).coerceAtLeast(0)
         onBeatSegmented?.invoke(beat200)
         onBeatSegmentedWithIndex?.invoke(beat200, peakPos)
     }

@@ -22,7 +22,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, THIS_DIR)
 
-from preprocess import filter_ecg, normalize_signal, resample_to_length  # noqa: E402
+from preprocess import filter_ecg, filter_ecg_causal, normalize_signal, resample_to_length  # noqa: E402
 
 FS = 360
 KOTLIN_PROCESSOR = os.path.join(
@@ -66,6 +66,15 @@ class TestFilterEcg(unittest.TestCase):
     def test_qrs_band_preserved(self):
         x = np.sin(2 * np.pi * 10.0 * self.t)  # 10 Hz nằm trong dải QRS
         y = filter_ecg(x, fs=FS)
+        self.assertGreater(_tone_amplitude(y, 10.0), 0.9)
+
+    def test_causal_filter_attenuates_50hz_and_baseline(self):
+        x = 1.5 + np.sin(2 * np.pi * 0.1 * self.t) + np.sin(2 * np.pi * 50.0 * self.t) + np.sin(2 * np.pi * 10.0 * self.t)
+        y = filter_ecg_causal(x, fs=FS)
+        self.assertEqual(len(y), len(x))
+        self.assertTrue(np.all(np.isfinite(y)))
+        self.assertLess(_tone_amplitude(y, 50.0), 0.05)
+        self.assertLess(_tone_amplitude(y, 0.1), 0.35)
         self.assertGreater(_tone_amplitude(y, 10.0), 0.9)
 
 
