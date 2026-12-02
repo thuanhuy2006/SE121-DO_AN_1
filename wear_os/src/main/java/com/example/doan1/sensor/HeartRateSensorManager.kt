@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -192,6 +193,7 @@ class HeartRateSensorManager(private val context: Context) :
     private var simulationJob: Job? = null
     private var waveformJob: Job? = null
     private var inferenceJob: Job? = null
+    private var beatInferenceJob: Job? = null
     private var watchdogJob: Job? = null
     private var heartbeatJob: Job? = null
     private var sessionJob: Job? = null
@@ -199,7 +201,13 @@ class HeartRateSensorManager(private val context: Context) :
         val beat200: FloatArray,
         val peakSampleIndex: Int
     )
+    data class AnalyzedBeatEntry(
+        val entry: SessionBeatEntry,
+        val result: EcgClassificationResult
+    )
     private val sessionBeats = mutableListOf<SessionBeatEntry>()
+    private val sessionAnalyzedBeats = mutableListOf<AnalyzedBeatEntry>()
+    private val beatInferenceChannel = Channel<SessionBeatEntry>(Channel.BUFFERED)
     private var sessionSampleBeat: FloatArray? = null
     private val lastSessionAbnormalBeats = mutableListOf<JSONObject>()
     private val currentSessionSymptoms = mutableListOf<String>()
@@ -410,13 +418,15 @@ class HeartRateSensorManager(private val context: Context) :
         signalProcessor.onBeatSegmentedWithIndex = { beat200, peakIdx ->
             val hr = _heartRateData.value
             if (hr.isSessionActive && !hr.isSessionCompleted) {
+                val entry = SessionBeatEntry(beat200.clone(), peakIdx)
                 val newCount = synchronized(sessionBeats) {
-                    sessionBeats.add(SessionBeatEntry(beat200.clone(), peakIdx))
+                    sessionBeats.add(entry)
                     if (sessionSampleBeat == null) {
-                        sessionSampleBeat = beat200.clone()
+                        sessionSampleBeat = entry.beat200.clone()
                     }
                     sessionBeats.size
                 }
+                beatInferenceChannel.trySend(entry)
                 _heartRateData.update { it.copy(totalBeatsAnalyzed = newCount) }
             }
         }
@@ -473,9 +483,22 @@ class HeartRateSensorManager(private val context: Context) :
         startListening()
     }
 
+    private fun clearSessionBeatState() {
+        synchronized(sessionBeats) {
+            sessionBeats.clear()
+            sessionAnalyzedBeats.clear()
+            sessionSampleBeat = null
+        }
+        while (beatInferenceChannel.tryReceive().isSuccess) {
+            // drain
+        }
+    }
+
     fun pauseBackgroundJobs() {
         inferenceJob?.cancel()
         inferenceJob = null
+        beatInferenceJob?.cancel()
+        beatInferenceJob = null
         waveformJob?.cancel()
         waveformJob = null
         watchdogJob?.cancel()
@@ -506,10 +529,7 @@ class HeartRateSensorManager(private val context: Context) :
 
     fun dismissSessionResult() {
         signalProcessor.reset()
-        synchronized(sessionBeats) {
-            sessionBeats.clear()
-            sessionSampleBeat = null
-        }
+        clearSessionBeatState()
         synchronized(fallbackBuffer) {
             fallbackBuffer.clear()
             repeat(maxPoints) { fallbackBuffer.add(0.5f) }
@@ -590,10 +610,7 @@ class HeartRateSensorManager(private val context: Context) :
     fun dismissFitGuide() {
         signalProcessor.reset()
         signalProcessor.resetFlatline()
-        synchronized(sessionBeats) {
-            sessionBeats.clear()
-            sessionSampleBeat = null
-        }
+        clearSessionBeatState()
         _heartRateData.value = _heartRateData.value.copy(
             isPoorFitOrFlatline = false,
             isSessionCompleted = false,
@@ -746,6 +763,9 @@ class HeartRateSensorManager(private val context: Context) :
 
         inferenceJob?.cancel()
         inferenceJob = null
+
+        beatInferenceJob?.cancel()
+        beatInferenceJob = null
 
         watchdogJob?.cancel()
         watchdogJob = null
@@ -1206,7 +1226,7 @@ class HeartRateSensorManager(private val context: Context) :
         simulationJob?.cancel()
         simulationJob = null
         signalProcessor.reset()
-        classifier.resetConsensus()
+        clearSessionBeatState()
         synchronized(fallbackBuffer) {
             fallbackBuffer.clear()
             repeat(maxPoints) { fallbackBuffer.add(0.5f) }
@@ -1331,6 +1351,22 @@ class HeartRateSensorManager(private val context: Context) :
     }
 
     private fun startInferenceLoop() {
+        beatInferenceJob?.cancel()
+        beatInferenceJob = scope.launch(Dispatchers.Default) {
+            for (entry in beatInferenceChannel) {
+                if (!isActive) break
+                val hr = _heartRateData.value
+                if (hr.activeModelId == "quick_heart_rate" || !hr.isSessionActive) continue
+                val res = classifier.classifySingleBeat(entry.beat200)
+                synchronized(sessionBeats) {
+                    sessionAnalyzedBeats.add(AnalyzedBeatEntry(entry, res))
+                }
+                if (!res.isNormal) {
+                    _classificationResult.value = res
+                }
+            }
+        }
+
         inferenceJob?.cancel()
         inferenceJob = scope.launch {
             while (isActive) {
@@ -1360,32 +1396,36 @@ class HeartRateSensorManager(private val context: Context) :
                 if (isBioActive) {
                     val currentBeatCount = synchronized(sessionBeats) { sessionBeats.size }
                     if (hrData.isSessionActive && !hrData.isSessionCompleted) {
+                        val lastAnalyzed = synchronized(sessionBeats) { sessionAnalyzedBeats.lastOrNull() }
                         val statusText = if (currentBeatCount > 0) {
                             "Đang thu thập: ${hrData.sessionElapsedSeconds}/30s ($currentBeatCount nhịp)"
                         } else {
                             "Đang ổn định tín hiệu (${hrData.sessionElapsedSeconds}/30s)..."
                         }
-                        _classificationResult.value = EcgClassificationResult(
-                            classId = 0,
-                            aamiClass = "N",
-                            label = statusText,
-                            confidence = 0f,
-                            latencyMs = 0L,
-                            isNormal = true
-                        )
+                        if (lastAnalyzed == null || lastAnalyzed.result.isNormal) {
+                            _classificationResult.value = EcgClassificationResult(
+                                classId = 0,
+                                aamiClass = "N",
+                                label = statusText,
+                                confidence = 0f,
+                                latencyMs = lastAnalyzed?.result?.latencyMs ?: 0L,
+                                isNormal = true
+                            )
+                        }
                     }
                 } else if (hrData.isSimulated) {
                     if (hrData.isSessionActive && !hrData.isSessionCompleted) {
                         simBeatCounter++
                         val isPvc = (simBeatCounter % 14 == 0)
-                        val beatWindow = generateAlignedBeatWindow(forcePvc = isPvc)
+                        val entry = SessionBeatEntry(generateAlignedBeatWindow(forcePvc = isPvc), simBeatCounter * 308)
                         val newCount = synchronized(sessionBeats) {
-                            sessionBeats.add(SessionBeatEntry(beatWindow.clone(), simBeatCounter * 308))
+                            sessionBeats.add(entry)
                             if (sessionSampleBeat == null) {
-                                sessionSampleBeat = beatWindow.clone()
+                                sessionSampleBeat = entry.beat200.clone()
                             }
                             sessionBeats.size
                         }
+                        beatInferenceChannel.trySend(entry)
                         _heartRateData.update { it.copy(totalBeatsAnalyzed = newCount, bpm = 72) }
                         _classificationResult.value = EcgClassificationResult(
                             classId = 0,
@@ -1471,6 +1511,8 @@ class HeartRateSensorManager(private val context: Context) :
         simulationJob = null
         inferenceJob?.cancel()
         inferenceJob = null
+        beatInferenceJob?.cancel()
+        beatInferenceJob = null
         signalProcessor.reset()
         synchronized(quickHrSamples) {
             quickHrSamples.clear()
@@ -1676,11 +1718,7 @@ class HeartRateSensorManager(private val context: Context) :
         }
         sessionJob?.cancel()
         sessionJob = null
-        synchronized(sessionBeats) {
-            sessionBeats.clear()
-            sessionSampleBeat = null
-        }
-        classifier.resetConsensus()
+        clearSessionBeatState()
         signalProcessor.reset()
         signalProcessor.startSessionWaveformRecording()
         lastSessionAbnormalBeats.clear()
@@ -1793,10 +1831,7 @@ class HeartRateSensorManager(private val context: Context) :
     fun resetSessionTimer(reason: String = "Đặt lại bộ đếm") {
         sessionJob?.cancel()
         sessionJob = null
-        synchronized(sessionBeats) {
-            sessionBeats.clear()
-            sessionSampleBeat = null
-        }
+        clearSessionBeatState()
         signalProcessor.reset()
         val current = _heartRateData.value
         val isQuick = current.activeModelId == "quick_heart_rate"
@@ -1837,8 +1872,25 @@ class HeartRateSensorManager(private val context: Context) :
 
     private fun onSessionFinished() {
         signalProcessor.stopSessionWaveformRecording()
-        val beatsToAnalyze = synchronized(sessionBeats) { sessionBeats.toList() }
-        var totalBeats = beatsToAnalyze.size
+        beatInferenceJob?.cancel()
+        beatInferenceJob = null
+        while (beatInferenceChannel.tryReceive().isSuccess) {
+            // Dọn hàng đợi, các nhịp còn thiếu sẽ được lấy theo sessionBeats
+        }
+
+        val (allBeats, alreadyAnalyzed) = synchronized(sessionBeats) {
+            sessionBeats.toList() to sessionAnalyzedBeats.toList()
+        }
+        val analyzedList = ArrayList<AnalyzedBeatEntry>(allBeats.size)
+        analyzedList.addAll(alreadyAnalyzed)
+        if (analyzedList.size < allBeats.size) {
+            for (i in analyzedList.size until allBeats.size) {
+                val entry = allBeats[i]
+                analyzedList.add(AnalyzedBeatEntry(entry, classifier.classifySingleBeat(entry.beat200)))
+            }
+        }
+
+        var totalBeats = analyzedList.size
         lastSessionAbnormalBeats.clear()
         synchronized(currentSessionSymptoms) { currentSessionSymptoms.clear() }
 
@@ -1848,9 +1900,9 @@ class HeartRateSensorManager(private val context: Context) :
         var confSum = 0f
 
         if (totalBeats > 0) {
-            classifier.resetConsensus()
-            for (entry in beatsToAnalyze) {
-                val res = classifier.classifySingleBeat(entry.beat200)
+            for (analyzed in analyzedList) {
+                val entry = analyzed.entry
+                val res = analyzed.result
                 val cid = res.classId.coerceIn(0, 4)
                 classCounts[cid]++
                 for (i in 0 until 5) {
@@ -1876,7 +1928,6 @@ class HeartRateSensorManager(private val context: Context) :
                 }
             }
         } else if (_heartRateData.value.isSimulated) {
-            classifier.resetConsensus()
             repeat(35) { idx ->
                 val isPvc = (idx % 14 == 0)
                 val beat = generateAlignedBeatWindow(forcePvc = isPvc)

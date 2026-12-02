@@ -98,7 +98,6 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
             interpreter = newInterpreter
             activeModelId = modelId
             activeModelName = modelName
-            resetConsensus()
             return true
         }
     }
@@ -169,7 +168,6 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
                 }
                 activeModelId = "quick_heart_rate"
                 activeModelName = modelName.ifBlank { "Đo nhịp tim nhanh (PPG 5s)" }
-                resetConsensus()
             }
             return true
         }
@@ -227,19 +225,6 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
 
     private val aamiClasses = arrayOf("N", "S", "V", "F", "Q")
 
-    // Bộ đệm lịch sử các nhịp gần nhất để lọc đồng thuận (Temporal Consensus Filter)
-    private val beatHistory = ArrayDeque<Int>(8)
-    private val confidenceHistory = ArrayDeque<Float>(8)
-    private var consecutiveAbnormalCount = 0
-
-    fun resetConsensus() {
-        synchronized(modelLock) {
-            beatHistory.clear()
-            confidenceHistory.clear()
-            consecutiveAbnormalCount = 0
-        }
-    }
-
     private fun uninitializedResult() = EcgClassificationResult(
         classId = 0,
         aamiClass = "N",
@@ -282,73 +267,9 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
         return Triple(probabilities, rawIdx, rawProb)
     }
 
-    fun classify(signalPoints: FloatArray): EcgClassificationResult {
-        synchronized(modelLock) {
-            val tflite = interpreter ?: return uninitializedResult()
-            val (_, latencyMs) = executeInferenceLocked(tflite, signalPoints)
-
-            val (probabilities, rawIdx, rawProb) = readFiveClassArgmaxLocked()
-            val normalProb = probabilities[0]
-
-            // 1. Áp dụng ngưỡng tin cậy phân loại (Confidence Margin)
-            val effectiveIdx = when {
-                rawIdx == 4 && (rawProb < 0.85f || normalProb >= 0.10f) -> 0
-                rawIdx != 0 && (rawProb < 0.70f || normalProb >= 0.25f) -> 0
-                else -> rawIdx
-            }
-
-            // 2. Thêm vào bộ đệm trượt 8 nhịp gần nhất
-            if (beatHistory.size >= 8) beatHistory.removeFirst()
-            beatHistory.addLast(effectiveIdx)
-            if (confidenceHistory.size >= 8) confidenceHistory.removeFirst()
-            confidenceHistory.addLast(rawProb)
-
-            if (effectiveIdx != 0) consecutiveAbnormalCount++ else consecutiveAbnormalCount = 0
-
-            // 3. Đánh giá đồng thuận (Consensus Decision)
-            val abnormalBeats = beatHistory.filter { it != 0 }
-            val hasConsensus = consecutiveAbnormalCount >= 2 || (beatHistory.size >= 5 && abnormalBeats.size >= 3)
-
-            val finalClassId: Int
-            val finalLabel: String
-            val isNormalBeat: Boolean
-
-            if (hasConsensus && abnormalBeats.isNotEmpty()) {
-                val dominantAbnormal = abnormalBeats.groupBy { it }.maxByOrNull { it.value.size }?.key ?: 2
-                finalClassId = dominantAbnormal
-                finalLabel = ecgClassLabels.getOrElse(dominantAbnormal) { "Bất thường" }
-                isNormalBeat = false
-            } else {
-                finalClassId = 0
-                isNormalBeat = true
-                finalLabel = if (rawIdx == 2 && rawProb >= 0.70f) {
-                    "Nhịp xoang (Có 1 ngoại tâm thu đơn lẻ)"
-                } else {
-                    ecgClassLabels[0]
-                }
-            }
-
-            val avgConfidence = if (confidenceHistory.isNotEmpty()) {
-                confidenceHistory.average().toFloat() * 100f
-            } else {
-                rawProb * 100f
-            }
-
-            return EcgClassificationResult(
-                classId = finalClassId,
-                aamiClass = aamiClasses.getOrElse(finalClassId) { "N" },
-                label = finalLabel,
-                confidence = avgConfidence.coerceIn(0f, 99.9f),
-                latencyMs = latencyMs,
-                isNormal = isNormalBeat,
-                probabilities = probabilities
-            )
-        }
-    }
-
     /**
-     * Phân loại độc lập từng nhịp (Single-Beat Stateless Inference) dùng cho tổng hợp cuối phiên 30s,
-     * đảm bảo không làm méo thống kê số lượng nhịp PVC/SVEB bởi bộ lọc trượt 8 nhịp.
+     * Phân loại độc lập từng nhịp (Single-Beat Stateless Inference) dùng cho cả suy luận cuốn chiếu
+     * trong phiên 30s lẫn tổng hợp kết quả cuối phiên.
      */
     fun classifySingleBeat(signalPoints: FloatArray): EcgClassificationResult {
         synchronized(modelLock) {
