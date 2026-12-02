@@ -906,7 +906,8 @@ fun BeatInspectorScreen(
                             else -> accentColor
                         }
                         val displayLabel = if (currentAbnormal != null) {
-                            "[${currentAbnormal.aamiClass}] ${currentAbnormal.label} (${String.format(Locale.US, "%.0f", currentAbnormal.confidence * 100f)}%)"
+                            val pct = if (currentAbnormal.confidence > 1f) currentAbnormal.confidence else currentAbnormal.confidence * 100f
+                            "[${currentAbnormal.aamiClass}] ${currentAbnormal.label} (${String.format(Locale.US, "%.0f", pct)}%)"
                         } else {
                             "Sóng thực tế phiên đo"
                         }

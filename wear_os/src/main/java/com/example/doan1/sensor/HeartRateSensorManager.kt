@@ -1771,11 +1771,9 @@ class HeartRateSensorManager(private val context: Context) :
                         it.copy(
                             sessionElapsedSeconds = it.sessionTargetSeconds,
                             isSessionActive = false,
-                            isSessionCompleted = true,
-                            statusMessage = "Hoàn thành phiên đo!"
+                            statusMessage = "Đang phân tích kết quả..."
                         )
                     }
-                    broadcastMeasurementState()
                     onSessionFinished()
                     break
                 } else {
