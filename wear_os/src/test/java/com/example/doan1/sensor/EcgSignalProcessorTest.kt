@@ -58,13 +58,14 @@ class EcgSignalProcessorTest {
         val processor = EcgSignalProcessor()
         processor.onBeatSegmented = { beats.add(it) }
 
-        // Đưa vào tín hiệu phẳng (phẳng lì 0.0f) trong 3000 mẫu
+        // Đưa vào tín hiệu phẳng (phẳng lì 0.0f) trong 3000 mẫu (500 Hz -> ~2160 mẫu @ 360 Hz > 80 + 1080)
         for (i in 0 until 3000) {
             processor.processSample(0.0f)
         }
 
-        // Tín hiệu phẳng không được kích hoạt nhận diện R-peak giả
+        // Tín hiệu phẳng không được kích hoạt nhận diện R-peak giả và phải kích hoạt cờ flatline sau 3 giây
         assertEquals(0, beats.size)
+        assertTrue("Flatline phải được kích hoạt sau > 3 giây tín hiệu phẳng", processor.isFlatlineDetected())
     }
 
     @Test

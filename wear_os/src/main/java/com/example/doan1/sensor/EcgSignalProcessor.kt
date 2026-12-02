@@ -96,6 +96,9 @@ class EcgSignalProcessor(
     // Khung bao thích nghi (Adaptive Envelope) để theo dõi dải biên độ
     private var envelopeMin = -0.25f
     private var envelopeMax = 0.45f
+    // Khung bao thực (không kẹp sàn) dùng cho bộ phát hiện đồ thị phẳng (Flatline)
+    private var rawEnvelopeMin = 0.0f
+    private var rawEnvelopeMax = 0.0f
 
     // Bộ phát hiện R-Peak Pan-Tompkins tại 360 Hz (Ring buffer nguyên thủy 16 mẫu O(1))
     private var prevFiltered1 = 0.0f
@@ -206,6 +209,8 @@ class EcgSignalProcessor(
 
         envelopeMin = -0.25f
         envelopeMax = 0.45f
+        rawEnvelopeMin = 0.0f
+        rawEnvelopeMax = 0.0f
         sampleHistory.fill(0.0f)
         historyWritePos = 0
         historySize = 0
@@ -344,14 +349,12 @@ class EcgSignalProcessor(
             sqiSampleCounter = 0
         }
 
-        // 5.5. Nhận diện đồ thị phẳng (Flatline):
-        // Khi người dùng chạm nút Home nhưng đồng hồ đeo quá lỏng hoặc da quá khô -> Đồ thị phẳng lì, không có sóng tim
-        // Nhận diện đồ thị phẳng (Flatline trong đúng 3 giây):
-        // Khi người dùng đang đo nhưng da quá khô hoặc mất tiếp xúc -> Đồ thị phẳng lì 1080 mẫu (3.0s ở 360 Hz)
+        // 5.5. Nhận diện đồ thị phẳng (Flatline trong đúng 3 giây):
+        // Dùng rawEnvelope (không kẹp sàn 0.35f) để nhận diện chính xác khi da quá khô hoặc mất tiếp xúc -> 1080 mẫu (3.0s ở 360 Hz)
         if (startupSamples >= 80) {
             val sampleAbs = kotlin.math.abs(filteredMv)
-            val envelopeSpan = envelopeMax - envelopeMin
-            if (sampleAbs < 0.035f && envelopeSpan < 0.075f) {
+            val rawSpan = rawEnvelopeMax - rawEnvelopeMin
+            if (sampleAbs < 0.035f && rawSpan < 0.075f) {
                 flatlineSampleCounter++
                 // 360 mẫu/giây * 3.0 giây = 1080 mẫu liên tục phẳng lì
                 if (flatlineSampleCounter >= 1080) {
@@ -401,6 +404,9 @@ class EcgSignalProcessor(
     }
 
     private fun updateEnvelope(sample: Float) {
+        rawEnvelopeMin = min(rawEnvelopeMin * 0.995f + sample * 0.005f, sample)
+        rawEnvelopeMax = max(rawEnvelopeMax * 0.995f + sample * 0.005f, sample)
+
         envelopeMin = min(envelopeMin * 0.995f + sample * 0.005f, sample)
         envelopeMax = max(envelopeMax * 0.995f + sample * 0.005f, sample)
 
