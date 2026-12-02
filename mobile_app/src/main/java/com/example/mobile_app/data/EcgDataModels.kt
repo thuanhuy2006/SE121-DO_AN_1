@@ -76,7 +76,8 @@ data class EcgSessionRecord(
     val isAfib: Boolean = false,
     val afibProbability: Float = 0.0f,
     val symptoms: List<String> = emptyList(),
-    val activeModelId: String = "ecg_1d_cnn"
+    val activeModelId: String = "ecg_1d_cnn",
+    val waveformSampleRateHz: Int = 180
 )
 
 data class ArrhythmiaEvent(

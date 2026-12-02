@@ -148,6 +148,17 @@ class WearableDataReceiver(private val context: Context) :
             if (savedSessions.isNotEmpty() || savedEvents.isNotEmpty()) {
                 addLog("Đã nạp ${savedSessions.size} báo cáo phiên đo và ${savedEvents.size} sự kiện từ bộ nhớ máy.")
             }
+            EcgStorageManager.sessionsChangedEvent.collect {
+                val latest = storageManager.loadSessions()
+                val cur = _sessionHistory.value
+                if (latest.size != cur.size ||
+                    latest.firstOrNull()?.id != cur.firstOrNull()?.id ||
+                    latest.firstOrNull()?.symptoms != cur.firstOrNull()?.symptoms
+                ) {
+                    _sessionHistory.value = latest
+                    recomputeDailySummary(latest)
+                }
+            }
         }
 
         addLog("Wearable Data Layer (DataClient + Multi-Transport Bridge) đã sẵn sàng.")

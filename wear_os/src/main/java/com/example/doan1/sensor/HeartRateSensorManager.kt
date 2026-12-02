@@ -1019,6 +1019,23 @@ class HeartRateSensorManager(private val context: Context) :
                     val sessionId = ackJson.optString("sessionId", "")
                     if (sessionId.isNotEmpty()) {
                         removePendingOfflineSessionById(sessionId)
+                        val lastJson = lastCompletedSessionJson
+                        if (lastJson != null) {
+                            try {
+                                val lastObj = JSONObject(lastJson)
+                                val lastId = lastObj.optString("id", "")
+                                val lastTs = lastObj.optLong("timestamp", 0L)
+                                if (lastId == sessionId || lastTs.toString() == sessionId || "session_$lastTs" == sessionId) {
+                                    lastCompletedSessionJson = null
+                                }
+                            } catch (_: Exception) {}
+                        }
+                        val tsFromId = sessionId.removePrefix("session_").toLongOrNull()
+                        if (tsFromId != null && tsFromId > 0L) {
+                            try {
+                                dataClient.deleteDataItems(android.net.Uri.parse("wear://*/ecg_session_report/$tsFromId"))
+                            } catch (_: Exception) {}
+                        }
                         _heartRateData.update {
                             it.copy(syncStatusMessage = "✓ Đã nhận ACK: Dữ liệu an toàn trên điện thoại")
                         }
@@ -1846,7 +1863,7 @@ class HeartRateSensorManager(private val context: Context) :
 
                 if (cid != 0) {
                     val beatObj = JSONObject().apply {
-                        put("peakIndex", entry.peakSampleIndex / 2)
+                        put("peakIndex", entry.peakSampleIndex / 3)
                         put("classId", cid)
                         put("aamiClass", res.aamiClass)
                         put("confidence", (kotlin.math.round(res.confidence * 1000f) / 1000f).toDouble())
@@ -1876,7 +1893,7 @@ class HeartRateSensorManager(private val context: Context) :
 
                 if (cid != 0) {
                     val beatObj = JSONObject().apply {
-                        put("peakIndex", idx * 154)
+                        put("peakIndex", idx * 103)
                         put("classId", cid)
                         put("aamiClass", res.aamiClass)
                         put("confidence", (kotlin.math.round(res.confidence * 1000f) / 1000f).toDouble())
@@ -2136,19 +2153,20 @@ class HeartRateSensorManager(private val context: Context) :
                 }
                 put("sampleSnippet", snippetArray)
 
-                val fullWave = signalProcessor.getSessionWaveformDownsampled(step = 2)
+                val fullWave = signalProcessor.getSessionWaveformDownsampled(step = 3)
                 val fullWaveArray = JSONArray()
                 if (fullWave.isNotEmpty()) {
                     for (p in fullWave) {
-                        fullWaveArray.put((kotlin.math.round(p * 1000f) / 1000f).toDouble())
+                        fullWaveArray.put((kotlin.math.round(p * 100f) / 100f).toDouble())
                     }
                 } else if (isSimulated) {
-                    repeat(5400) { idx ->
-                        val phase = (idx % 180) / 180.0
+                    repeat(3600) { idx ->
+                        val phase = (idx % 120) / 120.0
                         val v = 0.5 + 0.3 * kotlin.math.sin(phase * 2 * Math.PI)
-                        fullWaveArray.put((kotlin.math.round(v * 1000.0) / 1000.0))
+                        fullWaveArray.put((kotlin.math.round(v * 100.0) / 100.0))
                     }
                 }
+                put("waveformSampleRateHz", 120)
                 put("fullWaveform", fullWaveArray)
                 put("abnormalBeats", JSONArray(lastSessionAbnormalBeats))
 
@@ -2340,12 +2358,10 @@ class HeartRateSensorManager(private val context: Context) :
                 val pending = synchronized(this@HeartRateSensorManager) {
                     offlinePrefs.getStringSet("pending_sessions", emptySet())?.toSet() ?: emptySet()
                 }
-                val latest = lastCompletedSessionJson
-                val allToSync = if (latest != null) (pending + latest) else pending
-                if (allToSync.isEmpty()) return@launch
+                if (pending.isEmpty()) return@launch
 
                 DatagramSocket().use { udpSocket ->
-                    for (sessionJson in allToSync) {
+                    for (sessionJson in pending) {
                         val bytes = sessionJson.toByteArray(Charsets.UTF_8)
                         if (bytes.size < 60000) {
                             val pkt = DatagramPacket(bytes, bytes.size, phoneAddress, 48951)
@@ -2423,9 +2439,7 @@ class HeartRateSensorManager(private val context: Context) :
             val pending = synchronized(this@HeartRateSensorManager) {
                 offlinePrefs.getStringSet("pending_sessions", emptySet())?.toSet() ?: emptySet()
             }
-            val latest = lastCompletedSessionJson
-            val allSessions = if (latest != null) (pending + latest) else pending
-            for (sessionJson in allSessions) {
+            for (sessionJson in pending) {
                 replyWriter(sessionJson)
             }
 
@@ -2529,12 +2543,10 @@ class HeartRateSensorManager(private val context: Context) :
                 val pending = synchronized(this@HeartRateSensorManager) {
                     offlinePrefs.getStringSet("pending_sessions", emptySet())?.toSet() ?: emptySet()
                 }
-                val latest = lastCompletedSessionJson
-                val allToSync = if (latest != null) (pending + latest) else pending
-                if (allToSync.isEmpty()) return@launch
-                Log.i(TAG, "Bắt đầu đồng bộ ${allToSync.size} phiên đo từ Watch sang Mobile...")
+                if (pending.isEmpty()) return@launch
+                Log.i(TAG, "Bắt đầu đồng bộ ${pending.size} phiên đo từ Watch sang Mobile...")
 
-                for (sessionJson in allToSync) {
+                for (sessionJson in pending) {
                     pushSessionJsonViaDataLayer(sessionJson)
                 }
             } catch (e: Exception) {

@@ -221,6 +221,7 @@ private fun LatestSessionReportCard(
             FullSessionEcgViewer(
                 waveform = session.fullWaveform,
                 abnormalBeats = session.abnormalBeats,
+                sampleRateHz = session.waveformSampleRateHz,
                 showDetails = false,
                 chartHeight = 250.dp
             )

@@ -1,13 +1,17 @@
 ﻿package com.example.mobile_app.data
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Trình quản lý lưu trữ cục bộ (Local Persistence) cho lịch sử phiên đo ECG và nhật ký loạn nhịp.
@@ -20,6 +24,8 @@ class EcgStorageManager(private val context: Context) {
         private const val TAG = "EcgStorageManager"
         private const val SESSIONS_FILE = "ecg_sessions.json"
         private const val EVENTS_FILE = "arrhythmia_events.json"
+        private val storageLock = Any()
+        val sessionsChangedEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
         fun parseWatchSessionPacket(
             json: JSONObject,
@@ -145,7 +151,8 @@ class EcgStorageManager(private val context: Context) {
                 isAfib = json.optBoolean("isAfib", false),
                 afibProbability = json.optDouble("afibProbability", 0.0).toFloat(),
                 symptoms = symptomsList,
-                activeModelId = activeModelId
+                activeModelId = activeModelId,
+                waveformSampleRateHz = json.optInt("waveformSampleRateHz", 180)
             )
         }
     }
@@ -157,8 +164,7 @@ class EcgStorageManager(private val context: Context) {
     // 1. Quản lý Lịch sử Phiên đo ECG 30 Giây
     // ==========================================
 
-    @Synchronized
-    fun loadSessions(): List<EcgSessionRecord> {
+    fun loadSessions(): List<EcgSessionRecord> = synchronized(storageLock) {
         val file = sessionsFile
         if (!file.exists()) return emptyList()
 
@@ -179,26 +185,26 @@ class EcgStorageManager(private val context: Context) {
         }
     }
 
-    @Synchronized
-    fun saveSessions(sessions: List<EcgSessionRecord>) {
+    fun saveSessions(sessions: List<EcgSessionRecord>) = synchronized(storageLock) {
         try {
             val jsonArray = JSONArray()
             sessions.forEach { record ->
                 jsonArray.put(sessionRecordToJson(record))
             }
             atomicWrite(sessionsFile, jsonArray.toString())
+            sessionsChangedEvent.tryEmit(Unit)
             Log.d(TAG, "Đã lưu vĩnh viễn ${sessions.size} phiên đo vào bộ nhớ nội bộ.")
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi ghi danh sách phiên đo: ${e.message}", e)
         }
     }
 
-    @Synchronized
-    fun clearSessions() {
+    fun clearSessions() = synchronized(storageLock) {
         try {
             if (sessionsFile.exists()) {
                 sessionsFile.delete()
             }
+            sessionsChangedEvent.tryEmit(Unit)
             Log.d(TAG, "Đã dọn dẹp sạch tệp lưu trữ phiên đo.")
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi xóa tệp phiên đo: ${e.message}", e)
@@ -209,8 +215,7 @@ class EcgStorageManager(private val context: Context) {
     // 2. Quản lý Nhật ký Sự kiện Loạn nhịp
     // ==========================================
 
-    @Synchronized
-    fun loadArrhythmiaEvents(): List<ArrhythmiaEvent> {
+    fun loadArrhythmiaEvents(): List<ArrhythmiaEvent> = synchronized(storageLock) {
         val file = eventsFile
         if (!file.exists()) return emptyList()
 
@@ -231,8 +236,7 @@ class EcgStorageManager(private val context: Context) {
         }
     }
 
-    @Synchronized
-    fun saveArrhythmiaEvents(events: List<ArrhythmiaEvent>) {
+    fun saveArrhythmiaEvents(events: List<ArrhythmiaEvent>) = synchronized(storageLock) {
         try {
             val jsonArray = JSONArray()
             events.forEach { event ->
@@ -245,8 +249,7 @@ class EcgStorageManager(private val context: Context) {
         }
     }
 
-    @Synchronized
-    fun clearArrhythmiaEvents() {
+    fun clearArrhythmiaEvents() = synchronized(storageLock) {
         try {
             if (eventsFile.exists()) {
                 eventsFile.delete()
@@ -262,17 +265,31 @@ class EcgStorageManager(private val context: Context) {
     // ==========================================
 
     private fun atomicWrite(targetFile: File, content: String) {
-        val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+        val tempFile = File(targetFile.parentFile, "${targetFile.name}.${Thread.currentThread().id}.tmp")
         FileOutputStream(tempFile).use { fos ->
             OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
                 writer.write(content)
                 writer.flush()
             }
+            fos.fd.sync()
         }
-        if (targetFile.exists()) {
-            targetFile.delete()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                Files.move(
+                    tempFile.toPath(),
+                    targetFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
+                )
+                return
+            } catch (_: Exception) {
+                // Fallback nếu filesystem không hỗ trợ ATOMIC_MOVE
+            }
         }
-        tempFile.renameTo(targetFile)
+        if (!tempFile.renameTo(targetFile)) {
+            tempFile.copyTo(targetFile, overwrite = true)
+            tempFile.delete()
+        }
     }
 
     // ==========================================
@@ -314,6 +331,7 @@ class EcgStorageManager(private val context: Context) {
         obj.put("isAfib", record.isAfib)
         obj.put("afibProbability", record.afibProbability.toDouble())
         obj.put("activeModelId", record.activeModelId)
+        obj.put("waveformSampleRateHz", record.waveformSampleRateHz)
         val sympArray = JSONArray()
         record.symptoms.forEach { sympArray.put(it) }
         obj.put("symptoms", sympArray)
@@ -396,6 +414,7 @@ class EcgStorageManager(private val context: Context) {
                 "activeModelId",
                 if (durationSeconds == 5) "quick_heart_rate" else "ecg_1d_cnn"
             ),
+            waveformSampleRateHz = obj.optInt("waveformSampleRateHz", 180),
             symptoms = run {
                 val list = mutableListOf<String>()
                 val arr = obj.optJSONArray("symptoms")

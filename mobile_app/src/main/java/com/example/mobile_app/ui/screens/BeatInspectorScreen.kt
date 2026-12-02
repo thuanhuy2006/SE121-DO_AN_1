@@ -795,7 +795,8 @@ fun BeatInspectorScreen(
                 if (session != null && session.fullWaveform.isNotEmpty()) {
                     FullSessionEcgViewer(
                         waveform = session.fullWaveform,
-                        abnormalBeats = session.abnormalBeats
+                        abnormalBeats = session.abnormalBeats,
+                        sampleRateHz = session.waveformSampleRateHz
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                 }
@@ -861,7 +862,8 @@ fun BeatInspectorScreen(
                                         .clickable { selectedBeatIndex = idx }
                                         .padding(horizontal = 12.dp, vertical = 7.dp)
                                 ) {
-                                    val sec = String.format(Locale.US, "%.1f", beat.peakSampleIndex / 180f)
+                                    val sr = (session?.waveformSampleRateHz ?: 180).toFloat().coerceAtLeast(1f)
+                                    val sec = String.format(Locale.US, "%.1f", beat.peakSampleIndex / sr)
                                     Text(
                                         text = "Nhịp #${idx + 1}: [${beat.aamiClass}] tại ${sec}s",
                                         color = chipTextColor,

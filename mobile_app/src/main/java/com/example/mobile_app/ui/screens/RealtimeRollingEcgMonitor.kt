@@ -50,6 +50,7 @@ import java.util.Locale
 fun FullSessionEcgViewer(
     waveform: List<Float>,
     abnormalBeats: List<AbnormalBeatMarker> = emptyList(),
+    sampleRateHz: Int = 180,
     modifier: Modifier = Modifier,
     showDetails: Boolean = true,
     chartHeight: Dp = if (showDetails) 190.dp else 250.dp
@@ -59,7 +60,7 @@ fun FullSessionEcgViewer(
     val colors = OneUiTheme.colors
     val scrollState = rememberScrollState()
     val totalSamples = waveform.size
-    val durationSeconds = (totalSamples / 180f).coerceAtLeast(1f)
+    val durationSeconds = (totalSamples / sampleRateHz.toFloat().coerceAtLeast(1f)).coerceAtLeast(1f)
     val canvasWidthDp = maxOf(340.dp, (durationSeconds * 52).dp)
 
     val content = @Composable {
@@ -178,10 +179,12 @@ fun FullSessionEcgViewer(
 
                 val stepX = w / (totalSamples - 1).coerceAtLeast(1)
 
+                val halfPre = (sampleRateHz * 0.25f).toInt().coerceAtLeast(25)
+                val halfPost = (sampleRateHz * 0.30f).toInt().coerceAtLeast(30)
                 abnormalBeats.forEach { beat ->
                     val peakX = beat.peakSampleIndex * stepX
-                    val startX = (beat.peakSampleIndex - 45).coerceAtLeast(0) * stepX
-                    val endX = (beat.peakSampleIndex + 55).coerceAtMost(totalSamples - 1) * stepX
+                    val startX = (beat.peakSampleIndex - halfPre).coerceAtLeast(0) * stepX
+                    val endX = (beat.peakSampleIndex + halfPost).coerceAtMost(totalSamples - 1) * stepX
                     val hlWidth = (endX - startX).coerceAtLeast(14f)
 
                     val hlColor = when (beat.aamiClass) {
