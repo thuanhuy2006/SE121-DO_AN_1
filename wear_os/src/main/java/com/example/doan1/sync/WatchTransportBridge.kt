@@ -139,10 +139,7 @@ class WatchTransportBridge(
 
     // P1-5: Phone gửi cùng một lệnh qua MessageClient, DataItem /mobile_command và bridge.
     // Bỏ lệnh trùng (cùng path + payload) trong cửa sổ ngắn để không chạy 2 lần.
-    private val recentCommands = LinkedHashMap<String, Long>()
-    private val commandDedupLock = Any()
-    private val commandDedupWindowMs = 3_000L
-    private val staleDataItemCommandMs = 15_000L
+    private val commandDeduplicator = CommandDeduplicator(dedupWindowMs = 3_000L, staleDataItemMs = 15_000L)
 
     // P1-4: chỉ flush hàng đợi offline khi vừa có kết nối lại, hoặc tối đa mỗi 60 giây
     @Volatile
@@ -152,18 +149,7 @@ class WatchTransportBridge(
     private val minFlushIntervalMs = 60_000L
 
     private fun dispatchRemoteCommand(path: String, payloadStr: String, sourceNodeId: String?) {
-        val now = System.currentTimeMillis()
-        val key = path + "|" + payloadStr.hashCode() + "|" + payloadStr.length
-        val isDuplicate = synchronized(commandDedupLock) {
-            val iter = recentCommands.entries.iterator()
-            while (iter.hasNext()) {
-                if (now - iter.next().value > commandDedupWindowMs) iter.remove()
-            }
-            val seen = recentCommands.containsKey(key)
-            recentCommands[key] = now
-            seen
-        }
-        if (isDuplicate) {
+        if (commandDeduplicator.isDuplicate(path, payloadStr)) {
             Log.d(tag, "Bỏ qua lệnh trùng $path (đã nhận qua kênh khác)")
             return
         }
@@ -195,7 +181,7 @@ class WatchTransportBridge(
                         val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
                         val cmd = dataMap.getString("command", "")
                         val sentAt = dataMap.getLong("timestamp", 0L)
-                        if (sentAt > 0L && kotlin.math.abs(System.currentTimeMillis() - sentAt) > staleDataItemCommandMs) {
+                        if (commandDeduplicator.isStaleDataItem(sentAt)) {
                             // DataItem có thể đến muộn khi đồng hồ kết nối lại: không chạy lệnh cũ
                             Log.d(tag, "Bỏ qua lệnh cũ $cmd từ DataItem (${System.currentTimeMillis() - sentAt} ms)")
                             continue

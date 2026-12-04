@@ -3,6 +3,12 @@ evaluate.py
 -----------
 Đánh giá hiệu năng mô hình 1D-CNN (.keras hoặc .tflite hậu lượng tử hóa)
 trên tập kiểm thử độc lập (DS2 - 22 bệnh nhân mới) chuẩn AAMI EC57.
+
+Mặc định báo cáo theo argmax thô. Thêm --device-rules để báo cáo thêm số liệu
+sau khi áp đúng ngưỡng từ chối mà Galaxy Watch dùng (xem device_rules.py).
+
+Lưu ý giới hạn: MIT-BIH ghi đạo trình MLII, còn Galaxy Watch đo Lead I, nên số liệu
+ở đây là cận trên tham khảo, chưa phải hiệu năng thực tế trên đồng hồ.
 """
 
 import os
@@ -21,6 +27,7 @@ if THIS_DIR not in sys.path:
     sys.path.insert(0, THIS_DIR)
 
 from preprocess import resample_to_length
+from device_rules import apply_device_rules
 
 TARGET_NAMES = [
     "Class 0: Normal (N)",
@@ -64,31 +71,7 @@ def _predict_tflite(tflite_path: str, X_test: np.ndarray) -> np.ndarray:
     return probs
 
 
-def evaluate(test_csv_path: str = "ai_pipeline/data/mitbih_aami_ds2_test.csv",
-             model_path: str = "ai_pipeline/ecg_model.keras",
-             tflite_path: str = None,
-             target_len: int = 200):
-
-    X_test, y_test, pids = load_test_data(test_csv_path, target_len=target_len)
-    X_test = X_test.reshape(-1, target_len, 1)
-
-    if tflite_path:
-        if not os.path.exists(tflite_path):
-            raise FileNotFoundError(f"Không tìm thấy mô hình TFLite tại {tflite_path}")
-        size_kb = os.path.getsize(tflite_path) / 1024.0
-        print(f"Đang nạp mô hình TFLite từ: {tflite_path} ({size_kb:.2f} KB)...")
-        y_pred_probs = _predict_tflite(tflite_path, X_test)
-        title = f"TFLITE ({os.path.basename(tflite_path)}, {size_kb:.2f} KB)"
-    else:
-        if not os.path.exists(model_path):
-            raise FileNotFoundError(f"Không tìm thấy mô hình tại {model_path}. Vui lòng chạy train_1d_cnn.py trước!")
-        print(f"Đang nạp mô hình Keras từ: {model_path}...")
-        model = tf.keras.models.load_model(model_path)
-        y_pred_probs = model.predict(X_test, batch_size=256, verbose=1)
-        title = f"KERAS ({os.path.basename(model_path)})"
-
-    y_pred = np.argmax(y_pred_probs, axis=1)
-
+def print_report(y_test: np.ndarray, y_pred: np.ndarray, title: str):
     print("\n================================================================================")
     print(f" BÁO CÁO ĐÁNH GIÁ {title} TRÊN TẬP TEST ĐỘC LẬP (AAMI EC57)")
     print("================================================================================")
@@ -134,6 +117,41 @@ def evaluate(test_csv_path: str = "ai_pipeline/data/mitbih_aami_ds2_test.csv",
     print(f"   - Độ đặc hiệu (Specificity - Sp_S)           : {sp_s:.2f}%")
     print("========================================================================\n")
 
+
+
+def evaluate(test_csv_path: str = "ai_pipeline/data/mitbih_aami_ds2_test.csv",
+             model_path: str = "ai_pipeline/ecg_model.keras",
+             tflite_path: str = None,
+             target_len: int = 200,
+             device_rules: bool = False):
+
+    X_test, y_test, pids = load_test_data(test_csv_path, target_len=target_len)
+    X_test = X_test.reshape(-1, target_len, 1)
+
+    if tflite_path:
+        if not os.path.exists(tflite_path):
+            raise FileNotFoundError(f"Không tìm thấy mô hình TFLite tại {tflite_path}")
+        size_kb = os.path.getsize(tflite_path) / 1024.0
+        print(f"Đang nạp mô hình TFLite từ: {tflite_path} ({size_kb:.2f} KB)...")
+        y_pred_probs = _predict_tflite(tflite_path, X_test)
+        title = f"TFLITE ({os.path.basename(tflite_path)}, {size_kb:.2f} KB)"
+    else:
+        if not os.path.exists(model_path):
+            raise FileNotFoundError(f"Không tìm thấy mô hình tại {model_path}. Vui lòng chạy train_1d_cnn.py trước!")
+        print(f"Đang nạp mô hình Keras từ: {model_path}...")
+        model = tf.keras.models.load_model(model_path)
+        y_pred_probs = model.predict(X_test, batch_size=256, verbose=1)
+        title = f"KERAS ({os.path.basename(model_path)})"
+
+    y_pred = np.argmax(y_pred_probs, axis=1)
+    print_report(y_test, y_pred, f"{title} - ARGMAX THÔ")
+
+    if device_rules:
+        y_pred_device = apply_device_rules(y_pred_probs)
+        changed = int(np.sum(y_pred_device != y_pred))
+        print(f"Áp ngưỡng từ chối của đồng hồ: {changed}/{len(y_pred)} nhịp bị ép về N.")
+        print_report(y_test, y_pred_device, f"{title} - THEO NGƯỠNG TRÊN ĐỒNG HỒ")
+
     if pids is not None:
         unique_pids = np.unique(pids)
         print(f" Đã đánh giá trên {len(unique_pids)} bệnh nhân độc lập hoàn toàn: {', '.join(unique_pids)}")
@@ -144,6 +162,9 @@ if __name__ == "__main__":
     parser.add_argument("--test-data", type=str, default="ai_pipeline/data/mitbih_aami_ds2_test.csv")
     parser.add_argument("--model", type=str, default="ai_pipeline/ecg_model.keras")
     parser.add_argument("--tflite", type=str, default=None, help="Đường dẫn file .tflite để đánh giá hậu lượng tử hóa")
+    parser.add_argument("--device-rules", action="store_true",
+                        help="Báo cáo thêm số liệu sau khi áp ngưỡng từ chối giống TfliteEcgClassifier trên đồng hồ")
     args = parser.parse_args()
 
-    evaluate(test_csv_path=args.test_data, model_path=args.model, tflite_path=args.tflite, target_len=200)
+    evaluate(test_csv_path=args.test_data, model_path=args.model, tflite_path=args.tflite,
+             target_len=200, device_rules=args.device_rules)

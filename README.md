@@ -87,7 +87,7 @@ pip install tensorflow scipy numpy pandas scikit-learn wfdb
 Kiểm tra bộ lọc, đồng bộ DSP/AFib giữa Python và Wear OS, và chạy toàn bộ unit test:
 
 ```bash
-python -m unittest ai_pipeline/test_filter.py -v
+python -m unittest ai_pipeline/test_filter.py ai_pipeline/test_device_rules.py -v
 .\gradlew.bat :wear_os:testDebugUnitTest :mobile_app:testDebugUnitTest --console=plain --no-configuration-cache
 ```
 
@@ -103,8 +103,12 @@ python -m unittest ai_pipeline/test_filter.py -v
 2. **Đánh giá chất lượng mô hình**:
 
    ```bash
-   python ai_pipeline/evaluate.py --test-data ai_pipeline/data/mitbih_aami_ds2_test.csv --model ai_pipeline/ecg_model.keras
+   python ai_pipeline/evaluate.py --test-data ai_pipeline/data/mitbih_aami_ds2_test.csv --model ai_pipeline/ecg_model.keras --device-rules
    ```
+
+   `--device-rules` in thêm bảng số liệu sau khi áp đúng ngưỡng từ chối mà đồng hồ dùng (lớp S/V/F cần xác suất ≥ 0.60 và P(N) < 0.30, lớp Q cần ≥ 0.80 và P(N) < 0.15, xem `ai_pipeline/device_rules.py`). Số liệu dùng cho báo cáo nên lấy từ bảng này, vì đó là hành vi thật trên Galaxy Watch.
+
+   > **Giới hạn cần ghi trong báo cáo:** MIT-BIH ghi ở đạo trình MLII, còn Galaxy Watch đo Lead I (hai ngón tay), nên hình thái QRS khác nhau. Model AFib được train trên đỉnh R chuẩn của AFDB, còn đồng hồ dùng Pan-Tompkins (có thể sót hoặc thừa nhịp). Các số liệu trên là kết quả trên dữ liệu chuẩn, chưa phải hiệu năng đã kiểm chứng trên đồng hồ.
 
 3. **Lượng tử hóa & Xuất file `.tflite`** (`DEFAULT` | `FLOAT16` | `INT8`):
    ```bash
@@ -114,6 +118,7 @@ python -m unittest ai_pipeline/test_filter.py -v
 
 ### Step 4: Chạy ứng dụng Wear OS
 
+0. **Thêm Samsung Health Sensor SDK** (bắt buộc, không có trong repo): tải Samsung Health Sensor SDK 1.4.1 từ trang Samsung Developers (Samsung Health > Sensor SDK), rồi chép file `samsung-health-sensor-api-1.4.1.aar` vào `wear_os/libs/`. File `.aar` bị `.gitignore` chặn và không được commit vì giấy phép SDK chưa rõ có cho phân phối lại hay không. Thiếu file này thì module `wear_os` không biên dịch được; `mobile_app` và `ai_pipeline` vẫn build và test bình thường.
 1. Mở dự án trong **Android Studio**.
 2. Bật chế độ **ADB Wireless Debugging** trên Galaxy Watch 7.
 3. Kết nối đồng hồ qua ADB:
