@@ -2,8 +2,8 @@
 device_rules.py
 ---------------
 Tái hiện ngưỡng từ chối mà Galaxy Watch áp lên đầu ra 5 lớp của 1D-CNN
-(TfliteEcgClassifier.classifySingleBeat trong wear_os). Dùng để số liệu Se/PPV
-báo cáo khớp với hành vi thật trên đồng hồ thay vì argmax thô.
+khi chỉ có kết quả từng nhịp (BeatDecisionRules.fromSingleBeat trong wear_os): lúc đang đo, hoặc khi phiên không đủ
+nhịp cho tầng 2. Phiên đủ nhịp thì nhãn lấy từ beat_context.bin (xem train_beat_context.py).
 
 Quy tắc (giữ đồng bộ với Kotlin):
   - Lớp Q (4) chỉ được giữ khi xác suất >= 0.80 và P(N) < 0.15, ngược lại ép về N.

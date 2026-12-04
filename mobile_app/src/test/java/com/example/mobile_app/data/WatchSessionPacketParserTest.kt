@@ -3,6 +3,7 @@ package com.example.mobile_app.data
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -72,9 +73,34 @@ class WatchSessionPacketParserTest {
     }
 
     @Test
-    fun simulatedSessionLabelIsMarked() {
-        val packet = ecgPacket().apply { put("isSimulated", true) }
-        val record = EcgStorageManager.parseWatchSessionPacket(packet)
-        assertTrue(record.diagnosisLabel.startsWith("[Mô phỏng]"))
+    fun legacySimulatedSessionIsRecognised() {
+        assertTrue(EcgStorageManager.isLegacySimulatedSession(ecgPacket().apply { put("isSimulated", true) }))
+        // Bản watch hiện tại không còn gửi trường này
+        assertFalse(EcgStorageManager.isLegacySimulatedSession(ecgPacket()))
+        assertFalse(EcgStorageManager.isLegacySimulatedSession(ecgPacket().apply { put("isSimulated", false) }))
+    }
+
+    @Test
+    fun quickHeartRateIgnoresDrawnWaveformFromOldWatch() {
+        val packet = JSONObject().apply {
+            put("timestamp", 1_700_000_200_000L)
+            put("durationSeconds", 5)
+            put("activeModelId", "quick_heart_rate")
+            put("sampleSnippet", JSONArray(List(200) { 0.5 }))
+        }
+        assertTrue(EcgStorageManager.parseWatchSessionPacket(packet).sampleWaveformSnippet.isEmpty())
+    }
+
+    @Test
+    fun missingFieldsAreNotReplacedByInventedResults() {
+        val record = EcgStorageManager.parseWatchSessionPacket(
+            JSONObject().apply { put("timestamp", 1_700_000_300_000L) }
+        )
+        assertFalse(record.isNormal)
+        assertEquals("I", record.aamiClass)
+        assertEquals(0, record.avgBpm)
+        assertEquals(0, record.sqiScore)
+        assertTrue(record.probabilities.isEmpty())
+        assertTrue(record.sampleWaveformSnippet.isEmpty())
     }
 }

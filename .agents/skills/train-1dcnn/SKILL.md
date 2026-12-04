@@ -6,22 +6,23 @@ description: Xây dựng và huấn luyện mô hình 1D-CNN phân loại 5 lớ
 # Skill: Train 1D CNN
 
 ## Description
-Xây dựng kiến trúc 1D-CNN (4 khối Conv1D 48/96/128/144 + GlobalAveragePooling + Dense 64 + Dropout 0.35 + Softmax 5 lớp) và huấn luyện trên tập dữ liệu đã chuẩn bị. Chế độ `inter-patient` dùng `StratifiedGroupKFold` theo `patient_id` để tránh rò rỉ bệnh nhân; class weight = `sqrt(balanced)`; EarlyStopping + ReduceLROnPlateau. Sau khi train tự động gọi `export_and_quantize` (DEFAULT).
+Xây dựng kiến trúc 1D-CNN (4 khối Conv1D 48/96/128/144 + GlobalAveragePooling + Dense 64 + Dropout 0.35 + Softmax 5 lớp) và huấn luyện trên tập dữ liệu đã chuẩn bị. Chế độ `inter-patient` đánh giá bằng `StratifiedGroupKFold` 5-fold theo `patient_id`, lưu dự đoán ngoài fold vào `data/oof_ecg_1d_cnn.npz`, rồi huấn luyện lại trên toàn bộ DS1 và tự động gọi `export_and_quantize` (DEFAULT). Sau đó phải chạy lại `train_beat_context.py`, vì tầng 2 học trên xác suất của CNN.
 
 ## Implementation
 ```bash
-python ai_pipeline/train_1d_cnn.py --data ai_pipeline/data/mitbih_aami_ds1_train.csv \
-    --model-out ai_pipeline/ecg_model.keras --mode inter-patient --epochs 18 --batch-size 128
+python ai_pipeline/train_1d_cnn.py
+python ai_pipeline/create_additional_models.py   # nếu cần cả bản nhẹ; tầng 2 cần OOF của cả hai CNN
+python ai_pipeline/train_beat_context.py
+python ai_pipeline/evaluate.py --tflite ai_pipeline/ecg_1d_cnn.tflite --context
 ```
 Giữ model đủ nhỏ để `.tflite` < 2 MB và latency < 15 ms trên Exynos W1000.
 
 ## Inputs
-- `dataset_path` (String): Đường dẫn file CSV (inter-patient: 200 cột + `label` + `patient_id`; Kaggle: 187 cột + nhãn, tự nội suy lên 200).
+- `dataset_path` (String): Đường dẫn file CSV (inter-patient: 200 cột + `label` + `patient_id` + `session_id` + `peak_sample`; Kaggle: 187 cột + nhãn, tự nội suy lên 200).
 - `mode` (String): `"inter-patient"` (mặc định, chuẩn AAMI) hoặc `"intra-patient"`.
-- `epochs` (Int): Số lượng epochs huấn luyện (mặc định CLI: 18).
-- `batch_size` (Int): Kích thước batch (mặc định: 128).
-- `learning_rate` (Float): Tốc độ học Adam (mặc định: 0.001).
+- `epochs` (Int): Số lượng epochs huấn luyện (mặc định CLI: 10).
+- `--no-cv`: bỏ qua 5-fold để huấn luyện nhanh. Khi đó không có OOF mới nên không huấn luyện lại được tầng 2.
 
 ## Output
 - `model_saved_path` (String): Đường dẫn file mô hình Keras (`.keras`).
-- `metrics` (Dict): Chỉ số đánh giá `{"val_loss": Float, "val_accuracy": Float}`.
+- Báo cáo precision/recall từng lớp của 5-fold trên DS1, in ra màn hình.

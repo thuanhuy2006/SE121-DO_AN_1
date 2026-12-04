@@ -4,8 +4,9 @@ evaluate.py
 Đánh giá hiệu năng mô hình 1D-CNN (.keras hoặc .tflite hậu lượng tử hóa)
 trên tập kiểm thử độc lập (DS2 - 22 bệnh nhân mới) chuẩn AAMI EC57.
 
-Mặc định báo cáo theo argmax thô. Thêm --device-rules để báo cáo thêm số liệu
-sau khi áp đúng ngưỡng từ chối mà Galaxy Watch dùng (xem device_rules.py).
+Mặc định báo cáo theo argmax thô của riêng 1D-CNN. Thêm --context để báo cáo kết quả sau cả hai tầng
+(1D-CNN rồi beat_context.bin xét lại trong bối cảnh phiên 30 giây): đây là kết quả đồng hồ dùng để kết luận phiên đo.
+Thêm --device-rules để báo cáo ngưỡng dự phòng mà đồng hồ áp khi phiên không đủ nhịp cho tầng 2 (xem device_rules.py).
 
 Lưu ý giới hạn: MIT-BIH ghi đạo trình MLII, còn Galaxy Watch đo Lead I, nên số liệu
 ở đây là cận trên tham khảo, chưa phải hiệu năng thực tế trên đồng hồ.
@@ -28,6 +29,7 @@ if THIS_DIR not in sys.path:
 
 from preprocess import resample_to_length
 from device_rules import apply_device_rules
+from train_beat_context import BeatContextModel, features_by_session
 
 TARGET_NAMES = [
     "Class 0: Normal (N)",
@@ -43,7 +45,7 @@ def load_test_data(test_csv_path: str, target_len: int = 200):
     df = pd.read_csv(test_csv_path)
 
     if 'label' in df.columns:
-        feature_cols = [c for c in df.columns if c not in ['label', 'patient_id']]
+        feature_cols = [f"f_{i}" for i in range(target_len)]
         X = df[feature_cols].values.astype(np.float32)
         y = df['label'].values.astype(np.int32)
         pids = df['patient_id'].astype(str).values if 'patient_id' in df.columns else None
@@ -123,7 +125,8 @@ def evaluate(test_csv_path: str = "ai_pipeline/data/mitbih_aami_ds2_test.csv",
              model_path: str = "ai_pipeline/ecg_model.keras",
              tflite_path: str = None,
              target_len: int = 200,
-             device_rules: bool = False):
+             device_rules: bool = False,
+             context: bool = False):
 
     X_test, y_test, pids = load_test_data(test_csv_path, target_len=target_len)
     X_test = X_test.reshape(-1, target_len, 1)
@@ -152,6 +155,10 @@ def evaluate(test_csv_path: str = "ai_pipeline/data/mitbih_aami_ds2_test.csv",
         print(f"Áp ngưỡng từ chối của đồng hồ: {changed}/{len(y_pred)} nhịp bị ép về N.")
         print_report(y_test, y_pred_device, f"{title} - THEO NGƯỠNG TRÊN ĐỒNG HỒ")
 
+    if context:
+        y_pred_context = BeatContextModel().predict(features_by_session(pd.read_csv(test_csv_path), y_pred_probs)).argmax(axis=1)
+        print_report(y_test, y_pred_context, f"{title} + BEAT_CONTEXT.BIN (KẾT QUẢ TRÊN ĐỒNG HỒ)")
+
     if pids is not None:
         unique_pids = np.unique(pids)
         print(f" Đã đánh giá trên {len(unique_pids)} bệnh nhân độc lập hoàn toàn: {', '.join(unique_pids)}")
@@ -163,8 +170,10 @@ if __name__ == "__main__":
     parser.add_argument("--model", type=str, default="ai_pipeline/ecg_model.keras")
     parser.add_argument("--tflite", type=str, default=None, help="Đường dẫn file .tflite để đánh giá hậu lượng tử hóa")
     parser.add_argument("--device-rules", action="store_true",
-                        help="Báo cáo thêm số liệu sau khi áp ngưỡng từ chối giống TfliteEcgClassifier trên đồng hồ")
+                        help="Báo cáo thêm số liệu sau khi áp ngưỡng từ chối giống BeatDecisionRules.kt trên đồng hồ")
+    parser.add_argument("--context", action="store_true",
+                        help="Báo cáo thêm số liệu sau tầng 2 beat_context.bin (cần CSV có session_id và peak_sample)")
     args = parser.parse_args()
 
     evaluate(test_csv_path=args.test_data, model_path=args.model, tflite_path=args.tflite,
-             target_len=200, device_rules=args.device_rules)
+             target_len=200, device_rules=args.device_rules, context=args.context)

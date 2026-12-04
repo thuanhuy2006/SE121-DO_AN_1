@@ -29,9 +29,9 @@ class EcgSignalProcessorTest {
             downsampled.size in 160..200
         )
 
-        // Các giá trị phải nằm trong khoảng biên độ hợp lệ [0.0, 1.0]
+        // Sóng được lưu bằng mV quanh đường cơ sở 0, biên độ vào là 0.3 mV
         for (v in downsampled) {
-            assertTrue("Giá trị mẫu $v phải nằm trong [0.0, 1.0]", v in 0.0f..1.0f)
+            assertTrue("Giá trị mẫu $v phải nằm trong [-0.7, 0.7] mV", v in -0.7f..0.7f)
         }
     }
 
@@ -158,14 +158,12 @@ class EcgSignalProcessorTest {
         }
 
         val intervals = processor.getSessionRrIntervals()
-        val features = processor.getRrFeatures()
-        println("EMG TEST INTERVALS: $intervals")
-        println("EMG TEST FEATURES: ${features?.contentToString()}")
+        val features = AfibFeatureExtractor.extractFeatures(intervals)
 
         // Các khoảng R-R không được bị chẻ thành các khoảng ngắn bất thường < 600ms do nhiễu run tay
         assertTrue("Số khoảng R-R phải >= 15 (thực tế: ${intervals.size})", intervals.size >= 15)
         for (rr in intervals) {
-            assertTrue("Khoảng R-R không được bị chẻ nhỏ bởi nhiễu 30Hz: $rr", rr in 450..950)
+            assertTrue("Khoảng R-R không được bị chẻ nhỏ bởi nhiễu 30Hz: $rr", rr in 770..830)
         }
         assertNotNull(features)
         // SDNN của nhịp 75 BPM có nhiễu run tay phải < 50 ms (không bị vỡ thành AFib > 100 ms)

@@ -3,6 +3,7 @@ package com.example.doan1.sensor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AfibFeatureExtractorTest {
@@ -47,5 +48,45 @@ class AfibFeatureExtractorTest {
         }
 
         assertNull(AfibFeatureExtractor.extractFeatures(goldenRrMs.take(14)))
+    }
+
+    /** Dựng các khoảng R-R và nhãn từng nhịp (theo vị trí đỉnh) từ danh sách (khoảng cách tới nhịp trước, lớp AAMI) */
+    private fun rhythm(beats: List<Pair<Int, Int>>): Pair<List<RrInterval>, Map<Int, Int>> {
+        var position = 0
+        val peaks = beats.map { (ms, _) -> position += ms * 360 / 1000; position }
+        val intervals = (1 until beats.size).map { RrInterval(peaks[it - 1], peaks[it], beats[it].first.toLong()) }
+        return intervals to peaks.zip(beats.map { it.second }).toMap()
+    }
+
+    @Test
+    fun prematureBeatsDoNotMakeASteadyRhythmLookIrregular() {
+        // Nhịp nền đều 800 ms, thỉnh thoảng có một nhịp thất hoặc nhịp trên thất đến sớm rồi nghỉ bù
+        val (intervals, classes) = rhythm(List(35) { i ->
+            when (i % 8) {
+                5 -> 500 to (if (i < 16) 2 else 1)
+                6 -> 1100 to 0
+                else -> 800 to 0
+            }
+        })
+        val allIntervals = AfibFeatureExtractor.extractFeatures(intervals.map { it.ms })!!
+        val steadyOnly = AfibFeatureExtractor.extractFeaturesWithoutEctopy(intervals, classes)!!
+        assertTrue("Tính cả nhịp sớm thì R-R dao động mạnh: ${allIntervals[1]}", allIntervals[1] > 100f)
+        assertEquals("Bỏ khoảng kề nhịp sớm thì nhịp nền đều tuyệt đối", 0f, steadyOnly[1], 1e-3f)
+        assertEquals(800f, steadyOnly[0], 1e-3f)
+    }
+
+    @Test
+    fun bigeminyHasNoCleanIntervalToJudge() {
+        val (intervals, classes) = rhythm(List(40) { if (it % 2 == 0) 1000 to 0 else 500 to 2 })
+        assertNull(AfibFeatureExtractor.extractFeaturesWithoutEctopy(intervals, classes))
+    }
+
+    @Test
+    fun manySupraventricularLabelsDoNotHideAFib() {
+        // Khi rung nhĩ, nhịp đến sớm hay bị gán nhầm là S; bỏ hết thì không còn gì để xét nên chỉ bỏ nhịp thất
+        val (intervals, classes) = rhythm(List(40) { i -> (500 + (i * 137) % 600) to (if (i == 20) 2 else if (i % 2 == 0) 1 else 0) })
+        val expected = AfibFeatureExtractor.extractFeatures(intervals.filterIndexed { i, _ -> i != 19 && i != 20 }.map { it.ms })!!
+        val actual = AfibFeatureExtractor.extractFeaturesWithoutEctopy(intervals, classes)!!
+        for (i in expected.indices) assertEquals(expected[i], actual[i], 1e-3f)
     }
 }

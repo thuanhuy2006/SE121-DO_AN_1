@@ -34,6 +34,7 @@ class EcgWearableListenerServiceTest {
             confidence = 88.0f,
             isNormal = true,
             isAfib = true,
+            afibValid = true,
             afibProbability = 0.85f
         )
 

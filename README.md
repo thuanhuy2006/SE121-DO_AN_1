@@ -16,8 +16,10 @@ Dự án phát triển ứng dụng chẩn đoán rối loạn nhịp tim từ t
 
 - **Phần cứng mục tiêu**: Samsung Galaxy Watch 7 (Wear OS) – Vi xử lý **Exynos W1000**.
 - **Dung lượng mô hình TFLite** (ngân sách $< 2\text{ MB}$):
-  - `ecg_1d_cnn.tflite`: **177,064 B (~172.9 KB)** (`DEFAULT` dynamic-range quantization, DS2 inter-patient Acc **90.30%**, Se_V **92.73%**, PPV_V **56.89%**).
-  - `ecg_tiny_cnn.tflite`: **21,184 B (~20.7 KB)** (bản nén nhẹ, DS2 Acc **89.01%**, Se_V **82.08%**, PPV_V **69.52%**).
+  - `ecg_1d_cnn.tflite`: **177,224 B (~173.1 KB)** (tầng 1, `DEFAULT` dynamic-range quantization; sau cả hai tầng trên DS2 inter-patient: Acc **93.76%**, Se_V **94.59%**, PPV_V **92.99%**).
+  - `ecg_tiny_cnn.tflite`: **21,656 B (~21.1 KB)** (tầng 1 bản nhẹ; sau cả hai tầng trên DS2: Acc **93.72%**, Se_V **92.44%**, PPV_V **94.89%**).
+  - `beat_context.bin`: **47,436 B (~46.3 KB)** (tầng 2, xét lại từng nhịp theo nhịp nền của chính người đo khi hết phiên 30 s).
+  - Nhịp trên thất (S) vẫn yếu: DS2 Se_S **11.29%**, PPV_S **22.92%** (kiểm định chéo theo bệnh nhân trên DS1: **56.8%** / **49.9%**).
   - `afib_rr.tflite`: **6,820 B (~6.7 KB)** (MLP 12 đặc trưng R-R phát hiện Rung nhĩ ở ngưỡng `0.35`).
 - **Đo nhịp tim nhanh 5s (Quick HR)**: Dùng trung vị (median) cảm biến quang học PPG `Sensor.TYPE_HEART_RATE` (không dùng TFLite).
 - **Độ trễ suy luận (Latency)**: $< 15\text{ ms / inference}$.
@@ -36,7 +38,9 @@ SE121-DO_AN_1/
 │   ├── train_1d_cnn.py           # Huấn luyện mô hình 1D-CNN bằng TensorFlow/Keras
 │   ├── export_tflite.py          # Lượng tử hóa (DEFAULT/FLOAT16/INT8) & xuất .tflite
 │   ├── evaluate.py               # Đánh giá độ chính xác & Confusion Matrix (Keras & TFLite)
-│   ├── create_additional_models.py # Sinh ecg_tiny_cnn.tflite (20.7 KB) trên DS1 AAMI
+│   ├── create_additional_models.py # Sinh ecg_tiny_cnn.tflite (21.1 KB) trên DS1 AAMI
+│   ├── beat_context_features.py  # 25 đặc trưng ngữ cảnh phiên cho tầng 2
+│   ├── train_beat_context.py     # Huấn luyện tầng 2 -> beat_context.bin
 │   ├── afib_features.py          # Trích xuất 12 đặc trưng R-R [330..2000 ms] cho AFib
 │   ├── train_afib.py             # Huấn luyện afib_rr.tflite & hiệu chỉnh ngưỡng OOF (0.35)
 │   └── test_filter.py            # Unit test DSP, golden AFib features, contract .tflite
@@ -44,9 +48,9 @@ SE121-DO_AN_1/
 │   └── src/main/
 │       ├── java/.../sensor       # DSP (EcgSignalProcessor.kt), AfibFeatureExtractor, SessionDecisionEngine
 │       ├── java/.../ml           # Suy luận TFLite (TfliteEcgClassifier, AfibRhythmClassifier, OtaModelManager)
-│       ├── java/.../sync         # WatchTransportBridge (Data Layer, Bluetooth RFCOMM ưu tiên mã hóa)
+│       ├── java/.../sync         # WatchTransportBridge (Data Layer, Bluetooth RFCOMM mã hóa), hàng đợi phiên chờ
 │       ├── java/.../presentation # Giao diện ứng dụng (Wear Compose UI)
-│       └── assets/               # ecg_1d_cnn.tflite, ecg_tiny_cnn.tflite, afib_rr.tflite
+│       └── assets/               # ecg_1d_cnn.tflite, ecg_tiny_cnn.tflite, afib_rr.tflite, beat_context.bin
 ├── mobile_app/                   # Companion App (lưu lịch sử + waveforms/*.bin)
 ├── .agents/skills/               # Các Skill tự động hóa dành cho AI Agent
 ├── .gemini/hooks/                # Hook cho agent (giới hạn 2 MB, chặn rò rỉ dữ liệu ECG)
@@ -93,22 +97,24 @@ python -m unittest ai_pipeline/test_filter.py ai_pipeline/test_device_rules.py -
 
 ### Step 3: Huấn luyện & Xuất Mô hình TFLite
 
-1. **Huấn luyện mô hình 1D-CNN** (tự động xuất TFLite sau khi train):
+1. **Huấn luyện theo thứ tự** (mỗi bước tự xuất file sang các app; phải chạy lại bước cuối mỗi khi huấn luyện lại một CNN):
 
    ```bash
-   python ai_pipeline/train_1d_cnn.py --data ai_pipeline/data/mitbih_aami_ds1_train.csv --mode inter-patient
-   # Dữ liệu Kaggle: --data ai_pipeline/data/mitbih_train.csv --mode intra-patient
+   python ai_pipeline/train_1d_cnn.py
+   python ai_pipeline/create_additional_models.py
+   python ai_pipeline/train_beat_context.py
+   # Dữ liệu Kaggle (chỉ có tầng 1): python ai_pipeline/train_1d_cnn.py --data ai_pipeline/data/mitbih_train.csv --mode intra-patient
    ```
 
 2. **Đánh giá chất lượng mô hình**:
 
    ```bash
-   python ai_pipeline/evaluate.py --test-data ai_pipeline/data/mitbih_aami_ds2_test.csv --model ai_pipeline/ecg_model.keras --device-rules
+   python ai_pipeline/evaluate.py --tflite ai_pipeline/ecg_1d_cnn.tflite --context
    ```
 
-   `--device-rules` in thêm bảng số liệu sau khi áp đúng ngưỡng từ chối mà đồng hồ dùng (lớp S/V/F cần xác suất ≥ 0.60 và P(N) < 0.30, lớp Q cần ≥ 0.80 và P(N) < 0.15, xem `ai_pipeline/device_rules.py`). Số liệu dùng cho báo cáo nên lấy từ bảng này, vì đó là hành vi thật trên Galaxy Watch.
+   `--context` in thêm bảng số liệu sau cả hai tầng. Số liệu dùng cho báo cáo nên lấy từ bảng này, vì đó là kết quả đồng hồ dùng để kết luận phiên đo. `--device-rules` in bảng cho ngưỡng dự phòng từng nhịp, chỉ dùng khi phiên có dưới 8 nhịp (lớp S/V/F cần xác suất ≥ 0.60 và P(N) < 0.30, lớp Q cần ≥ 0.80 và P(N) < 0.15, xem `ai_pipeline/device_rules.py`).
 
-   > **Giới hạn cần ghi trong báo cáo:** MIT-BIH ghi ở đạo trình MLII, còn Galaxy Watch đo Lead I (hai ngón tay), nên hình thái QRS khác nhau. Model AFib được train trên đỉnh R chuẩn của AFDB, còn đồng hồ dùng Pan-Tompkins (có thể sót hoặc thừa nhịp). Các số liệu trên là kết quả trên dữ liệu chuẩn, chưa phải hiệu năng đã kiểm chứng trên đồng hồ.
+   > **Giới hạn cần ghi trong báo cáo:** MIT-BIH ghi ở đạo trình MLII, còn Galaxy Watch đo Lead I (hai ngón tay), nên hình thái QRS khác nhau. Model AFib được train trên đỉnh R chuẩn của AFDB, còn đồng hồ tự dò đỉnh R (có thể sót hoặc thừa nhịp). Các số liệu trên là kết quả trên dữ liệu chuẩn, chưa phải hiệu năng đã kiểm chứng trên đồng hồ.
 
 3. **Lượng tử hóa & Xuất file `.tflite`** (`DEFAULT` | `FLOAT16` | `INT8`):
    ```bash

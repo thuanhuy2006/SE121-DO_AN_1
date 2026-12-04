@@ -2,11 +2,11 @@
 Trích xuất 12 đặc trưng nhịp điệu R-R cho mô hình phát hiện Rung nhĩ (AFib) mức nhịp điệu.
 
 QUAN TRỌNG: Module này là "nguồn chân lý" (single source of truth) cho công thức đặc trưng.
-Hàm Kotlin `EcgSignalProcessor.getRrFeatures()` / `AfibFeatureExtractor.kt` trên Wear OS PHẢI
+Hàm Kotlin `AfibFeatureExtractor.extractFeatures()` trên Wear OS PHẢI
 cài đặt y hệt từng bước (lọc RR, thứ tự đặc trưng, cách xử lý biên) để tránh lệch phân phối.
 
 Đầu vào: chuỗi khoảng R-R tính bằng mili-giây (ms) trong 1 phiên đo ~30 s.
-- Chỉ giữ RR trong [RR_MIN_MS, RR_MAX_MS] = [360, 2000] ms — khớp bộ lọc sinh lý trên watch.
+- Chỉ giữ RR trong [RR_MIN_MS, RR_MAX_MS] = [330, 2000] ms — khớp bộ lọc sinh lý trên watch.
 - Cần tối thiểu MIN_RR_COUNT khoảng RR hợp lệ, nếu không trả về None.
 """
 import math

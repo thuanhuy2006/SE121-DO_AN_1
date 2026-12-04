@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +37,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.mobile_app.data.AbnormalBeatMarker
+import com.example.mobile_app.data.EcgSessionRecord
+import com.example.mobile_app.data.WaveformNote
+import com.example.mobile_app.data.displayHalfRangeMv
+import com.example.mobile_app.data.waveformMillivolts
+import com.example.mobile_app.data.waveformNote
 import com.example.mobile_app.ui.components.OneUiCard
 import com.example.mobile_app.ui.theme.OneUiTheme
 import java.util.Locale
@@ -48,14 +53,19 @@ import java.util.Locale
  */
 @Composable
 fun FullSessionEcgViewer(
-    waveform: List<Float>,
-    abnormalBeats: List<AbnormalBeatMarker> = emptyList(),
-    sampleRateHz: Int = 180,
+    session: EcgSessionRecord,
     modifier: Modifier = Modifier,
     showDetails: Boolean = true,
     chartHeight: Dp = if (showDetails) 190.dp else 250.dp
 ) {
-    if (waveform.isEmpty()) return
+    if (session.fullWaveform.isEmpty()) return
+
+    val sampleRateHz = session.waveformSampleRateHz
+    val abnormalBeats = session.abnormalBeats
+    val waveform = remember(session) { session.waveformMillivolts() }
+    // Thang biên độ theo chính phiên đo: đỉnh R cao không bị cắt, sóng nhỏ vẫn nhìn rõ
+    val halfRangeMv = remember(session) { displayHalfRangeMv(waveform, sampleRateHz) }
+    val note = session.waveformNote()
 
     val colors = OneUiTheme.colors
     val scrollState = rememberScrollState()
@@ -78,7 +88,13 @@ fun FullSessionEcgViewer(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(if (abnormalBeats.isNotEmpty()) colors.alert else colors.success)
+                            .background(
+                                when (note) {
+                                    WaveformNote.NO_ABNORMAL_BEAT -> colors.success
+                                    WaveformNote.ABNORMAL_BEATS -> colors.alert
+                                    WaveformNote.SEE_RESULT, WaveformNote.INCONCLUSIVE -> colors.warning
+                                }
+                            )
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -172,9 +188,12 @@ fun FullSessionEcgViewer(
                         }
                     }
                 }
-                for (r in 1..4) {
-                    val y = h * (r / 5f)
-                    drawLine(color = majorColor, start = Offset(0f, y), end = Offset(w, y), strokeWidth = 0.9f)
+                // Đường ngang mỗi 0,5 mV tính từ đường cơ sở 0 mV
+                val yOf = { mv: Float -> h * (0.5f - 0.48f * (mv / halfRangeMv).coerceIn(-1f, 1f)) }
+                val gridSteps = (halfRangeMv / 0.5f).toInt()
+                for (step in -gridSteps..gridSteps) {
+                    val y = yOf(step * 0.5f)
+                    drawLine(color = majorColor, start = Offset(0f, y), end = Offset(w, y), strokeWidth = if (step == 0) 1.2f else 0.9f)
                 }
 
                 val stepX = w / (totalSamples - 1).coerceAtLeast(1)
@@ -217,7 +236,7 @@ fun FullSessionEcgViewer(
                 val wavePath = Path()
                 waveform.forEachIndexed { i, v ->
                     val x = i * stepX
-                    val y = h * (1f - v.coerceIn(0.02f, 0.98f))
+                    val y = yOf(v)
                     if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
                 }
                 drawPath(
@@ -237,25 +256,25 @@ fun FullSessionEcgViewer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "← Vuốt ngang để kiểm tra toàn bộ 30 giây →",
+                    text = "← Vuốt ngang • 1 ô dọc = 0,5 mV →",
                     color = colors.textMuted,
                     fontSize = 10.5.sp
                 )
-                if (abnormalBeats.isNotEmpty()) {
-                    Text(
-                        text = "⚠️ Phát hiện ${abnormalBeats.size} nhịp ngoại tâm thu",
-                        color = colors.alert,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                } else {
-                    Text(
-                        text = "✓ 100% nhịp xoang đều đặn",
-                        color = colors.success,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Text(
+                    text = when (note) {
+                        WaveformNote.ABNORMAL_BEATS -> "⚠️ ${abnormalBeats.size} nhịp gợi ý bất thường"
+                        WaveformNote.NO_ABNORMAL_BEAT -> "✓ Không ghi nhận nhịp bất thường"
+                        WaveformNote.SEE_RESULT -> "Xem kết quả phân tích"
+                        WaveformNote.INCONCLUSIVE -> "Chưa kết luận được"
+                    },
+                    color = when (note) {
+                        WaveformNote.ABNORMAL_BEATS -> colors.alert
+                        WaveformNote.NO_ABNORMAL_BEAT -> colors.success
+                        WaveformNote.SEE_RESULT, WaveformNote.INCONCLUSIVE -> colors.warning
+                    },
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

@@ -32,6 +32,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.EcgSessionRecord
+import com.example.mobile_app.data.AfibAssessment
+import com.example.mobile_app.data.SessionOutcome
+import com.example.mobile_app.data.afibAssessment
+import com.example.mobile_app.data.outcome
 
 @Composable
 fun HistoryAnalyticsScreen(
@@ -51,16 +55,11 @@ fun HistoryAnalyticsScreen(
     }
     var selectedFilter by remember { mutableStateOf("ALL") } // ALL, NORMAL, ABNORMAL
 
-    val realSessions = remember(sessionHistory) {
-        sessionHistory.filter { !it.isSimulated }
-    }
-    val displayBase = if (realSessions.isNotEmpty()) realSessions else sessionHistory
-
-    val filteredSessions = remember(displayBase, selectedFilter) {
+    val filteredSessions = remember(sessionHistory, selectedFilter) {
         when (selectedFilter) {
-            "NORMAL" -> displayBase.filter { it.isNormal && it.aamiClass == "N" && !it.isAfib }
-            "ABNORMAL" -> displayBase.filter { !it.isNormal || it.aamiClass != "N" || it.isAfib }
-            else -> displayBase
+            "NORMAL" -> sessionHistory.filter { it.outcome() == SessionOutcome.NORMAL }
+            "ABNORMAL" -> sessionHistory.filter { it.outcome() != SessionOutcome.NORMAL }
+            else -> sessionHistory
         }
     }
 
@@ -79,8 +78,12 @@ fun HistoryAnalyticsScreen(
         )
 
         // 2. Biểu đồ xu hướng Nhịp tim (BPM) qua các phiên đo lịch sử
-        if (displayBase.size >= 2) {
-            BpmHistoryTrendCard(sessions = displayBase.take(15).reversed())
+        // Bỏ các phiên không đo được BPM (avgBpm = 0) thay vì thay bằng một giá trị giả định
+        val bpmSessions = remember(sessionHistory) {
+            sessionHistory.filter { it.avgBpm > 0 }.take(15).reversed()
+        }
+        if (bpmSessions.size >= 2) {
+            BpmHistoryTrendCard(sessions = bpmSessions)
         }
 
         // 3. Bộ lọc phân loại phiên đo (Tất cả / Nhịp xoang N / Gợi ý bất thường)
@@ -88,11 +91,11 @@ fun HistoryAnalyticsScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val normalCount = displayBase.count { it.isNormal && it.aamiClass == "N" && !it.isAfib }
-            val abnormalCount = displayBase.size - normalCount
+            val normalCount = sessionHistory.count { it.outcome() == SessionOutcome.NORMAL }
+            val abnormalCount = sessionHistory.size - normalCount
 
             FilterChipItem(
-                label = "Tất cả (${displayBase.size})",
+                label = "Tất cả (${sessionHistory.size})",
                 selected = selectedFilter == "ALL",
                 onClick = { selectedFilter = "ALL" },
                 modifier = Modifier.weight(1f)
@@ -201,7 +204,7 @@ private fun BpmHistoryTrendCard(
                 .background(colors.cardSubtle)
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            val bpms = sessions.map { if (it.avgBpm > 0) it.avgBpm.toFloat() else 72f }
+            val bpms = sessions.map { it.avgBpm.toFloat() }
             val minB = (bpms.minOrNull() ?: 60f).coerceAtMost(50f)
             val maxB = (bpms.maxOrNull() ?: 100f).coerceAtLeast(110f)
             val span = (maxB - minB).coerceAtLeast(10f)
@@ -244,7 +247,7 @@ private fun BpmHistoryTrendCard(
                 val x = idx * stepX
                 val norm = ((bpm - minB) / span).coerceIn(0f, 1f)
                 val y = topPadding + usableH * (1f - norm)
-                val isAbn = !sessions[idx].isNormal
+                val isAbn = sessions[idx].outcome() != SessionOutcome.NORMAL
 
                 // Vẽ chấm tròn trạng thái
                 drawCircle(
@@ -300,8 +303,9 @@ fun SessionHistoryCardItem(
 ) {
     val colors = OneUiTheme.colors
     val isQuickBpm = session.activeModelId == "quick_heart_rate"
-    val isInconclusive = session.aamiClass == "I" || session.diagnosisLabel.contains("Không thể kết luận")
-    val isNormal = session.isNormal && !isInconclusive
+    val isInconclusive = session.outcome() == SessionOutcome.INCONCLUSIVE
+    val isNormal = session.outcome() == SessionOutcome.NORMAL
+    val isAfibSuspected = session.afibAssessment() == AfibAssessment.SUSPECTED
     val accentColor = if (isQuickBpm) {
         when {
             session.avgBpm < 60 -> colors.warning
@@ -378,16 +382,20 @@ fun SessionHistoryCardItem(
                 val summaryText = if (isQuickBpm) {
                     "Đo nhanh PPG 5s • Nhịp tim tức thời"
                 } else {
-                    val afibTag = if (session.isAfib) "⚠️ AFib (${"%.0f".format(session.afibProbability * 100)}%)" else "AFib: Âm tính"
+                    val afibTag = when (session.afibAssessment()) {
+                        AfibAssessment.SUSPECTED -> "⚠️ AFib (${"%.0f".format(session.afibProbability * 100)}%)"
+                        AfibAssessment.LOW -> "AFib: Nguy cơ thấp"
+                        AfibAssessment.NOT_ASSESSED -> "AFib: Chưa đánh giá"
+                    }
                     val hrvStr = if (session.rmssdMs > 0) "${session.rmssdMs}ms" else "--"
                     "$afibTag • SQI ${session.sqiScore}% • HRV $hrvStr"
                 }
                 Text(
                     text = summaryText,
-                    color = if (!isQuickBpm && session.isAfib) colors.alert else colors.textMuted,
+                    color = if (isAfibSuspected) colors.alert else colors.textMuted,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = if (!isQuickBpm && session.isAfib) FontWeight.Bold else FontWeight.Normal
+                    fontWeight = if (isAfibSuspected) FontWeight.Bold else FontWeight.Normal
                 )
             }
 

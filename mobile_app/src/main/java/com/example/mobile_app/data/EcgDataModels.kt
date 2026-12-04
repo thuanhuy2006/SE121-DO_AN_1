@@ -2,12 +2,12 @@
 
 data class AiDiagnosticResult(
     val classId: Int = 0,
-    val aamiCategory: String = "N",
-    val label: String = "Nhịp tim bình thường",
+    val aamiCategory: String = "I",
+    val label: String = "Chưa có kết quả",
     val confidence: Float = 0.0f,
     val latencyMs: Long = 0L,
-    val isNormal: Boolean = true,
-    val probabilities: List<Float> = listOf(0.96f, 0.01f, 0.02f, 0.005f, 0.005f),
+    val isNormal: Boolean = false,
+    val probabilities: List<Float> = emptyList(),
     val totalBeatsAnalyzed: Int = 0
 )
 
@@ -16,7 +16,6 @@ data class LiveEcgPacket(
     val bpm: Int = 0,
     val accuracy: Int = 0,
     val isMeasuring: Boolean = false,
-    val isSimulated: Boolean = false,
     val isWatchConnected: Boolean = false,
     val connectedDeviceName: String? = null,
     val statusMessage: String = "Đang chờ kết nối đồng hồ...",
@@ -58,12 +57,12 @@ data class EcgSessionRecord(
     val durationSeconds: Int = 30,
     val totalBeats: Int = 0,
     val avgBpm: Int = 0,
-    val diagnosisLabel: String = "Nhịp xoang ổn định",
-    val aamiClass: String = "N",
+    // Mặc định là "chưa kết luận": thiếu dữ liệu thì không được hiện thành "bình thường"
+    val diagnosisLabel: String = "Không xác định",
+    val aamiClass: String = "I",
     val confidence: Float = 0.0f,
-    val isNormal: Boolean = true,
-    val isSimulated: Boolean = false,
-    val probabilities: List<Float> = listOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f),
+    val isNormal: Boolean = false,
+    val probabilities: List<Float> = emptyList(),
     val classDistribution: Map<String, Int> = emptyMap(),
     val sampleWaveformSnippet: List<Float> = emptyList(),
     val fullWaveform: List<Float> = emptyList(),
@@ -75,20 +74,34 @@ data class EcgSessionRecord(
     val sqiScore: Int = 0,
     val isAfib: Boolean = false,
     val afibProbability: Float = 0.0f,
+    /** false khi không đủ khoảng R-R để đánh giá rung nhĩ; lúc đó isAfib = false KHÔNG có nghĩa là âm tính */
+    val afibValid: Boolean = false,
     val symptoms: List<String> = emptyList(),
     val activeModelId: String = "ecg_1d_cnn",
-    val waveformSampleRateHz: Int = 180
+    val waveformSampleRateHz: Int = 180,
+    /** true: fullWaveform là mV; false: bản cũ đã nén về 0..1. Dùng waveformMillivolts() để đọc. */
+    val isWaveformInMillivolts: Boolean = false,
+    /** Không kết luận vì sóng nhiễu hoặc yếu, đo lại đúng cách có thể có kết quả (khác lỗi mô hình) */
+    val isPoorSignal: Boolean = false,
+    /** Giải thích và lời khuyên do đồng hồ viết cho chính phiên này; rỗng với bản đồng hồ cũ */
+    val resultSummary: String = "",
+    val resultAdvice: String = "",
+    /** Mức nhiễu từng giây do đồng hồ đo; null với bản đồng hồ cũ */
+    val noise: SessionNoiseReport? = null
 )
 
-data class ArrhythmiaEvent(
-    val id: String = java.util.UUID.randomUUID().toString(),
-    val timestamp: Long = System.currentTimeMillis(),
-    val timeFormatted: String = "--:--:--",
-    val classId: Int = 2,
-    val label: String = "Gợi ý nhịp tim sớm",
-    val confidence: Float = 0.0f,
-    val bpm: Int = 0,
-    val waveformSnippet: List<Float> = emptyList()
+/**
+ * Mức nhiễu từng giây của một phiên, đúng như đồng hồ đã dùng để bỏ đoạn nhiễu. Dùng để hiệu chỉnh ngưỡng bằng số đo
+ * của chính đồng hồ (sóng 120 Hz lưu ở điện thoại không đo lại được nhiễu trên 60 Hz).
+ */
+data class SessionNoiseReport(
+    /** Ngưỡng run cơ: độ lệch chuẩn phần sóng nhanh hơn ~18 Hz chia biên độ QRS trung vị */
+    val tremorLimit: Float,
+    /** Ngưỡng trôi nền: độ trôi trong ±1,5 giây chia biên độ QRS ở gần */
+    val driftLimit: Float,
+    val settlingSeconds: Int,
+    val tremorPerSecond: List<Float>,
+    val driftPerSecond: List<Float>
 )
 
 fun getFriendlyDiagnosis(aamiClass: String, rawLabel: String = ""): Pair<String, String> {
@@ -110,7 +123,11 @@ fun getFriendlyDiagnosis(aamiClass: String, rawLabel: String = ""): Pair<String,
         "F" -> "Gợi ý nhịp hợp nhất (Nhóm F)" to "Ghi nhận dạng sóng giao thoa (Fusion) theo phân nhóm AAMI. Vui lòng giữ yên tư thế khi đo hoặc tham khảo ý kiến chuyên môn."
         "Q" -> "Nhịp chưa phân loại rõ (Nhóm Q)" to "Hình thái tín hiệu chưa khớp rõ với các mẫu chuẩn AAMI. Hãy giữ yên cổ tay và thử đo lại."
         "AF" -> "Dấu hiệu nghi ngờ Rung nhĩ (AFib)" to "Phát hiện nhịp tim không đều hoàn toàn từ phân tích biến thiên khoảng R-R trong 30 giây. Kết quả chỉ mang tính sàng lọc tham khảo; vui lòng nghỉ ngơi và tham khảo ý kiến bác sĩ chuyên khoa tim mạch."
-        "I" -> "Không thể kết luận (Tín hiệu nhiễu)" to "Tín hiệu bị nhiễu cử động hoặc chưa đủ nhịp QRS rõ ràng. Vui lòng đặt tay lên mặt phẳng, giữ yên ngón tay và đo lại."
+        "I" -> if (rawLabel.contains("Tín hiệu kém", ignoreCase = true)) {
+            "Tín hiệu kém, cần đo lại" to "Sóng bị nhiễu hoặc quá yếu nên chưa đủ đoạn rõ để phân tích. Thả lỏng tay, tựa cẳng tay lên bàn, giữ yên lực chạm ngón tay và đo lại."
+        } else {
+            "Không thể kết luận" to "Chưa phân loại được phiên đo này. Hãy đo lại; nếu vẫn vậy, khôi phục mô hình mặc định trên điện thoại."
+        }
         else -> {
             if (rawLabel.contains("Không thể kết luận", ignoreCase = true) || rawLabel.contains("nhiễu", ignoreCase = true)) {
                 "Không thể kết luận (Tín hiệu nhiễu)" to "Tín hiệu chưa đủ rõ để phân tích. Vui lòng giữ yên ngón tay và đo lại."

@@ -6,6 +6,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+/** Một khoảng R-R và vị trí hai đỉnh R ở hai đầu (mẫu 360 Hz từ đầu phiên, cùng gốc với SessionBeat.peakSampleIndex) */
+class RrInterval(val fromPeak: Int, val toPeak: Int, val ms: Long)
+
 /**
  * Trích xuất 12 đặc trưng nhịp điệu R-R phục vụ phân loại Rung nhĩ (AFib) ở mức phiên 30s.
  * ĐẢM BẢO PARITY 100% với ai_pipeline/afib_features.py:
@@ -42,6 +45,21 @@ object AfibFeatureExtractor {
             }
         }
         return filtered.toDoubleArray()
+    }
+
+    /**
+     * Nhịp đến sớm và khoảng nghỉ bù ngay sau nó tự làm R-R dao động dù nhịp nền đều, nên chỉ xét rung nhĩ trên các khoảng
+     * không kề nhịp S, V, F. Nếu bỏ như vậy còn quá ít khoảng thì chỉ bỏ nhịp V và F: khi rung nhĩ thật, nhịp nào đến sớm
+     * cũng dễ bị gán nhầm là S. Luật này được chọn trên DS1.
+     *
+     * @param classByPeak lớp AAMI của từng nhịp theo vị trí đỉnh R; nhịp không có nhãn được coi là nhịp nền
+     * @return null nếu không còn đủ [MIN_RR_COUNT] khoảng để xét
+     */
+    fun extractFeaturesWithoutEctopy(intervals: List<RrInterval>, classByPeak: Map<Int, Int>): FloatArray? {
+        fun without(vararg excluded: Int) = extractFeatures(
+            intervals.filter { classByPeak[it.fromPeak] !in excluded.toList() && classByPeak[it.toPeak] !in excluded.toList() }.map { it.ms }
+        )
+        return without(1, 2, 3) ?: without(2, 3)
     }
 
     fun extractFeatures(rrMsList: List<Long>): FloatArray? {

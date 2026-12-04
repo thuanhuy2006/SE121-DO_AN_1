@@ -24,7 +24,12 @@ THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, THIS_DIR)
 
 from afib_features import extract_rr_features  # noqa: E402
-from preprocess import filter_ecg, filter_ecg_causal, normalize_signal, resample_to_length  # noqa: E402
+from beat_context_features import extract_context_features, normalize_session_polarity  # noqa: E402
+from preprocess import (  # noqa: E402
+    PEAK_SEARCH_RADIUS, PEAK_SWITCH_RATIO, align_r_peaks, filter_ecg, filter_ecg_causal, normalize_signal,
+    resample_to_length,
+)
+from train_beat_context import OUTPUT_PATH, WATCH_ASSET, WATCH_GOLDEN, BeatContextModel  # noqa: E402
 
 REPO_ROOT = os.path.abspath(os.path.join(THIS_DIR, ".."))
 WEAR_ASSETS_DIR = os.path.join(REPO_ROOT, "wear_os", "src", "main", "assets")
@@ -139,6 +144,97 @@ class TestKotlinSync(unittest.TestCase):
         kt_post = int(re.search(r"POST_R_SAMPLES\s*=\s*(\d+)", self.kt).group(1))
         self.assertEqual((kt_pre, kt_post), (py_pre, py_post))
         self.assertEqual(kt_pre + kt_post, 200)
+
+    def test_peak_alignment_matches_watch(self):
+        kt_radius = int(re.search(r"PEAK_SEARCH_RADIUS\s*=\s*(\d+)", self.kt).group(1))
+        kt_ratio = float(re.search(r"PEAK_SWITCH_RATIO\s*=\s*([0-9.]+)f", self.kt).group(1))
+        self.assertEqual((kt_radius, kt_ratio), (PEAK_SEARCH_RADIUS, PEAK_SWITCH_RATIO))
+
+
+def _gaussian(n: int, center: float, width: float) -> np.ndarray:
+    return np.exp(-((np.arange(n) - center) ** 2) / (2 * width ** 2))
+
+
+class TestPeakAlignment(unittest.TestCase):
+    """Nhãn MIT-BIH đánh dấu đầu phức bộ chứ không phải đỉnh R; nhịp huấn luyện phải căn như đồng hồ căn."""
+
+    def _signal(self, amplitudes):
+        x = np.zeros(400 * (len(amplitudes) + 1))
+        for i, a in enumerate(amplitudes):
+            x += a * _gaussian(len(x), 400 * (i + 1), 4)
+        return x
+
+    def test_annotation_before_peak_is_moved_to_the_peak(self):
+        x = self._signal([1.0] * 5)
+        marks = [400 * (i + 1) - 12 for i in range(5)]
+        np.testing.assert_allclose(align_r_peaks(x, marks), [400 * (i + 1) for i in range(5)], atol=1)
+
+    def test_one_negative_beat_is_aligned_on_its_own_peak(self):
+        x = self._signal([1.0, 1.0, 1.0, -1.5, 1.0])
+        marks = [400 * (i + 1) - 5 for i in range(5)]
+        np.testing.assert_allclose(align_r_peaks(x, marks), [400 * (i + 1) for i in range(5)], atol=1)
+
+
+class TestBeatContextGolden(unittest.TestCase):
+    """Cùng phiên mẫu và cùng giá trị với BeatContextFeaturesTest.kt trên Wear OS."""
+
+    PEAKS = [400, 700, 1004, 1302, 1604, 1794, 2204, 2504, 2724, 3104, 4004, 4305, 4604]
+    EXPECTED = {
+        5: [0.633333, 1.366667, 0.633333, 1.366667, 2.157895, 0.265, 0.972673, 0.998959, 0.004045, 0.007146,
+            0.036677, 0.006395, 0.361111, 1.083333, 0.833333, 0.58, 0.3, 0.06, 0.005, 0.015, -0.256, 0.26, -0.002, 0, 0],
+        8: [0.733333, 1.266667, 0.732113, 1.264559, 1.727273, 0.265, 0.631921, 0.725916, 0.301896, 0.25317,
+            0.046972, 0.010453, 1.055556, 3.166667, 0.833333, 0.2, 0.04, 0.7, 0.005, 0.015, -0.636, 0, 0.638, 0, 0],
+        10: [1.0, 1.003333, 0.998336, 1.001664, 1.003333, 0.265, 0.997107, 0.998918, 0.978691, 0.007615,
+             0.007543, 0.007457, 0.305556, 0.916667, 0.833333, 0.83, 0.04, 0.07, 0.005, 0.015, -0.006, 0, 0.008, 0, 0],
+    }
+
+    @classmethod
+    def session(cls):
+        j = np.arange(200)
+        d = j - 90.0
+        beats, probs = [], []
+        for k in range(13):
+            width = 14.0 if k == 8 else 4.0
+            p_wave = 0.0 if k == 5 else 0.12
+            beats.append(0.15 + 0.6 * np.exp(-d * d / (2 * width * width)) + p_wave * np.exp(-(d + 45) ** 2 / 72.0)
+                         + 0.2 * np.exp(-(d - 62) ** 2 / 392.0) + 0.01 * np.sin(0.1 * j * (k + 1)))
+            v = 0.7 if k == 8 else 0.05 + 0.002 * k
+            s = 0.3 if k == 5 else 0.04
+            probs.append([0.94 - v - s, s, v, 0.005, 0.015])
+        return cls.PEAKS, np.array(beats, np.float32), np.array(probs, np.float32)
+
+    def test_golden_features(self):
+        features = extract_context_features(*self.session())
+        self.assertEqual(features.shape, (13, 25))
+        for row, expected in self.EXPECTED.items():
+            np.testing.assert_allclose(features[row], expected, atol=1e-4, err_msg=f"nhịp {row}")
+
+    def test_session_too_short(self):
+        peaks, beats, probs = self.session()
+        self.assertIsNone(extract_context_features(peaks[:7], beats[:7], probs[:7]))
+
+    def test_polarity_is_decided_by_the_whole_session(self):
+        _, beats, _ = self.session()
+        self.assertFalse(normalize_session_polarity(beats)[1])
+        some = beats.copy()
+        some[:4] = 1 - some[:4]
+        self.assertFalse(normalize_session_polarity(some)[1])
+        flipped, inverted = normalize_session_polarity(1 - beats)
+        self.assertTrue(inverted)
+        np.testing.assert_allclose(flipped, beats, atol=1e-6)
+
+
+class TestBeatContextModel(unittest.TestCase):
+    """beat_context.bin thật: đồng bộ sang đồng hồ và cho đúng kết quả mẫu mà BeatContextClassifierTest.kt cũng kiểm tra."""
+
+    def test_model_matches_watch_asset_and_golden_probabilities(self):
+        with open(OUTPUT_PATH, "rb") as ours, open(WATCH_ASSET, "rb") as watch:
+            self.assertEqual(ours.read(), watch.read(), "beat_context.bin trên đồng hồ khác bản trong ai_pipeline")
+        golden = np.loadtxt(WATCH_GOLDEN, delimiter=",")
+        self.assertGreaterEqual(len(golden), 6)
+        probs = BeatContextModel().predict(golden[:, :25])
+        np.testing.assert_allclose(probs, golden[:, 25:], atol=1e-5)
+        self.assertTrue({0, 1, 2} <= set(probs.argmax(axis=1)), "Mẫu phải có đủ nhịp N, S và V")
 
 
 class TestAfibFeaturesGolden(unittest.TestCase):

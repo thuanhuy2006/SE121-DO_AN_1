@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.EcgSessionRecord
+import com.example.mobile_app.data.SessionOutcome
+import com.example.mobile_app.data.outcome
 import com.example.mobile_app.ui.components.OneUiCard
 import com.example.mobile_app.ui.components.OneUiLargeHeader
 import com.example.mobile_app.ui.components.OneUiPillBadge
@@ -80,9 +82,8 @@ private fun LatestSessionReportCard(
 ) {
     val colors = OneUiTheme.colors
     val isQuickBpmMode = session.activeModelId == "quick_heart_rate"
-    val isInconclusive = session.aamiClass == "I" || session.diagnosisLabel.contains("Không thể kết luận")
-    val isAfib = session.isAfib || session.aamiClass == "AF"
-    val isNormal = session.isNormal && !isInconclusive && !isAfib
+    val isInconclusive = session.outcome() == SessionOutcome.INCONCLUSIVE
+    val isNormal = session.outcome() == SessionOutcome.NORMAL
 
     val bpmColor = when {
         session.avgBpm < 60 -> colors.warning
@@ -204,6 +205,7 @@ private fun LatestSessionReportCard(
 
                 OneUiPillBadge(
                     text = when {
+                        isInconclusive && session.isPoorSignal -> "⚠️ Tín hiệu kém"
                         isInconclusive -> "⚠️ Chưa rõ"
                         isNormal -> "✓ Bình thường"
                         else -> "⚠️ Bất thường"
@@ -219,13 +221,11 @@ private fun LatestSessionReportCard(
         // Hàng 3: Đồ thị dải sóng ECG 30s
         if (session.fullWaveform.isNotEmpty()) {
             FullSessionEcgViewer(
-                waveform = session.fullWaveform,
-                abnormalBeats = session.abnormalBeats,
-                sampleRateHz = session.waveformSampleRateHz,
+                session = session,
                 showDetails = false,
                 chartHeight = 250.dp
             )
-        } else if (session.sampleWaveformSnippet.size >= 10) {
+        } else if (!isQuickBpmMode && session.sampleWaveformSnippet.size >= 10) {
             SampleWaveformBox(session = session, accentColor = bpmColor)
         }
 
@@ -290,17 +290,6 @@ private fun SampleWaveformBox(
                 path = path,
                 color = accentColor,
                 style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-        }
-        if (session.activeModelId == "quick_heart_rate") {
-            // P2-4: đo nhanh PPG chỉ gửi đường minh họa, không phải sóng đo thật
-            Text(
-                text = "Minh họa, không phải sóng đo thật",
-                color = colors.textMuted,
-                fontSize = 10.5.sp,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
             )
         }
     }

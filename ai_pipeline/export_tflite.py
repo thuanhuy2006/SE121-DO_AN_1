@@ -37,7 +37,7 @@ def _load_calibration_samples(csv_path: str, num_samples: int = 500) -> np.ndarr
 
     df = pd.read_csv(csv_path)
     if 'label' in df.columns:
-        feature_cols = [c for c in df.columns if c not in ['label', 'patient_id']]
+        feature_cols = [f"f_{i}" for i in range(WINDOW_SIZE)]
         X = df[feature_cols].values.astype(np.float32)
     else:
         # CSV Kaggle không header: 187 cột đặc trưng + 1 cột nhãn

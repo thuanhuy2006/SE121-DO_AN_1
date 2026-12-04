@@ -10,7 +10,9 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.mobile_app.MainActivity
+import com.example.mobile_app.data.AfibAssessment
 import com.example.mobile_app.data.EcgSessionRecord
+import com.example.mobile_app.data.afibAssessment
 import com.example.mobile_app.data.EcgStorageManager
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
@@ -34,7 +36,8 @@ object EcgWearableListenerNotificationHelper {
             .replace(Regex("\\s*\\((N - )?Tham khảo\\)"), "")
             .trim()
         val bpmStr = if (session.avgBpm > 0) "${session.avgBpm} bpm" else "-- bpm"
-        val afibAlert = if (session.isAfib) " • ⚠️ Nghi ngờ Rung nhĩ" else ""
+        // Nhãn kết luận đã nói về rung nhĩ thì không lặp lại
+        val afibAlert = if (session.afibAssessment() == AfibAssessment.SUSPECTED && session.aamiClass != "AF") " • ⚠️ Nghi ngờ Rung nhĩ" else ""
         val sympAlert = if (session.symptoms.isNotEmpty()) " • [${session.symptoms.joinToString(", ")}]" else ""
 
         return "$cleanLabel • $bpmStr$afibAlert$sympAlert"
@@ -71,16 +74,16 @@ object EcgWearableListenerNotificationHelper {
             )
 
             val notificationText = formatNotificationText(session)
-            val subtext = "Chỉ số điện tâm đồ Lead I"
+            val subtext = if (session.activeModelId == "quick_heart_rate") "Cảm biến quang PPG" else "Chỉ số điện tâm đồ Lead I"
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("Galaxy Watch 7: Báo cáo ECG mới")
+                .setContentTitle(if (session.activeModelId == "quick_heart_rate") "Đồng hồ: Kết quả đo nhịp tim nhanh" else "Đồng hồ: Báo cáo ECG mới")
                 .setContentText(notificationText)
                 .setSubText(subtext)
                 .setStyle(
                     NotificationCompat.BigTextStyle()
-                        .bigText("$notificationText\nKết quả đo 30s đã được đồng bộ và lưu trữ an toàn. Chạm để xem dải sóng và phân tích chi tiết.")
+                        .bigText("$notificationText\nKết quả đo ${session.durationSeconds}s đã được đồng bộ và lưu trữ an toàn. Chạm để xem dải sóng và phân tích chi tiết.")
                 )
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(pendingIntent)
@@ -181,6 +184,12 @@ class EcgWearableListenerService : WearableListenerService() {
             try {
                 val json = JSONObject(jsonStr)
                 val sessionRecord = EcgStorageManager.parseWatchSessionPacket(json)
+                if (EcgStorageManager.isLegacySimulatedSession(json)) {
+                    // Vẫn ACK để Watch xóa phiên mô phỏng cũ khỏi hàng đợi offline
+                    sendAckToWatch(sessionRecord.id, sourceNodeId)
+                    Log.i(TAG, "Bỏ qua phiên mô phỏng cũ ${sessionRecord.id}.")
+                    return@launch
+                }
 
                 // Đọc-sửa-ghi nguyên tử + chống trùng lặp trong cùng một khóa với WearableDataReceiver
                 val result = storageManager.upsertSession(sessionRecord)

@@ -8,7 +8,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.io.OutputStreamWriter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
@@ -21,7 +20,9 @@ import java.util.UUID
  * Dữ liệu được lưu trong phân vùng nhớ riêng biệt và bảo mật của ứng dụng (Internal Storage),
  * đảm bảo dữ liệu không bị mất sau khi đóng app hoặc khởi động lại thiết bị.
  */
-class EcgStorageManager(private val context: Context) {
+class EcgStorageManager(private val filesDir: File) {
+
+    constructor(context: Context) : this(context.filesDir)
 
     companion object {
         private const val TAG = "EcgStorageManager"
@@ -30,10 +31,45 @@ class EcgStorageManager(private val context: Context) {
         private val storageLock = Any()
         val sessionsChangedEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
+        /**
+         * Phiên do chế độ mô phỏng của các bản app cũ tạo ra (chế độ này đã bị gỡ bỏ).
+         * Không lưu và không hiển thị, để dữ liệu giả không lẫn vào lịch sử đo thật.
+         */
+        fun isLegacySimulatedSession(json: JSONObject): Boolean = json.optBoolean("isSimulated", false)
+
+        private const val WAVEFORM_UNIT_MV = "mV"
+
+        /** Phiên lưu từ bản cũ không có trường afibValid: xác suất > 0 nghĩa là model AFib đã thật sự chạy. */
+        private fun readAfibValid(json: JSONObject): Boolean =
+            json.optBoolean("afibValid", json.optDouble("afibProbability", 0.0) > 0.0)
+
+        /** Gói "noise" của đồng hồ (mức nhiễu từng giây); null nếu không có */
+        private fun readNoise(json: JSONObject): SessionNoiseReport? {
+            val noise = json.optJSONObject("noise") ?: return null
+            fun floats(name: String): List<Float> {
+                val array = noise.optJSONArray(name) ?: return emptyList()
+                return List(array.length()) { array.optDouble(it, 0.0).toFloat() }
+            }
+            return SessionNoiseReport(
+                tremorLimit = noise.optDouble("tremorLimit", 0.0).toFloat(),
+                driftLimit = noise.optDouble("driftLimit", 0.0).toFloat(),
+                settlingSeconds = noise.optInt("settlingSeconds", 0),
+                tremorPerSecond = floats("tremorPerSecond"),
+                driftPerSecond = floats("driftPerSecond")
+            )
+        }
+
+        private fun noiseToJson(noise: SessionNoiseReport): JSONObject = JSONObject().apply {
+            put("tremorLimit", noise.tremorLimit.toDouble())
+            put("driftLimit", noise.driftLimit.toDouble())
+            put("settlingSeconds", noise.settlingSeconds)
+            put("tremorPerSecond", JSONArray().apply { noise.tremorPerSecond.forEach { put(it.toDouble()) } })
+            put("driftPerSecond", JSONArray().apply { noise.driftPerSecond.forEach { put(it.toDouble()) } })
+        }
+
         fun parseWatchSessionPacket(
             json: JSONObject,
-            fallbackModelId: String = "ecg_1d_cnn",
-            fallbackSnippet: List<Float> = emptyList()
+            fallbackModelId: String = "ecg_1d_cnn"
         ): EcgSessionRecord {
             val timestamp = json.optLong("timestamp", System.currentTimeMillis())
             val timeFormat = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
@@ -43,11 +79,10 @@ class EcgStorageManager(private val context: Context) {
             val duration = json.optInt("durationSeconds", 30)
             val totalBeats = json.optInt("totalBeats", 0)
             val avgBpm = json.optInt("avgBpm", 0)
-            val diagnosisLabel = json.optString("diagnosisLabel", "Nhịp xoang ổn định")
-            val aamiClass = json.optString("aamiClass", "N")
+            val diagnosisLabel = json.optString("diagnosisLabel", "Không xác định")
+            val aamiClass = json.optString("aamiClass", "I")
             val confidence = json.optDouble("confidence", 0.0).toFloat()
-            val isNormal = json.optBoolean("isNormal", true)
-            val isSimulated = json.optBoolean("isSimulated", false)
+            val isNormal = json.optBoolean("isNormal", false)
             val activeModelId = json.optString(
                 "activeModelId",
                 if (duration == 5) "quick_heart_rate" else fallbackModelId
@@ -63,8 +98,6 @@ class EcgStorageManager(private val context: Context) {
                 for (i in 0 until probsJson.length()) {
                     probabilities.add(probsJson.optDouble(i, 0.0).toFloat())
                 }
-            } else {
-                probabilities.addAll(listOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f))
             }
 
             val distObj = json.optJSONObject("classDistribution")
@@ -79,7 +112,8 @@ class EcgStorageManager(private val context: Context) {
 
             val snippetJson = json.optJSONArray("sampleSnippet")
             val snippet = mutableListOf<Float>()
-            if (snippetJson != null) {
+            // Đo nhanh PPG không có dạng sóng; bản watch cũ gửi kèm một đường vẽ sẵn nên phải bỏ qua
+            if (snippetJson != null && activeModelId != "quick_heart_rate") {
                 for (i in 0 until snippetJson.length()) {
                     snippet.add(snippetJson.optDouble(i, 0.5).toFloat())
                 }
@@ -136,33 +170,38 @@ class EcgStorageManager(private val context: Context) {
                 durationSeconds = duration,
                 totalBeats = totalBeats,
                 avgBpm = avgBpm,
-                diagnosisLabel = if (isSimulated) "[Mô phỏng] $diagnosisLabel" else diagnosisLabel,
+                diagnosisLabel = diagnosisLabel,
                 aamiClass = aamiClass,
                 confidence = confidence,
                 isNormal = isNormal,
-                isSimulated = isSimulated,
                 probabilities = probabilities,
                 classDistribution = distribution,
-                sampleWaveformSnippet = if (snippet.isNotEmpty()) snippet else fallbackSnippet,
+                sampleWaveformSnippet = snippet,
                 fullWaveform = fullWaveform,
                 abnormalBeats = abnormalBeatsList,
                 rmssdMs = json.optInt("rmssdMs", 0),
                 sdnnMs = json.optInt("sdnnMs", 0),
                 stressLevel = json.optString("stressLevel", "Chưa đủ dữ liệu"),
                 stressScore = json.optInt("stressScore", 0),
-                sqiScore = json.optInt("sqiScore", 95),
+                sqiScore = json.optInt("sqiScore", 0),
                 isAfib = json.optBoolean("isAfib", false),
                 afibProbability = json.optDouble("afibProbability", 0.0).toFloat(),
                 symptoms = symptomsList,
                 activeModelId = activeModelId,
-                waveformSampleRateHz = json.optInt("waveformSampleRateHz", 180)
+                waveformSampleRateHz = json.optInt("waveformSampleRateHz", 180),
+                isWaveformInMillivolts = json.optString("waveformUnit") == WAVEFORM_UNIT_MV,
+                afibValid = readAfibValid(json),
+                isPoorSignal = json.optBoolean("poorSignal", false),
+                resultSummary = json.optString("summary", ""),
+                resultAdvice = json.optString("advice", ""),
+                noise = readNoise(json)
             )
         }
     }
 
-    private val sessionsFile: File get() = File(context.filesDir, SESSIONS_FILE)
+    private val sessionsFile: File get() = File(filesDir, SESSIONS_FILE)
     private val waveformsDir: File
-        get() = File(context.filesDir, "waveforms").apply {
+        get() = File(filesDir, "waveforms").apply {
             if (!exists()) mkdirs()
         }
 
@@ -188,6 +227,7 @@ class EcgStorageManager(private val context: Context) {
 
             for (i in 0 until jsonArray.length()) {
                 val obj = jsonArray.getJSONObject(i)
+                if (isLegacySimulatedSession(obj)) continue
                 result.add(parseSessionRecord(obj))
             }
             Log.d(TAG, "Đã nạp thành công ${result.size} phiên đo từ bộ nhớ nội bộ.")
@@ -292,7 +332,7 @@ class EcgStorageManager(private val context: Context) {
             if (sessionsFile.exists()) {
                 sessionsFile.delete()
             }
-            val legacyEventsFile = File(context.filesDir, EVENTS_FILE)
+            val legacyEventsFile = File(filesDir, EVENTS_FILE)
             if (legacyEventsFile.exists()) {
                 legacyEventsFile.delete()
             }
@@ -332,30 +372,30 @@ class EcgStorageManager(private val context: Context) {
         }
     }
 
-    private fun atomicWrite(targetFile: File, content: String) {
-        val tempFile = File(targetFile.parentFile, "${targetFile.name}.${UUID.randomUUID()}.tmp")
-        FileOutputStream(tempFile).use { fos ->
-            OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                writer.write(content)
-                writer.flush()
-            }
-            fos.fd.sync()
-        }
-        atomicMoveOrCopy(tempFile, targetFile)
-    }
+    private fun atomicWrite(targetFile: File, content: String) =
+        atomicWriteBytes(targetFile, content.toByteArray(StandardCharsets.UTF_8))
 
     private fun writeWaveformBinary(targetFile: File, waveform: List<Float>) {
-        val tempFile = File(targetFile.parentFile, "${targetFile.name}.${UUID.randomUUID()}.tmp")
         val buffer = ByteBuffer.allocate(waveform.size * 4).order(ByteOrder.LITTLE_ENDIAN)
         for (v in waveform) {
             buffer.putFloat(v)
         }
-        FileOutputStream(tempFile).use { fos ->
-            fos.write(buffer.array())
-            fos.flush()
-            fos.fd.sync()
+        atomicWriteBytes(targetFile, buffer.array())
+    }
+
+    /** Ghi ra file tạm, ép xuống đĩa rồi mới đổi tên. fd.sync() phải chạy khi stream còn mở. */
+    private fun atomicWriteBytes(targetFile: File, bytes: ByteArray) {
+        val tempFile = File(targetFile.parentFile, "${targetFile.name}.${UUID.randomUUID()}.tmp")
+        try {
+            FileOutputStream(tempFile).use { fos ->
+                fos.write(bytes)
+                fos.flush()
+                fos.fd.sync()
+            }
+            atomicMoveOrCopy(tempFile, targetFile)
+        } finally {
+            if (tempFile.exists()) tempFile.delete()
         }
-        atomicMoveOrCopy(tempFile, targetFile)
     }
 
     private fun readWaveformBinary(file: File): List<Float> {
@@ -388,7 +428,10 @@ class EcgStorageManager(private val context: Context) {
         obj.put("aamiClass", record.aamiClass)
         obj.put("confidence", record.confidence.toDouble())
         obj.put("isNormal", record.isNormal)
-        obj.put("isSimulated", record.isSimulated)
+        obj.put("poorSignal", record.isPoorSignal)
+        obj.put("summary", record.resultSummary)
+        obj.put("advice", record.resultAdvice)
+        record.noise?.let { obj.put("noise", noiseToJson(it)) }
 
         val probArray = JSONArray()
         record.probabilities.forEach { probArray.put(it.toDouble()) }
@@ -411,6 +454,8 @@ class EcgStorageManager(private val context: Context) {
         obj.put("afibProbability", record.afibProbability.toDouble())
         obj.put("activeModelId", record.activeModelId)
         obj.put("waveformSampleRateHz", record.waveformSampleRateHz)
+        if (record.isWaveformInMillivolts) obj.put("waveformUnit", WAVEFORM_UNIT_MV)
+        obj.put("afibValid", record.afibValid)
         val sympArray = JSONArray()
         record.symptoms.forEach { sympArray.put(it) }
         obj.put("symptoms", sympArray)
@@ -441,8 +486,6 @@ class EcgStorageManager(private val context: Context) {
             for (i in 0 until probArray.length()) {
                 probabilities.add(probArray.optDouble(i, 0.0).toFloat())
             }
-        } else {
-            probabilities.addAll(listOf(0.96f, 0.01f, 0.02f, 0.005f, 0.005f))
         }
 
         val classDistribution = mutableMapOf<String, Int>()
@@ -453,15 +496,21 @@ class EcgStorageManager(private val context: Context) {
             }
         }
 
+        val durationSeconds = obj.optInt("durationSeconds", 30)
+        val activeModelId = obj.optString(
+            "activeModelId",
+            if (durationSeconds == 5) "quick_heart_rate" else "ecg_1d_cnn"
+        )
+
         val sampleWaveformSnippet = mutableListOf<Float>()
         val waveArray = obj.optJSONArray("sampleWaveformSnippet")
-        if (waveArray != null) {
+        // Phiên đo nhanh PPG cũ lưu một đường vẽ sẵn, không phải sóng đo thật
+        if (waveArray != null && activeModelId != "quick_heart_rate") {
             for (i in 0 until waveArray.length()) {
                 sampleWaveformSnippet.add(waveArray.optDouble(i, 0.5).toFloat())
             }
         }
 
-        val durationSeconds = obj.optInt("durationSeconds", 30)
         val sessionId = obj.optString("id", UUID.randomUUID().toString())
         return EcgSessionRecord(
             id = sessionId,
@@ -472,10 +521,9 @@ class EcgStorageManager(private val context: Context) {
             totalBeats = obj.optInt("totalBeats", 0),
             avgBpm = obj.optInt("avgBpm", 0),
             diagnosisLabel = obj.optString("diagnosisLabel", "Không xác định"),
-            aamiClass = obj.optString("aamiClass", "N"),
+            aamiClass = obj.optString("aamiClass", "I"),
             confidence = obj.optDouble("confidence", 0.0).toFloat(),
-            isNormal = obj.optBoolean("isNormal", true),
-            isSimulated = obj.optBoolean("isSimulated", false),
+            isNormal = obj.optBoolean("isNormal", false),
             probabilities = probabilities,
             classDistribution = classDistribution,
             sampleWaveformSnippet = sampleWaveformSnippet,
@@ -486,11 +534,14 @@ class EcgStorageManager(private val context: Context) {
             sqiScore = obj.optInt("sqiScore", 0),
             isAfib = obj.optBoolean("isAfib", false),
             afibProbability = obj.optDouble("afibProbability", 0.0).toFloat(),
-            activeModelId = obj.optString(
-                "activeModelId",
-                if (durationSeconds == 5) "quick_heart_rate" else "ecg_1d_cnn"
-            ),
+            activeModelId = activeModelId,
             waveformSampleRateHz = obj.optInt("waveformSampleRateHz", 180),
+            isWaveformInMillivolts = obj.optString("waveformUnit") == WAVEFORM_UNIT_MV,
+            afibValid = readAfibValid(obj),
+            isPoorSignal = obj.optBoolean("poorSignal", false),
+            resultSummary = obj.optString("summary", ""),
+            resultAdvice = obj.optString("advice", ""),
+            noise = readNoise(obj),
             symptoms = run {
                 val list = mutableListOf<String>()
                 val arr = obj.optJSONArray("symptoms")
