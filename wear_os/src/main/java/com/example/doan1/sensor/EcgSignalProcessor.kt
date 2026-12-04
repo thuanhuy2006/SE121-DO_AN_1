@@ -850,6 +850,7 @@ class EcgSignalProcessor(
     @Synchronized
     fun getSessionWaveformSize(): Int = sessionWaveformSize
 
+    @Synchronized
     fun resetFlatline() {
         flatlineSampleCounter = 0
         isFlatlineDetected = false

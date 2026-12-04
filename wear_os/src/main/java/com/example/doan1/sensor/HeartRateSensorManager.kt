@@ -453,7 +453,9 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
 
     fun exitChargingMode() {
         isCharging = false
-        startListening()
+        if (isAppInForeground) {
+            startListening()
+        }
     }
 
     private fun clearSessionBeatState() {
@@ -478,7 +480,12 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
         watchdogJob = null
     }
 
+    // P1-4: lệnh đo từ điện thoại chỉ được bật cảm biến khi app đang hiển thị
+    @Volatile
+    private var isAppInForeground = false
+
     fun onResume() {
+        isAppInForeground = true
         isCharging = isDeviceCharging()
         transportBridge.startBridgeServers()
         transportBridge.refreshConnectedNodes()
@@ -496,8 +503,12 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
     }
 
     fun onStop() {
+        isAppInForeground = false
         stopSamsungEcgTracker()
         pauseBackgroundJobs()
+        // Không gửi heartbeat / flush định kỳ khi app ở nền (tiết kiệm pin)
+        heartbeatJob?.cancel()
+        heartbeatJob = null
     }
 
     fun dismissSessionResult() {
@@ -872,6 +883,11 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 _isPhoneConnected.value = false
             }
             "/start_measurement" -> {
+                if (!isAppInForeground) {
+                    Log.i(TAG, "Bỏ qua /start_measurement vì ứng dụng đồng hồ đang ở nền")
+                    broadcastMeasurementState()
+                    return
+                }
                 vibrateShort()
                 startListening(forceSimulation = false)
             }
@@ -880,10 +896,19 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 stopListening()
             }
             "/restart_session" -> {
+                if (!isAppInForeground) {
+                    Log.i(TAG, "Bỏ qua /restart_session vì ứng dụng đồng hồ đang ở nền")
+                    broadcastMeasurementState()
+                    return
+                }
                 vibrateShort()
                 restartSession()
             }
             "/set_simulation_mode" -> {
+                if (!isAppInForeground) {
+                    Log.i(TAG, "Bỏ qua /set_simulation_mode vì ứng dụng đồng hồ đang ở nền")
+                    return
+                }
                 val enable = try {
                     JSONObject(payloadStr).optBoolean("enable", false)
                 } catch (_: Exception) {
@@ -1693,6 +1718,8 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
     }
 
     private fun onSessionFinished() {
+        // P1-1: dừng cảm biến TRƯỚC khi tổng hợp để RR/HRV/SQI/waveform không đổi trong lúc tính
+        stopSamsungEcgTracker()
         signalProcessor.stopSessionWaveformRecording()
         beatInferenceJob?.cancel()
         beatInferenceJob = null

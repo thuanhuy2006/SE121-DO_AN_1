@@ -86,6 +86,39 @@ class WatchTransportBridge(
     }
     private val offlineLock = Any()
 
+    // P1-5: Phone gửi cùng một lệnh qua MessageClient, DataItem /mobile_command và bridge.
+    // Bỏ lệnh trùng (cùng path + payload) trong cửa sổ ngắn để không chạy 2 lần.
+    private val recentCommands = LinkedHashMap<String, Long>()
+    private val commandDedupLock = Any()
+    private val commandDedupWindowMs = 3_000L
+    private val staleDataItemCommandMs = 15_000L
+
+    // P1-4: chỉ flush hàng đợi offline khi vừa có kết nối lại, hoặc tối đa mỗi 60 giây
+    @Volatile
+    private var hadConnectedNode = false
+    @Volatile
+    private var lastFlushAtMs = 0L
+    private val minFlushIntervalMs = 60_000L
+
+    private fun dispatchRemoteCommand(path: String, payloadStr: String, sourceNodeId: String?) {
+        val now = System.currentTimeMillis()
+        val key = path + "|" + payloadStr.hashCode() + "|" + payloadStr.length
+        val isDuplicate = synchronized(commandDedupLock) {
+            val iter = recentCommands.entries.iterator()
+            while (iter.hasNext()) {
+                if (now - iter.next().value > commandDedupWindowMs) iter.remove()
+            }
+            val seen = recentCommands.containsKey(key)
+            recentCommands[key] = now
+            seen
+        }
+        if (isDuplicate) {
+            Log.d(tag, "Bỏ qua lệnh trùng $path (đã nhận qua kênh khác)")
+            return
+        }
+        onRemoteCommand(path, payloadStr, sourceNodeId)
+    }
+
     fun start() {
         messageClient.addListener(this)
         dataClient.addListener(this)
@@ -110,7 +143,13 @@ class WatchTransportBridge(
                     try {
                         val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
                         val cmd = dataMap.getString("command", "")
-                        onRemoteCommand(cmd, dataMap.getString("payload", ""), null)
+                        val sentAt = dataMap.getLong("timestamp", 0L)
+                        if (sentAt > 0L && kotlin.math.abs(System.currentTimeMillis() - sentAt) > staleDataItemCommandMs) {
+                            // DataItem có thể đến muộn khi đồng hồ kết nối lại: không chạy lệnh cũ
+                            Log.d(tag, "Bỏ qua lệnh cũ $cmd từ DataItem (${System.currentTimeMillis() - sentAt} ms)")
+                            continue
+                        }
+                        dispatchRemoteCommand(cmd, dataMap.getString("payload", ""), null)
                     } catch (e: Exception) {
                         Log.w(tag, "Lỗi đọc /mobile_command từ DataClient: ${e.message}")
                     }
@@ -127,7 +166,7 @@ class WatchTransportBridge(
         } catch (_: Exception) {
             ""
         }
-        onRemoteCommand(event.path, payloadStr, event.sourceNodeId)
+        dispatchRemoteCommand(event.path, payloadStr, event.sourceNodeId)
     }
 
     fun refreshConnectedNodes() {
@@ -137,7 +176,13 @@ class WatchTransportBridge(
                 if (first != null) {
                     cachedTargetNodeId = first.id
                     onPhoneConnectionChanged(true)
-                    flushPendingOfflineSessions()
+                    val justReconnected = !hadConnectedNode
+                    hadConnectedNode = true
+                    if (justReconnected || System.currentTimeMillis() - lastFlushAtMs >= minFlushIntervalMs) {
+                        flushPendingOfflineSessions()
+                    }
+                } else {
+                    hadConnectedNode = false
                 }
             }
         } catch (_: Exception) {}
@@ -315,6 +360,7 @@ class WatchTransportBridge(
     }
 
     fun flushPendingOfflineSessions() {
+        lastFlushAtMs = System.currentTimeMillis()
         scope.launch(Dispatchers.IO) {
             try {
                 val pending = synchronized(offlineLock) {
@@ -462,11 +508,9 @@ class WatchTransportBridge(
                 try { bluetoothServerSocket?.close() } catch (_: Exception) {}
 
                 try {
-                    val server = try {
-                        adapter.listenUsingRfcommWithServiceRecord("GalaxyWatchEcg", sppUuid)
-                    } catch (_: Exception) {
-                        adapter.listenUsingInsecureRfcommWithServiceRecord("GalaxyWatchEcg", sppUuid)
-                    }
+                    // Chỉ dùng RFCOMM secure (yêu cầu thiết bị đã ghép đôi/bonded).
+                    // Không fallback sang insecure vì client đó sẽ nhận được dữ liệu ECG đang chờ đồng bộ.
+                    val server = adapter.listenUsingRfcommWithServiceRecord("GalaxyWatchEcg", sppUuid)
                     bluetoothServerSocket = server
                     Log.i(tag, "Bluetooth Data Layer Fallback Server sẵn sàng nhận kết nối từ Mobile...")
 
@@ -516,7 +560,10 @@ class WatchTransportBridge(
                     try {
                         val json = JSONObject(line)
                         val path = json.optString("path", "")
-                        onRemoteCommand(path, line, null)
+                        // P1-3: Phone bọc lệnh thành {"path","payload":"<chuỗi>","timestamp"}.
+                        // Bóc payload để handler nhận đúng định dạng như khi đi qua MessageClient.
+                        val payloadStr = if (json.has("payload")) json.optString("payload", "") else line
+                        dispatchRemoteCommand(path, payloadStr, null)
                     } catch (_: Exception) {}
                 }
             }

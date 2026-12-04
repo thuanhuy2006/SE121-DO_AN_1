@@ -596,21 +596,9 @@ class WearableDataReceiver private constructor(rawContext: Context) :
 
                 try { bluetoothAdapter?.cancelDiscovery() } catch (_: Exception) {}
 
-                try {
-                    socket = remoteDevice.createRfcommSocketToServiceRecord(SPP_UUID)
-                    socket.connect()
-                } catch (e1: Exception) {
-                    try { socket?.close() } catch (_: Exception) {}
-                    try {
-                        socket = remoteDevice.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
-                        socket.connect()
-                    } catch (e2: Exception) {
-                        try { socket?.close() } catch (_: Exception) {}
-                        val m = remoteDevice.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
-                        socket = m.invoke(remoteDevice, 1) as BluetoothSocket
-                        socket.connect()
-                    }
-                }
+                // Chỉ dùng kết nối RFCOMM có mã hóa (thiết bị đã ghép đôi); bỏ fallback insecure/reflection
+                socket = remoteDevice.createRfcommSocketToServiceRecord(SPP_UUID)
+                socket.connect()
 
                 bluetoothSocket = socket
                 _activeConnectedNodeId.value = device.id
