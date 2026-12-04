@@ -87,7 +87,7 @@ pip install tensorflow scipy numpy pandas scikit-learn wfdb
 Kiểm tra bộ lọc, đồng bộ DSP/AFib giữa Python và Wear OS, và chạy toàn bộ unit test:
 
 ```bash
-python -m unittest ai_pipeline/test_filter.py ai_pipeline/test_device_rules.py -v
+python -m unittest ai_pipeline/test_filter.py ai_pipeline/test_device_rules.py ai_pipeline/test_watch_rpeak.py -v
 .\gradlew.bat :wear_os:testDebugUnitTest :mobile_app:testDebugUnitTest --console=plain --no-configuration-cache
 ```
 
@@ -110,7 +110,15 @@ python -m unittest ai_pipeline/test_filter.py ai_pipeline/test_device_rules.py -
 
    > **Giới hạn cần ghi trong báo cáo:** MIT-BIH ghi ở đạo trình MLII, còn Galaxy Watch đo Lead I (hai ngón tay), nên hình thái QRS khác nhau. Model AFib được train trên đỉnh R chuẩn của AFDB, còn đồng hồ dùng Pan-Tompkins (có thể sót hoặc thừa nhịp). Các số liệu trên là kết quả trên dữ liệu chuẩn, chưa phải hiệu năng đã kiểm chứng trên đồng hồ.
 
-3. **Lượng tử hóa & Xuất file `.tflite`** (`DEFAULT` | `FLOAT16` | `INT8`):
+3. **Train lại model AFib trên đỉnh R do đồng hồ phát hiện** (khuyến nghị):
+
+   ```bat
+   ai_pipeline\retrain_afib.bat
+   ```
+
+   Script cài `wfdb` + `numba`, tải tín hiệu AFDB và MIT-BIH (khoảng 700 MB, chỉ lần đầu), chạy bản Python của bộ Pan-Tompkins trên đồng hồ (`ai_pipeline/watch_rpeak.py`) cho từng cửa sổ 30 s như một phiên đo mới, rồi train và xuất `afib_rr.tflite`. Ngưỡng mới được ghi tự động vào `AfibRhythmClassifier.DEFAULT_THRESHOLD`. Muốn quay về cách cũ (đỉnh R chuẩn của chuyên gia): `python ai_pipeline/build_afib_dataset.py --peaks annotation`.
+
+4. **Lượng tử hóa & Xuất file `.tflite`** (`DEFAULT` | `FLOAT16` | `INT8`):
    ```bash
    python ai_pipeline/export_tflite.py ai_pipeline/ecg_model.keras DEFAULT
    ```
