@@ -176,7 +176,8 @@ class EcgStorageManager(private val context: Context) {
     // 1. Quản lý Lịch sử Phiên đo ECG 30 Giây
     // ==========================================
 
-    fun loadSessions(): List<EcgSessionRecord> = synchronized(storageLock) {
+    /** Đọc danh sách phiên đo. Phải gọi bên trong synchronized(storageLock). */
+    private fun readSessionsLocked(): List<EcgSessionRecord> {
         val file = sessionsFile
         if (!file.exists()) return emptyList()
 
@@ -193,12 +194,66 @@ class EcgStorageManager(private val context: Context) {
             result
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi đọc danh sách phiên đo: ${e.message}", e)
+            // Giữ lại bản gốc bị hỏng thay vì để lần ghi kế tiếp ghi đè mất toàn bộ lịch sử
+            try {
+                val backup = File(file.parentFile, "${file.name}.corrupt-${System.currentTimeMillis()}")
+                if (file.renameTo(backup)) {
+                    Log.w(TAG, "Đã sao lưu file lịch sử bị hỏng sang ${backup.name}")
+                }
+            } catch (_: Exception) {}
             emptyList()
         }
     }
 
-    fun saveSessions(sessions: List<EcgSessionRecord>) = synchronized(storageLock) {
-        try {
+    fun loadSessions(): List<EcgSessionRecord> = synchronized(storageLock) {
+        readSessionsLocked()
+    }
+
+    enum class UpsertStatus { INSERTED, DUPLICATE, FAILED }
+
+    data class UpsertResult(val status: UpsertStatus, val sessions: List<EcgSessionRecord>)
+
+    /**
+     * Thêm một phiên đo theo kiểu đọc-sửa-ghi NGUYÊN TỬ (toàn bộ trong storageLock).
+     * Đây là đường ghi duy nhất cho phiên mới, dùng chung cho EcgWearableListenerService và WearableDataReceiver.
+     * Chỉ được gửi ACK về Watch khi status != FAILED.
+     */
+    fun upsertSession(record: EcgSessionRecord): UpsertResult = synchronized(storageLock) {
+        val existing = readSessionsLocked()
+        val isDuplicate = existing.any {
+            it.id == record.id || kotlin.math.abs(it.timestamp - record.timestamp) < 2000L
+        }
+        if (isDuplicate) {
+            return UpsertResult(UpsertStatus.DUPLICATE, existing)
+        }
+        val updated = (listOf(record) + existing)
+            .sortedByDescending { it.timestamp }
+            .take(100)
+        return if (writeSessionsLocked(updated)) {
+            UpsertResult(UpsertStatus.INSERTED, updated)
+        } else {
+            UpsertResult(UpsertStatus.FAILED, existing)
+        }
+    }
+
+    /**
+     * Cập nhật triệu chứng trên dữ liệu đọc mới nhất từ đĩa (không dùng bản sao trong RAM).
+     * Trả về danh sách sau cập nhật, hoặc null nếu không tìm thấy phiên / ghi thất bại.
+     */
+    fun updateSymptoms(sessionId: String, symptoms: List<String>): List<EcgSessionRecord>? = synchronized(storageLock) {
+        val existing = readSessionsLocked()
+        if (existing.none { it.id == sessionId }) return null
+        val updated = existing.map { if (it.id == sessionId) it.copy(symptoms = symptoms) else it }
+        return if (writeSessionsLocked(updated)) updated else null
+    }
+
+    /** Ghi đè toàn bộ danh sách. Trả về false nếu ghi thất bại (không được ACK khi false). */
+    fun saveSessions(sessions: List<EcgSessionRecord>): Boolean = synchronized(storageLock) {
+        writeSessionsLocked(sessions)
+    }
+
+    private fun writeSessionsLocked(sessions: List<EcgSessionRecord>): Boolean {
+        return try {
             val capped = if (sessions.size > 100) sessions.take(100) else sessions
             val keepFileNames = HashSet<String>(capped.size)
             val jsonArray = JSONArray()
@@ -221,8 +276,10 @@ class EcgStorageManager(private val context: Context) {
             atomicWrite(sessionsFile, jsonArray.toString())
             sessionsChangedEvent.tryEmit(Unit)
             Log.d(TAG, "Đã lưu vĩnh viễn ${capped.size} phiên đo vào bộ nhớ nội bộ.")
+            true
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi ghi danh sách phiên đo: ${e.message}", e)
+            false
         }
     }
 

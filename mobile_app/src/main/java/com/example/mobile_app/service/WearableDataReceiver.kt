@@ -328,7 +328,12 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         }
     }
 
+    /** Cầu nối Wi-Fi LAN không xác thực: chỉ được bật ở bản debug. */
+    private fun isDebugBuild(): Boolean =
+        (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
     private fun discoverAndSyncViaWifiLan() {
+        if (!isDebugBuild()) return
         scope.launch(Dispatchers.IO) {
             try {
                 DatagramSocket().use { udp ->
@@ -359,6 +364,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
     }
 
     private fun connectWifiDataLayerTcp(watchIp: String) {
+        if (!isDebugBuild()) return
         if (wifiTcpSocket?.isConnected == true && !wifiTcpSocket!!.isClosed) return
         scope.launch(Dispatchers.IO) {
             try {
@@ -436,7 +442,9 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         _connectionState.value = ConnectionState.SCANNING
         addLog("Đang tìm Galaxy Watch 7 qua Wearable Data Layer...")
 
-        discoverAndSyncViaWifiLan()
+        if (isDebugBuild()) {
+            discoverAndSyncViaWifiLan()
+        }
 
         scope.launch {
             val deviceList = mutableListOf<DiscoveredWatchDevice>()
@@ -712,12 +720,12 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                         }
                     }
                     if (sessionId.isNotBlank()) {
-                        val currentList = _sessionHistory.value.map { session ->
-                            if (session.id == sessionId) session.copy(symptoms = newSymptoms) else session
-                        }
-                        _sessionHistory.value = currentList
+                        // Cập nhật trên dữ liệu mới nhất từ đĩa, tránh ghi đè phiên do service nền vừa lưu
                         scope.launch(Dispatchers.IO) {
-                            storageManager.saveSessions(currentList)
+                            val updated = storageManager.updateSymptoms(sessionId, newSymptoms)
+                            if (updated != null) {
+                                _sessionHistory.value = updated
+                            }
                         }
                         addLog("Đã cập nhật triệu chứng cho phiên: ${newSymptoms.joinToString()}")
                     }
@@ -817,18 +825,36 @@ class WearableDataReceiver private constructor(rawContext: Context) :
             fallbackModelId = _livePacket.value.activeModelId,
             fallbackSnippet = generateSampleBeat(classId)
         )
-        val isDuplicate = _sessionHistory.value.any { kotlin.math.abs(it.timestamp - rawRecord.timestamp) < 2000L }
-        if (isDuplicate) {
-            return false
+        // Kiểm tra trùng trong bộ nhớ TRƯỚC khi coroutine lưu cập nhật _sessionHistory (chỉ dùng cho UI)
+        val isDuplicate = _sessionHistory.value.any {
+            it.id == rawRecord.id || kotlin.math.abs(it.timestamp - rawRecord.timestamp) < 2000L
         }
 
-        val updatedSessions = (listOf(rawRecord) + _sessionHistory.value)
-            .sortedByDescending { it.timestamp }
-            .take(100)
-        _sessionHistory.value = updatedSessions
-
+        // Lưu theo kiểu đọc-sửa-ghi nguyên tử (dùng chung khóa với EcgWearableListenerService).
+        // Chỉ gửi ACK khi phiên đã nằm an toàn trên đĩa (INSERTED hoặc DUPLICATE).
         scope.launch(Dispatchers.IO) {
-            storageManager.saveSessions(updatedSessions)
+            val result = storageManager.upsertSession(rawRecord)
+            if (result.status == EcgStorageManager.UpsertStatus.FAILED) {
+                addLog("Lưu phiên ${rawRecord.id} thất bại • Chưa gửi ACK, Watch sẽ gửi lại.")
+                return@launch
+            }
+            _sessionHistory.value = result.sessions
+
+            // Gửi Two-way Handshake ACK về Watch để đồng hồ xóa khỏi offline queue
+            val ackObj = JSONObject().apply {
+                put("path", "/session_ack")
+                put("sessionId", rawRecord.id)
+                put("status", "STORED_OK")
+                put("timestamp", System.currentTimeMillis())
+            }
+            sendRemoteCommandViaDataLayer("/session_ack", ackObj.toString())
+            if (result.status == EcgStorageManager.UpsertStatus.INSERTED) {
+                addLog("Đã gửi ACK xác nhận lưu phiên ${rawRecord.id} về Galaxy Watch 7.")
+            }
+        }
+
+        if (isDuplicate) {
+            return false
         }
 
         _connectionState.value = ConnectionState.CONNECTED
@@ -863,16 +889,6 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         )
 
         addLog("Đã nhận báo cáo phiên đo từ Watch: [${rawRecord.aamiClass}] ${rawRecord.diagnosisLabel} (${rawRecord.confidence}%)")
-
-        // Gửi Two-way Handshake ACK về Watch để đồng hồ xóa khỏi offline queue
-        val ackObj = JSONObject().apply {
-            put("path", "/session_ack")
-            put("sessionId", rawRecord.id)
-            put("status", "STORED_OK")
-            put("timestamp", System.currentTimeMillis())
-        }
-        sendRemoteCommandViaDataLayer("/session_ack", ackObj.toString())
-        addLog("Đã gửi ACK xác nhận lưu phiên ${rawRecord.id} về Galaxy Watch 7.")
 
         return true
     }
@@ -1161,7 +1177,9 @@ class WearableDataReceiver private constructor(rawContext: Context) :
             while (isActive) {
                 try {
                     if (_connectionState.value != ConnectionState.CONNECTED) {
-                        discoverAndSyncViaWifiLan()
+                        if (isDebugBuild()) {
+                            discoverAndSyncViaWifiLan()
+                        }
                         val watchDevice = _discoveredDevices.value.firstOrNull()
                         if (watchDevice != null && _connectionState.value == ConnectionState.DISCONNECTED) {
                             connectToDevice(watchDevice)

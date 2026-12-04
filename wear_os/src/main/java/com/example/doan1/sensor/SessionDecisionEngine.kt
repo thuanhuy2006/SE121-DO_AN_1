@@ -13,7 +13,9 @@ data class SessionDecisionInput(
     val avgBpm: Int,
     val noiseRatio: Float,
     val sqiScore: Int,
-    val afibResult: AfibResult
+    val afibResult: AfibResult,
+    /** Số nhịp không có suy luận hợp lệ (model chưa nạp / lỗi runtime). */
+    val invalidBeatCount: Int = 0
 )
 
 /**
@@ -48,7 +50,17 @@ object SessionDecisionEngine {
 
         val ectopicRatio = if (evaluatedCount > 0) (pvcCount + svebCount).toFloat() / evaluatedCount else 0f
 
-        if (evaluatedCount < 5 || input.noiseRatio >= 0.35f || input.sqiScore < 45) {
+        val invalidRatio = if (evaluatedCount > 0) input.invalidBeatCount.toFloat() / evaluatedCount else 0f
+
+        if (evaluatedCount > 0 && invalidRatio > 0.20f) {
+            // Fail-safe: không có suy luận thật thì KHÔNG được kết luận "bình thường"
+            finalClassId = 0
+            finalAami = "I"
+            finalLabel = "Không thể kết luận"
+            simpleDesc = "Mô hình AI chưa sẵn sàng hoặc gặp lỗi nên chưa phân tích được ${input.invalidBeatCount}/$evaluatedCount nhịp."
+            advice = "Khởi động lại ứng dụng hoặc khôi phục mô hình mặc định trên điện thoại, sau đó đo lại."
+            isNormalSession = false
+        } else if (evaluatedCount < 5 || input.noiseRatio >= 0.35f || input.sqiScore < 45) {
             finalClassId = 0
             finalAami = "I"
             finalLabel = "Không thể kết luận"

@@ -166,10 +166,7 @@ class EcgWearableListenerService : WearableListenerService() {
                     }
                     if (sessionId.isNotBlank()) {
                         scope.launch {
-                            val currentList = storageManager.loadSessions().map { session ->
-                                if (session.id == sessionId) session.copy(symptoms = newSymptoms) else session
-                            }
-                            storageManager.saveSessions(currentList)
+                            storageManager.updateSymptoms(sessionId, newSymptoms)
                         }
                     }
                 }
@@ -185,18 +182,20 @@ class EcgWearableListenerService : WearableListenerService() {
                 val json = JSONObject(jsonStr)
                 val sessionRecord = EcgStorageManager.parseWatchSessionPacket(json)
 
-                // Chống trùng lặp với danh sách đã lưu
-                val existingSessions = storageManager.loadSessions()
-                val isDuplicate = existingSessions.any { kotlin.math.abs(it.timestamp - sessionRecord.timestamp) < 2000L }
-                if (isDuplicate) {
-                    sendAckToWatch(sessionRecord.id, sourceNodeId)
-                    return@launch
+                // Đọc-sửa-ghi nguyên tử + chống trùng lặp trong cùng một khóa với WearableDataReceiver
+                val result = storageManager.upsertSession(sessionRecord)
+                when (result.status) {
+                    EcgStorageManager.UpsertStatus.FAILED -> {
+                        // KHÔNG gửi ACK: Watch giữ lại bản offline và sẽ gửi lại sau
+                        Log.e(TAG, "Không lưu được phiên ${sessionRecord.id}, bỏ qua ACK để Watch gửi lại.")
+                        return@launch
+                    }
+                    EcgStorageManager.UpsertStatus.DUPLICATE -> {
+                        sendAckToWatch(sessionRecord.id, sourceNodeId)
+                        return@launch
+                    }
+                    EcgStorageManager.UpsertStatus.INSERTED -> Unit
                 }
-
-                val updatedSessions = (listOf(sessionRecord) + existingSessions)
-                    .sortedByDescending { it.timestamp }
-                    .take(100)
-                storageManager.saveSessions(updatedSessions)
 
                 sendAckToWatch(sessionRecord.id, sourceNodeId)
 

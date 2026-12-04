@@ -124,4 +124,46 @@ class SessionDecisionEngineTest {
         assertEquals(0, result.classId)
         assertTrue(result.isNormal)
     }
+
+    @Test
+    fun testModelNotLoadedIsInconclusiveNotNormal() {
+        // P0-4: Interpreter null -> moi nhip isValid=false, khong duoc ket luan "Nhip xoang binh thuong"
+        val result = SessionDecisionEngine.evaluateSession(
+            SessionDecisionInput(
+                evaluatedCount = 34,
+                classCounts = intArrayOf(0, 0, 0, 0, 0),
+                probSums = floatArrayOf(0f, 0f, 0f, 0f, 0f),
+                confidenceSum = 0f,
+                totalLatencyMs = 0L,
+                avgBpm = 72,
+                noiseRatio = 0.02f,
+                sqiScore = 95,
+                afibResult = AfibResult(isAfib = false, probability = 0.05f, latencyMs = 1L, isValid = true),
+                invalidBeatCount = 34
+            )
+        )
+        assertEquals("I", result.aamiClass)
+        assertFalse(result.isNormal)
+    }
+
+    @Test
+    fun testFewInvalidBeatsStillEvaluated() {
+        // Duoi 20% nhip khong hop le van cho phep ket luan binh thuong
+        val result = SessionDecisionEngine.evaluateSession(
+            SessionDecisionInput(
+                evaluatedCount = 34,
+                classCounts = intArrayOf(32, 0, 0, 0, 0),
+                probSums = floatArrayOf(31f, 0.3f, 0.3f, 0.2f, 0.2f),
+                confidenceSum = 32 * 92f,
+                totalLatencyMs = 32 * 8L,
+                avgBpm = 72,
+                noiseRatio = 0.02f,
+                sqiScore = 95,
+                afibResult = AfibResult(isAfib = false, probability = 0.05f, latencyMs = 1L, isValid = true),
+                invalidBeatCount = 2
+            )
+        )
+        assertEquals("N", result.aamiClass)
+        assertTrue(result.isNormal)
+    }
 }

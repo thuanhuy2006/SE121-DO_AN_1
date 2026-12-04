@@ -18,7 +18,9 @@ data class EcgClassificationResult(
     val isNormal: Boolean = true,
     val probabilities: FloatArray = floatArrayOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f),
     val simpleDescription: String = "Hình thái nhịp Q-R-S-T ổn định theo phân nhóm AAMI (Tham khảo kỹ thuật).",
-    val adviceText: String = "Kết quả mang tính chất tham khảo sàng lọc, không thay thế chẩn đoán lâm sàng của bác sĩ."
+    val adviceText: String = "Kết quả mang tính chất tham khảo sàng lọc, không thay thế chẩn đoán lâm sàng của bác sĩ.",
+    /** false khi KHÔNG có suy luận thật (model chưa nạp / lỗi runtime). Không được tính là nhịp bình thường. */
+    val isValid: Boolean = true
 )
 
 class TfliteEcgClassifier(private val context: Context, private val defaultModelAsset: String = "ecg_1d_cnn.tflite") {
@@ -228,12 +230,16 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
     private fun uninitializedResult() = EcgClassificationResult(
         classId = 0,
         aamiClass = "N",
-        label = "Mô hình đang khởi tạo...",
+        label = "Mô hình AI chưa sẵn sàng",
         confidence = 0f,
         latencyMs = 0L,
-        isNormal = true,
-        probabilities = floatArrayOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f)
+        isNormal = false,
+        probabilities = floatArrayOf(0.0f, 0.0f, 0.0f, 0.0f, 0.0f),
+        isValid = false
     )
+
+    /** true khi đã có Interpreter 1D-CNN hợp lệ để phân loại nhịp. */
+    fun isModelReady(): Boolean = synchronized(modelLock) { interpreter != null }
 
     /** Chạy suy luận trực tiếp trên buffer tái sử dụng (phải gọi trong khối synchronized(modelLock)). */
     private fun executeInferenceLocked(tflite: Interpreter, signalPoints: FloatArray): Pair<Int, Long> {
@@ -274,7 +280,13 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
     fun classifySingleBeat(signalPoints: FloatArray): EcgClassificationResult {
         synchronized(modelLock) {
             val tflite = interpreter ?: return uninitializedResult()
-            val (_, latencyMs) = executeInferenceLocked(tflite, signalPoints)
+            val latencyMs = try {
+                executeInferenceLocked(tflite, signalPoints).second
+            } catch (e: Exception) {
+                // Lỗi runtime TFLite: trả kết quả KHÔNG hợp lệ thay vì mặc định "bình thường"
+                e.printStackTrace()
+                return uninitializedResult()
+            }
 
             val (probabilities, rawIdx, rawProb) = readFiveClassArgmaxLocked()
             val normalProb = probabilities[0]

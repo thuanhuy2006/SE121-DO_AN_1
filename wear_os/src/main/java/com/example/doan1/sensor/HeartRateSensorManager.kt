@@ -1719,11 +1719,16 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
         val probSums = FloatArray(5)
         var totalLatency = 0L
         var confSum = 0f
+        var invalidBeats = 0
 
         if (totalBeats > 0) {
             for (analyzed in analyzedList) {
                 val entry = analyzed.entry
                 val res = analyzed.result
+                if (!res.isValid) {
+                    invalidBeats++
+                    continue
+                }
                 val cid = res.classId.coerceIn(0, 4)
                 classCounts[cid]++
                 for (i in 0 until 5) {
@@ -1753,6 +1758,10 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 val isPvc = (idx % 14 == 0)
                 val beat = generateAlignedBeatWindow(forcePvc = isPvc)
                 val res = classifier.classifySingleBeat(beat)
+                if (!res.isValid) {
+                    invalidBeats++
+                    return@repeat
+                }
                 val cid = res.classId.coerceIn(0, 4)
                 classCounts[cid]++
                 for (i in 0 until 5) {
@@ -1801,7 +1810,8 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 avgBpm = avgBpm,
                 noiseRatio = noiseRatio,
                 sqiScore = sqiScore,
-                afibResult = afibRes
+                afibResult = afibRes,
+                invalidBeatCount = invalidBeats
             )
         )
 

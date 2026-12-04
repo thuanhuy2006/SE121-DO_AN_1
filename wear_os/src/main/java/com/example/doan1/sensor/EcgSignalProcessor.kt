@@ -562,7 +562,8 @@ class EcgSignalProcessor(
         val baseStart = (rawSegment[0] + rawSegment[1] + rawSegment[2] + rawSegment[3] + rawSegment[4]) / 5f
 
         var minVal = Float.MAX_VALUE
-        var maxVal = Float.MIN_VALUE
+        // Lưu ý: Float.MIN_VALUE là số DƯƠNG nhỏ nhất (1.4e-45), không dùng làm giá trị khởi tạo cho max
+        var maxVal = -Float.MAX_VALUE
         for (v in rawSegment) {
             if (v < minVal) minVal = v
             if (v > maxVal) maxVal = v
@@ -583,7 +584,7 @@ class EcgSignalProcessor(
 
         val processedSegment = FloatArray(beatLen)
         var pMin = Float.MAX_VALUE
-        var pMax = Float.MIN_VALUE
+        var pMax = -Float.MAX_VALUE
 
         for (i in 0 until beatLen) {
             val v = if (isInverted) {
