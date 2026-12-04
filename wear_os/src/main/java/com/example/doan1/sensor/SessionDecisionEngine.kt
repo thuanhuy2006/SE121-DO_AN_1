@@ -70,6 +70,17 @@ object SessionDecisionEngine {
                 "Chưa trích xuất đủ nhịp QRS rõ ràng do tiếp xúc điện cực kém."
             advice = "Tựa cẳng tay lên bàn phẳng, giữ ngón tay yên trên nút Home và thử đo lại."
             isNormalSession = false
+        } else if (input.avgBpm < 30) {
+            // P2-3: 0 BPM (không tính được R-R) hoặc < 30 BPM không thể coi là nhịp xoang bình thường
+            finalClassId = 0
+            finalAami = "I"
+            finalLabel = "Không thể kết luận"
+            simpleDesc = if (input.avgBpm <= 0)
+                "Không tính được nhịp tim từ khoảng R-R trong phiên đo."
+            else
+                "Nhịp tim đo được ${input.avgBpm} BPM thấp bất thường, có thể do bỏ sót phức hợp QRS."
+            advice = "Giữ ngón tay yên trên nút Home và đo lại. Nếu nhịp chậm kèm chóng mặt hoặc ngất, hãy đi khám ngay."
+            isNormalSession = false
         } else if (input.afibResult.isValid && input.afibResult.isAfib && ectopicRatio < 0.30f) {
             finalClassId = 0
             finalAami = "AF"

@@ -47,20 +47,39 @@ class AfibRhythmClassifier(
     }
 
     private fun initInterpreter() {
-        try {
-            val customFile = File(context.filesDir, "models/$modelAsset")
-            val buffer: ByteBuffer = if (customFile.exists() && customFile.length() > 0) {
-                loadModelFile(customFile)
-            } else {
-                loadModelAsset(modelAsset)
+        val customFile = File(context.filesDir, "models/$modelAsset")
+        if (customFile.exists() && customFile.length() > 0) {
+            val custom = tryCreateInterpreter("file ${customFile.name}") { loadModelFile(customFile) }
+            if (custom != null) {
+                interpreter = custom
+                return
             }
+            Log.w(TAG, "Model AFib tùy biến không hợp lệ, quay về model mặc định trong assets")
+        }
+        interpreter = tryCreateInterpreter("asset $modelAsset") { loadModelAsset(modelAsset) }
+    }
+
+    /** P2-1: chỉ nhận model có đúng contract [1,12] -> [1,2], tránh đọc sai bộ nhớ đệm khi model lạ. */
+    private fun tryCreateInterpreter(source: String, loadBuffer: () -> ByteBuffer): Interpreter? {
+        return try {
             val options = Interpreter.Options().apply {
                 setNumThreads(2) // Tối ưu cho Exynos W1000
             }
-            interpreter = Interpreter(buffer, options)
-            Log.i(TAG, "Đã khởi tạo thành công $modelAsset")
+            val candidate = Interpreter(loadBuffer(), options)
+            val inShape = candidate.getInputTensor(0).shape()
+            val outShape = candidate.getOutputTensor(0).shape()
+            val valid = inShape.contentEquals(intArrayOf(1, NUM_FEATURES)) && outShape.contentEquals(intArrayOf(1, 2))
+            if (!valid) {
+                Log.w(TAG, "Model AFib ($source) sai contract tensor: ${inShape.contentToString()} -> ${outShape.contentToString()}")
+                candidate.close()
+                null
+            } else {
+                Log.i(TAG, "Đã khởi tạo thành công model AFib ($source)")
+                candidate
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "Chưa nạp được $modelAsset (mô hình có thể đang được huấn luyện): ${e.message}")
+            Log.w(TAG, "Chưa nạp được model AFib ($source): ${e.message}")
+            null
         }
     }
 

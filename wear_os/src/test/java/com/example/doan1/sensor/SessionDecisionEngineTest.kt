@@ -166,4 +166,36 @@ class SessionDecisionEngineTest {
         assertEquals("N", result.aamiClass)
         assertTrue(result.isNormal)
     }
+
+    private fun cleanInputWithBpm(bpm: Int) = SessionDecisionInput(
+        evaluatedCount = 30,
+        classCounts = intArrayOf(30, 0, 0, 0, 0),
+        probSums = floatArrayOf(29f, 0.3f, 0.3f, 0.2f, 0.2f),
+        confidenceSum = 30 * 90f,
+        totalLatencyMs = 30 * 7L,
+        avgBpm = bpm,
+        noiseRatio = 0.02f,
+        sqiScore = 95,
+        afibResult = AfibResult(isAfib = false, probability = 0.05f, latencyMs = 1L, isValid = true)
+    )
+
+    @Test
+    fun testZeroBpmIsInconclusiveNotNormal() {
+        val result = SessionDecisionEngine.evaluateSession(cleanInputWithBpm(0))
+        assertEquals("I", result.aamiClass)
+        assertFalse(result.isNormal)
+    }
+
+    @Test
+    fun testBpmBelow30IsInconclusive() {
+        val result = SessionDecisionEngine.evaluateSession(cleanInputWithBpm(25))
+        assertEquals("I", result.aamiClass)
+        assertFalse(result.isNormal)
+    }
+
+    @Test
+    fun testBpm45StillBradycardia() {
+        val result = SessionDecisionEngine.evaluateSession(cleanInputWithBpm(45))
+        assertEquals("Nhịp tim chậm", result.label)
+    }
 }

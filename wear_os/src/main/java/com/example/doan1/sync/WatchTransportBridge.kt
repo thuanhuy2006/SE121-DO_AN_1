@@ -28,6 +28,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.DatagramPacket
@@ -85,6 +86,56 @@ class WatchTransportBridge(
         context.getSharedPreferences("ecg_watch_offline_cache", Context.MODE_PRIVATE)
     }
     private val offlineLock = Any()
+
+    // P2-6: mỗi phiên chờ đồng bộ là một file riêng thay vì StringSet trong SharedPreferences
+    // (StringSet nạp toàn bộ ~10 x 40 KB vào RAM mỗi lần và ghi lại cả khối khi đổi 1 phiên)
+    private val maxPendingSessions = 10
+    private val pendingDir: File by lazy {
+        File(context.filesDir, "pending_sessions").apply { if (!exists()) mkdirs() }
+    }
+    @Volatile
+    private var legacyPrefsMigrated = false
+
+    private fun pendingFileNameFor(sessionJson: String): String? {
+        return try {
+            val obj = JSONObject(sessionJson)
+            val ts = obj.optLong("timestamp", 0L)
+            val id = obj.optString("id", "").ifBlank { if (ts > 0L) "session_$ts" else "" }
+            if (id.isBlank()) null else id.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".json"
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Gọi trong synchronized(offlineLock). Chuyển hàng đợi cũ (StringSet) sang file, chỉ chạy một lần. */
+    private fun migrateLegacyPendingLocked() {
+        if (legacyPrefsMigrated) return
+        legacyPrefsMigrated = true
+        try {
+            val legacy = offlinePrefs.getStringSet("pending_sessions", null) ?: return
+            for (json in legacy) {
+                val name = pendingFileNameFor(json) ?: continue
+                File(pendingDir, name).writeText(json, Charsets.UTF_8)
+            }
+            offlinePrefs.edit().remove("pending_sessions").apply()
+            Log.i(tag, "Đã chuyển ${legacy.size} phiên chờ từ SharedPreferences sang file")
+        } catch (e: Exception) {
+            Log.w(tag, "Lỗi chuyển hàng đợi offline cũ: ${e.message}")
+        }
+    }
+
+    /** Gọi trong synchronized(offlineLock). Trả các file phiên chờ, cũ nhất trước. */
+    private fun pendingFilesLocked(): List<File> {
+        migrateLegacyPendingLocked()
+        val files = pendingDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
+        return files.sortedBy { it.lastModified() }
+    }
+
+    private fun readPendingSessionsSnapshot(): List<String> = synchronized(offlineLock) {
+        pendingFilesLocked().mapNotNull { f ->
+            try { f.readText(Charsets.UTF_8) } catch (_: Exception) { null }
+        }
+    }
 
     // P1-5: Phone gửi cùng một lệnh qua MessageClient, DataItem /mobile_command và bridge.
     // Bỏ lệnh trùng (cùng path + payload) trong cửa sổ ngắn để không chạy 2 lần.
@@ -201,7 +252,9 @@ class WatchTransportBridge(
                             dataMap.putString("status_json", jsonStr)
                             dataMap.putLong("timestamp", now)
                         }.asPutDataRequest().setUrgent()
-                        dataClient.putDataItem(putReq)
+                        dataClient.putDataItem(putReq).addOnFailureListener { e ->
+                            Log.w(tag, "Ghi /watch_status thất bại: ${e.message}")
+                        }
                     } catch (_: Exception) {}
                 }
 
@@ -252,7 +305,9 @@ class WatchTransportBridge(
                     dataMap.putString("status_json", jsonStr)
                     dataMap.putLong("timestamp", now)
                 }.asPutDataRequest().setUrgent()
-                dataClient.putDataItem(putReq)
+                dataClient.putDataItem(putReq).addOnFailureListener { e ->
+                    Log.w(tag, "Ghi /model_transfer_status thất bại: ${e.message}")
+                }
             } catch (_: Exception) {}
 
             sendMessageToTargetOrAll("/model_transfer_status", payload, targetNodeId)
@@ -283,8 +338,14 @@ class WatchTransportBridge(
             dataClient.putDataItem(latestDataReq).addOnSuccessListener {
                 Log.i(tag, "Đã ghi báo cáo phiên đo vào Wearable DataClient (/ecg_session_report)")
                 onSyncStatusMessage("✓ Đã đồng bộ sang Mobile (Wearable Data Layer)")
+            }.addOnFailureListener { e ->
+                // P2-6: DataItem tối đa ~100 KB; trước đây lỗi này bị nuốt im lặng
+                Log.e(tag, "Ghi /ecg_session_report thất bại (${payload.size} B): ${e.message}")
+                onSyncStatusMessage("Data Layer lỗi, đang thử gửi qua Message...")
             }
-            dataClient.putDataItem(historyItemReq)
+            dataClient.putDataItem(historyItemReq).addOnFailureListener { e ->
+                Log.e(tag, "Ghi /ecg_session_report/$timestamp thất bại (${payload.size} B): ${e.message}")
+            }
 
             nodeClient.connectedNodes.addOnSuccessListener { nodes ->
                 if (nodes.isNotEmpty()) {
@@ -315,57 +376,72 @@ class WatchTransportBridge(
                 dataClient.deleteDataItems(Uri.parse("wear://*/ecg_session_report/$tsFromId"))
             } catch (_: Exception) {}
         }
+        // P2-6: khi mọi phiên đã được ACK, xóa luôn DataItem "bản mới nhất" để phiên người dùng
+        // đã xóa trên điện thoại không bị đồng bộ lại
+        scope.launch(Dispatchers.IO) {
+            if (!hasPendingSessions()) {
+                try {
+                    dataClient.deleteDataItems(Uri.parse("wear://*/ecg_session_report"))
+                } catch (_: Exception) {}
+            }
+        }
     }
 
     fun savePendingOfflineSession(sessionJson: String) {
         synchronized(offlineLock) {
             try {
-                val existing = offlinePrefs.getStringSet("pending_sessions", mutableSetOf())?.toMutableSet() ?: mutableSetOf()
-                existing.add(sessionJson)
-                val trimmed = if (existing.size > 10) {
-                    existing.sortedBy {
-                        try { JSONObject(it).optLong("timestamp", 0L) } catch (_: Exception) { 0L }
-                    }.takeLast(10).toSet()
-                } else {
-                    existing
+                val name = pendingFileNameFor(sessionJson) ?: run {
+                    Log.w(tag, "Phiên đo không có id/timestamp, không lưu được vào hàng đợi offline")
+                    return
                 }
-                offlinePrefs.edit().putStringSet("pending_sessions", trimmed).apply()
-                Log.d(tag, "Đã lưu phiên đo vào bộ nhớ đệm offline Watch. Tổng: ${trimmed.size} phiên chờ đồng bộ.")
-            } catch (_: Exception) {}
+                val files = pendingFilesLocked()
+                // Ghi ra file tạm rồi đổi tên để không để lại file dở dang khi hết pin giữa chừng
+                val target = File(pendingDir, name)
+                val tmp = File(pendingDir, "$name.tmp")
+                tmp.writeText(sessionJson, Charsets.UTF_8)
+                if (!tmp.renameTo(target)) {
+                    target.writeText(sessionJson, Charsets.UTF_8)
+                    tmp.delete()
+                }
+                val all = files.filter { it.name != name } + target
+                if (all.size > maxPendingSessions) {
+                    all.take(all.size - maxPendingSessions).forEach { it.delete() }
+                }
+                Log.d(tag, "Đã lưu phiên đo vào bộ nhớ đệm offline Watch. Tổng: ${all.size.coerceAtMost(maxPendingSessions)} phiên chờ đồng bộ.")
+            } catch (e: Exception) {
+                Log.w(tag, "Lỗi lưu phiên chờ offline: ${e.message}")
+            }
         }
     }
 
     fun removePendingOfflineSessionById(sessionId: String) {
         synchronized(offlineLock) {
             try {
-                val existing = offlinePrefs.getStringSet("pending_sessions", emptySet())?.toMutableSet() ?: mutableSetOf()
-                val iterator = existing.iterator()
-                var changed = false
-                while (iterator.hasNext()) {
-                    val item = iterator.next()
-                    try {
-                        val obj = JSONObject(item)
-                        if (obj.optString("id") == sessionId || obj.optLong("timestamp").toString() == sessionId || "session_${obj.optLong("timestamp")}" == sessionId) {
-                            iterator.remove()
-                            changed = true
-                        }
-                    } catch (_: Exception) {}
+                val files = pendingFilesLocked()
+                var removed = 0
+                for (f in files) {
+                    val matches = try {
+                        val obj = JSONObject(f.readText(Charsets.UTF_8))
+                        obj.optString("id") == sessionId || obj.optLong("timestamp").toString() == sessionId || "session_${obj.optLong("timestamp")}" == sessionId
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (matches && f.delete()) removed++
                 }
-                if (changed) {
-                    offlinePrefs.edit().putStringSet("pending_sessions", existing).apply()
-                    Log.d(tag, "Đã xóa phiên đo $sessionId khỏi offline cache sau khi nhận ACK. Còn lại: ${existing.size}")
+                if (removed > 0) {
+                    Log.d(tag, "Đã xóa phiên đo $sessionId khỏi offline cache sau khi nhận ACK. Còn lại: ${files.size - removed}")
                 }
             } catch (_: Exception) {}
         }
     }
 
+    private fun hasPendingSessions(): Boolean = synchronized(offlineLock) { pendingFilesLocked().isNotEmpty() }
+
     fun flushPendingOfflineSessions() {
         lastFlushAtMs = System.currentTimeMillis()
         scope.launch(Dispatchers.IO) {
             try {
-                val pending = synchronized(offlineLock) {
-                    offlinePrefs.getStringSet("pending_sessions", emptySet())?.toSet() ?: emptySet()
-                }
+                val pending = readPendingSessionsSnapshot()
                 if (pending.isEmpty()) return@launch
                 Log.i(tag, "Bắt đầu đồng bộ ${pending.size} phiên đo từ Watch sang Mobile...")
 
@@ -547,9 +623,7 @@ class WatchTransportBridge(
         try {
             val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
             replyWriter(buildStatusJson("/handshake_ack"))
-            val pending = synchronized(offlineLock) {
-                offlinePrefs.getStringSet("pending_sessions", emptySet())?.toSet() ?: emptySet()
-            }
+            val pending = readPendingSessionsSnapshot()
             for (sessionJson in pending) {
                 replyWriter(sessionJson)
             }

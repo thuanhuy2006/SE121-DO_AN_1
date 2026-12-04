@@ -210,11 +210,13 @@ class OtaModelManager(
                 if (tempTotalBytes > 0L && assembledBytes.size.toLong() != tempTotalBytes) {
                     throw IllegalStateException("Kích thước nhận (${assembledBytes.size} B) lệch so với khai báo ($tempTotalBytes B)")
                 }
-                if (expectedSha.isNotBlank()) {
-                    val actualSha = computeSha256Hex(assembledBytes)
-                    if (!actualSha.equals(expectedSha, ignoreCase = true)) {
-                        throw SecurityException("Mã kiểm tra toàn vẹn SHA-256 không khớp!")
-                    }
+                // P2-1: bắt buộc có SHA-256 (phone luôn gửi kèm), không có thì từ chối
+                if (expectedSha.length != 64) {
+                    throw SecurityException("Thiếu mã SHA-256 hợp lệ, từ chối cài model")
+                }
+                val actualSha = computeSha256Hex(assembledBytes)
+                if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                    throw SecurityException("Mã kiểm tra toàn vẹn SHA-256 không khớp!")
                 }
 
                 tempFile.writeBytes(assembledBytes)
@@ -226,12 +228,20 @@ class OtaModelManager(
                 val modelsDir = File(context.filesDir, "models")
                 if (!modelsDir.exists()) modelsDir.mkdirs()
                 val activeModelFile = File(modelsDir, "active_model.tflite")
-                tempFile.copyTo(activeModelFile, overwrite = true)
+                // P2-1: nạp thử từ file tạm cạnh file đang dùng; chỉ thay thế khi nạp thành công,
+                // nên lỗi giữa chừng không làm mất model cũ
+                val stagedModelFile = File(modelsDir, "active_model.tflite.new")
+                tempFile.copyTo(stagedModelFile, overwrite = true)
                 tempFile.delete()
 
                 val fileName = json.optString("fileName", "$modelId.tflite")
-                val switched = classifier.switchModelFromFile(activeModelFile, modelId, modelName)
+                val switched = classifier.switchModelFromFile(stagedModelFile, modelId, modelName)
                 if (switched) {
+                    if (activeModelFile.exists()) activeModelFile.delete()
+                    if (!stagedModelFile.renameTo(activeModelFile)) {
+                        stagedModelFile.copyTo(activeModelFile, overwrite = true)
+                        stagedModelFile.delete()
+                    }
                     activateAndNotifyLocked(
                         modelId = modelId,
                         modelName = modelName,
@@ -241,8 +251,8 @@ class OtaModelManager(
                         fromNodeId = fromNodeId
                     )
                 } else {
-                    classifier.resetToDefaultAssetModel()
-                    throw IllegalStateException("Không thể khởi tạo TensorFlow Lite runtime cho model mới")
+                    stagedModelFile.delete()
+                    throw IllegalStateException("Không thể khởi tạo TensorFlow Lite runtime cho model mới, giữ nguyên model đang chạy")
                 }
             } catch (e: Exception) {
                 receivedChunks.clear()
@@ -262,7 +272,9 @@ class OtaModelManager(
     fun handleModelResetDefault(fromNodeId: String?) {
         synchronized(modelTransferLock) {
             try {
-                classifier.resetToDefaultAssetModel()
+                if (!classifier.resetToDefaultAssetModel()) {
+                    throw IllegalStateException("Không nạp được model mặc định trong assets, giữ nguyên model đang chạy")
+                }
                 activateAndNotifyLocked(
                     modelId = "ecg_1d_cnn",
                     modelName = "ECG 1D-CNN (Mặc định)",

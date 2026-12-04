@@ -164,10 +164,8 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
     fun switchModel(modelId: String, modelName: String, fileName: String): Boolean {
         val customModelFile = File(context.filesDir, "models/active_model.tflite")
         if (modelId == "quick_heart_rate") {
+            // Chế độ đo nhịp nhanh không dùng CNN: giữ nguyên interpreter và file model tùy biến
             synchronized(modelLock) {
-                if (customModelFile.exists()) {
-                    customModelFile.delete()
-                }
                 activeModelId = "quick_heart_rate"
                 activeModelName = modelName.ifBlank { "Đo nhịp tim nhanh (PPG 5s)" }
             }
@@ -185,10 +183,12 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
         }
 
         if (assetPath != null) {
-            if (customModelFile.exists()) {
+            // P2-1: chỉ xóa model tùy biến SAU KHI model trong assets nạp thành công
+            val loaded = loadFromAssetInternal(assetPath, modelId, modelName)
+            if (loaded && customModelFile.exists()) {
                 customModelFile.delete()
             }
-            return loadFromAssetInternal(assetPath, modelId, modelName)
+            return loaded
         } else if (customModelFile.exists()) {
             return loadFromFileInternal(customModelFile, modelId, modelName)
         }
@@ -208,13 +208,18 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
      * Gỡ bỏ model tùy biến và khôi phục về model gốc mặc định
      */
     fun resetToDefaultAssetModel(): Boolean {
+        val loaded = loadFromAssetInternal(defaultModelAsset, "ecg_1d_cnn", "ECG 1D-CNN (Mặc định)")
+        if (!loaded) {
+            // Asset mặc định hỏng: giữ model đang chạy thay vì để đồng hồ không còn model nào
+            return false
+        }
         val customModelFile = File(context.filesDir, "models/active_model.tflite")
         if (customModelFile.exists()) {
             customModelFile.delete()
         }
         val prefs = context.getSharedPreferences("active_ai_model_prefs", Context.MODE_PRIVATE)
         prefs.edit().clear().apply()
-        return loadFromAssetInternal(defaultModelAsset, "ecg_1d_cnn", "ECG 1D-CNN (Mặc định)")
+        return true
     }
 
     private val ecgClassLabels = arrayOf(
@@ -301,7 +306,8 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
                 classId = effectiveIdx,
                 aamiClass = aamiClasses.getOrElse(effectiveIdx) { "N" },
                 label = ecgClassLabels.getOrElse(effectiveIdx) { ecgClassLabels[0] },
-                confidence = (rawProb * 100f).coerceIn(0f, 99.9f),
+                // P2-2: độ tin cậy phải là xác suất của chính lớp được báo (kể cả khi bị ép về N)
+                confidence = (probabilities[effectiveIdx] * 100f).coerceIn(0f, 99.9f),
                 latencyMs = latencyMs,
                 isNormal = effectiveIdx == 0,
                 probabilities = probabilities

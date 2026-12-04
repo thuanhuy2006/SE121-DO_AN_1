@@ -33,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -163,6 +164,21 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
     private val lastSessionAbnormalBeats = mutableListOf<JSONObject>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    // P2-1: mọi lệnh OTA model chạy tuần tự trên 1 thread nền riêng (không chặn main thread,
+    // vẫn giữ đúng thứ tự start -> chunk -> complete)
+    private val otaExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val otaDispatcher = otaExecutor.asCoroutineDispatcher()
+
+    private fun runOtaCommand(path: String, block: () -> Unit) {
+        scope.launch(otaDispatcher) {
+            try {
+                block()
+            } catch (e: Exception) {
+                Log.w(TAG, "Lỗi xử lý $path: ${e.message}")
+            }
+        }
+    }
+
     private val transportBridge: WatchTransportBridge by lazy {
         WatchTransportBridge(
             context = context,
@@ -181,8 +197,11 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
             classifier = classifier,
             transport = transportBridge,
             stopActiveMeasurementIfRunning = {
-                if (_heartRateData.value.isMeasuring) {
-                    stopListening()
+                // OTA chạy trên thread nền: dừng cảm biến trên main thread như trước
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (_heartRateData.value.isMeasuring) {
+                        stopListening()
+                    }
                 }
             },
             onTransferStatusUi = { msg -> _heartRateData.update { it.copy(statusMessage = msg) } },
@@ -640,6 +659,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
         classifier.close()
         afibClassifier.close()
         scope.cancel()
+        otaExecutor.shutdown()
     }
 
     fun startListening(forceSimulation: Boolean = false) {
@@ -917,35 +937,19 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 vibrateShort()
                 startListening(forceSimulation = enable)
             }
-            "/model_switch" -> {
-                try {
-                    otaModelManager.handleModelSwitch(JSONObject(payloadStr), sourceNodeId)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Lỗi parse JSON /model_switch: ${e.message}")
-                }
+            "/model_switch" -> runOtaCommand(path) {
+                otaModelManager.handleModelSwitch(JSONObject(payloadStr), sourceNodeId)
             }
-            "/model_transfer_start" -> {
-                try {
-                    otaModelManager.handleModelTransferStart(JSONObject(payloadStr), sourceNodeId)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Lỗi parse JSON /model_transfer_start: ${e.message}")
-                }
+            "/model_transfer_start" -> runOtaCommand(path) {
+                otaModelManager.handleModelTransferStart(JSONObject(payloadStr), sourceNodeId)
             }
-            "/model_transfer_chunk" -> {
-                try {
-                    otaModelManager.handleModelTransferChunk(JSONObject(payloadStr), sourceNodeId)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Lỗi parse JSON /model_transfer_chunk: ${e.message}")
-                }
+            "/model_transfer_chunk" -> runOtaCommand(path) {
+                otaModelManager.handleModelTransferChunk(JSONObject(payloadStr), sourceNodeId)
             }
-            "/model_transfer_complete" -> {
-                try {
-                    otaModelManager.handleModelTransferComplete(JSONObject(payloadStr), sourceNodeId)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Lỗi parse JSON /model_transfer_complete: ${e.message}")
-                }
+            "/model_transfer_complete" -> runOtaCommand(path) {
+                otaModelManager.handleModelTransferComplete(JSONObject(payloadStr), sourceNodeId)
             }
-            "/model_reset_default" -> {
+            "/model_reset_default" -> runOtaCommand(path) {
                 otaModelManager.handleModelResetDefault(sourceNodeId)
             }
             "/session_ack" -> {
@@ -1531,15 +1535,12 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
         sendSessionCompletedToPhone(
             finalResult = finalResult,
             totalBeats = 1,
-            classCounts = intArrayOf(
-                if (classId == 0) 1 else 0,
-                if (classId == 1) 1 else 0,
-                if (classId == 2) 1 else 0,
-                0,
-                0
-            ),
+            // P2-4: đo nhanh PPG không phân loại AAMI, nên không ghi vào phân bố N/S/V/F/Q
+            classCounts = IntArray(5),
+            // Sóng PPG ở đây là đường minh họa, không phải tín hiệu đo thật
             sampleSnippet = beat200.toList(),
             isSimulated = simulated,
+            isQuickHeartRate = true,
             overrideDurationSeconds = 5,
             overrideAvgBpm = finalBpm
         )
@@ -1569,7 +1570,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
         clearSessionBeatState()
         signalProcessor.reset()
         signalProcessor.startSessionWaveformRecording()
-        lastSessionAbnormalBeats.clear()
+        synchronized(lastSessionAbnormalBeats) { lastSessionAbnormalBeats.clear() }
 
         _heartRateData.update {
             it.copy(
@@ -1740,7 +1741,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
         }
 
         var totalBeats = analyzedList.size
-        lastSessionAbnormalBeats.clear()
+        synchronized(lastSessionAbnormalBeats) { lastSessionAbnormalBeats.clear() }
 
         val classCounts = IntArray(5)
         val probSums = FloatArray(5)
@@ -1777,7 +1778,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                         }
                         put("beatSnippet", snippetArr)
                     }
-                    lastSessionAbnormalBeats.add(beatObj)
+                    synchronized(lastSessionAbnormalBeats) { lastSessionAbnormalBeats.add(beatObj) }
                 }
             }
         } else if (_heartRateData.value.isSimulated) {
@@ -1810,7 +1811,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                         }
                         put("beatSnippet", snippetArr)
                     }
-                    lastSessionAbnormalBeats.add(beatObj)
+                    synchronized(lastSessionAbnormalBeats) { lastSessionAbnormalBeats.add(beatObj) }
                 }
             }
             totalBeats = 35
@@ -1897,8 +1898,21 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
         isSimulated: Boolean = false,
         afibResult: AfibResult? = null,
         overrideDurationSeconds: Int = 30,
-        overrideAvgBpm: Int? = null
+        overrideAvgBpm: Int? = null,
+        isQuickHeartRate: Boolean = false
     ) {
+        // P2-5: chụp bản sao bất biến NGAY TẠI ĐÂY. Coroutine IO bên dưới chạy sau, lúc đó người dùng
+        // có thể đã bấm đo lại và startFreshMeasurementSession() đã xóa/ghi đè các biến dùng chung.
+        val abnormalBeatsSnapshot: List<JSONObject> =
+            if (isQuickHeartRate) emptyList() else synchronized(lastSessionAbnormalBeats) { lastSessionAbnormalBeats.toList() }
+        val fullWaveSnapshot: List<Float> =
+            if (isQuickHeartRate) emptyList() else signalProcessor.getSessionWaveformDownsampled(step = 3).toList()
+        val hrvSnapshot = signalProcessor.getHrvResult()
+        val sqiSnapshot = signalProcessor.getSignalQualityScore()
+        val sessionAvgBpmSnapshot = signalProcessor.getSessionAverageBpm()
+        val classCountsSnapshot = classCounts.copyOf()
+        val sampleSnippetSnapshot = sampleSnippet.toList()
+
         scope.launch(Dispatchers.IO) {
             val sdfTime = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
             val sdfDate = java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault())
@@ -1913,7 +1927,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 put("dateFormatted", sdfDate.format(now))
                 put("durationSeconds", overrideDurationSeconds)
                 put("totalBeats", totalBeats)
-                val finalAvgBpm = overrideAvgBpm ?: signalProcessor.getSessionAverageBpm().let {
+                val finalAvgBpm = overrideAvgBpm ?: sessionAvgBpmSnapshot.let {
                     if (isSimulated && it <= 0) 72 else it
                 }
                 put("avgBpm", finalAvgBpm)
@@ -1934,27 +1948,28 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 put("probabilities", probsArray)
 
                 val distObj = JSONObject().apply {
-                    put("N", classCounts.getOrElse(0) { 0 })
-                    put("S", classCounts.getOrElse(1) { 0 })
-                    put("V", classCounts.getOrElse(2) { 0 })
-                    put("F", classCounts.getOrElse(3) { 0 })
-                    put("Q", classCounts.getOrElse(4) { 0 })
+                    put("N", classCountsSnapshot.getOrElse(0) { 0 })
+                    put("S", classCountsSnapshot.getOrElse(1) { 0 })
+                    put("V", classCountsSnapshot.getOrElse(2) { 0 })
+                    put("F", classCountsSnapshot.getOrElse(3) { 0 })
+                    put("Q", classCountsSnapshot.getOrElse(4) { 0 })
                 }
                 put("classDistribution", distObj)
 
                 val snippetArray = JSONArray()
-                for (p in sampleSnippet) {
+                for (p in sampleSnippetSnapshot) {
                     snippetArray.put((kotlin.math.round(p * 1000f) / 1000f).toDouble())
                 }
                 put("sampleSnippet", snippetArray)
+                put("sampleSnippetIsIllustration", isQuickHeartRate)
 
-                val fullWave = signalProcessor.getSessionWaveformDownsampled(step = 3)
+                val fullWave = fullWaveSnapshot
                 val fullWaveArray = JSONArray()
                 if (fullWave.isNotEmpty()) {
                     for (p in fullWave) {
                         fullWaveArray.put((kotlin.math.round(p * 100f) / 100f).toDouble())
                     }
-                } else if (isSimulated) {
+                } else if (isSimulated && !isQuickHeartRate) {
                     repeat(3600) { idx ->
                         val phase = (idx % 120) / 120.0
                         val v = 0.5 + 0.3 * kotlin.math.sin(phase * 2 * Math.PI)
@@ -1963,9 +1978,9 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 }
                 put("waveformSampleRateHz", 120)
                 put("fullWaveform", fullWaveArray)
-                put("abnormalBeats", JSONArray(lastSessionAbnormalBeats))
+                put("abnormalBeats", JSONArray(abnormalBeatsSnapshot))
 
-                val hrv = signalProcessor.getHrvResult()
+                val hrv = hrvSnapshot
                 put("rmssdMs", hrv.rmssdMs)
                 put("sdnnMs", hrv.sdnnMs)
                 put("stressLevel", hrv.stressLevel)
@@ -1974,7 +1989,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 put("isAfib", afibResult?.isAfib ?: false)
                 put("afibProbability", afibResult?.probability?.let { (kotlin.math.round(it * 1000f) / 1000f).toDouble() } ?: 0.0)
                 put("afibValid", afibResult?.isValid ?: false)
-                put("sqiScore", signalProcessor.getSignalQualityScore())
+                put("sqiScore", sqiSnapshot)
                 put("symptoms", JSONArray())
             }
 

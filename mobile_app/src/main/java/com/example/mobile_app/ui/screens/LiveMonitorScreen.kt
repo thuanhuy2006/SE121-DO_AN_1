@@ -292,6 +292,17 @@ private fun SampleWaveformBox(
                 style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
         }
+        if (session.activeModelId == "quick_heart_rate") {
+            // P2-4: đo nhanh PPG chỉ gửi đường minh họa, không phải sóng đo thật
+            Text(
+                text = "Minh họa, không phải sóng đo thật",
+                color = colors.textMuted,
+                fontSize = 10.5.sp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            )
+        }
     }
 }
 

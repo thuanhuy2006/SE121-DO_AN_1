@@ -262,7 +262,11 @@ class EcgStorageManager(private val context: Context) {
                 val waveFile = File(waveformsDir, waveFileName)
                 if (record.fullWaveform.isNotEmpty()) {
                     keepFileNames.add(waveFileName)
-                    writeWaveformBinary(waveFile, record.fullWaveform)
+                    // P2-6: waveform của một phiên không đổi sau khi lưu, chỉ ghi khi chưa có hoặc khác kích thước
+                    // (trước đây mỗi lần sửa triệu chứng là ghi lại cả 100 file)
+                    if (!waveFile.exists() || waveFile.length() != record.fullWaveform.size * 4L) {
+                        writeWaveformBinary(waveFile, record.fullWaveform)
+                    }
                 } else if (waveFile.exists()) {
                     keepFileNames.add(waveFileName)
                 }
