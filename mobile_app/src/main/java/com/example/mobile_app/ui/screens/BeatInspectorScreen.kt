@@ -43,7 +43,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -54,10 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.mobile_app.data.ArrhythmiaEvent
 import com.example.mobile_app.data.EcgSessionRecord
+import com.example.mobile_app.data.AfibAssessment
+import com.example.mobile_app.data.afibAssessment
+import com.example.mobile_app.data.snippetFor
 import com.example.mobile_app.data.getFriendlyDiagnosis
-import com.example.mobile_app.service.WearableDataReceiver
+import com.example.mobile_app.data.SKIPPED_NOISE_NOTE
 import com.example.mobile_app.ui.theme.AlertRed
 import com.example.mobile_app.ui.theme.AlertRedLight
 import com.example.mobile_app.ui.theme.CardSurface
@@ -76,122 +77,41 @@ import com.example.mobile_app.ui.theme.WarningOrangeLight
 
 @Composable
 fun BeatInspectorScreen(
-    session: EcgSessionRecord? = null,
-    event: ArrhythmiaEvent? = null,
-    onBack: () -> Unit = {},
-    onDismiss: () -> Unit = onBack
+    session: EcgSessionRecord,
+    onDismiss: () -> Unit
 ) {
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         val scrollState = rememberScrollState()
-        val abnormalBeatsList = session?.abnormalBeats ?: emptyList()
+        val abnormalBeatsList = session.abnormalBeats
         var selectedBeatIndex by remember { mutableIntStateOf(if (abnormalBeatsList.isNotEmpty()) 0 else -1) }
 
-        val timeFormatted: String
-        val dateFormatted: String
-        val aamiClass: String
-        val rawLabel: String
-        val confidence: Float
-        val bpm: Int
-        val isNormal: Boolean
-        val waveformPoints: List<Float>
-        val rmssdMs: Int
-        val sdnnMs: Int
-        val stressLevel: String
-        val stressScore: Int
-        val sqiScore: Int
-        val totalBeats: Int
-        val probabilities: List<Float>
-        val classDist: Map<String, Int>
-        val isAfib: Boolean
-        val afibProbability: Float
+        val timeFormatted = session.timeFormatted
+        val dateFormatted = session.dateFormatted
+        val aamiClass = session.aamiClass
+        val rawLabel = session.diagnosisLabel
+        val confidence = session.confidence
+        val bpm = session.avgBpm
+        val isNormal = session.isNormal
+        val rmssdMs = session.rmssdMs
+        val sdnnMs = session.sdnnMs
+        val stressLevel = session.stressLevel
+        val stressScore = session.stressScore
+        val sqiScore = session.sqiScore
+        val totalBeats = session.totalBeats
+        val probabilities = session.probabilities
+        val classDist = session.classDistribution
+        val afibAssessment = session.afibAssessment()
+        val isAfib = afibAssessment == AfibAssessment.SUSPECTED
+        val afibProbability = session.afibProbability
+        // Chỉ vẽ sóng đo thật; không có dữ liệu thì để trống và báo rõ ở phần đồ thị
+        val waveformPoints = abnormalBeatsList.getOrNull(selectedBeatIndex)?.let { session.snippetFor(it) }
+            ?: session.sampleWaveformSnippet
 
-        if (session != null) {
-            timeFormatted = session.timeFormatted
-            dateFormatted = session.dateFormatted
-            aamiClass = session.aamiClass
-            rawLabel = session.diagnosisLabel
-            confidence = session.confidence
-            bpm = session.avgBpm
-            isNormal = session.isNormal
-            rmssdMs = session.rmssdMs
-            sdnnMs = session.sdnnMs
-            stressLevel = session.stressLevel
-            stressScore = session.stressScore
-            sqiScore = session.sqiScore
-            totalBeats = session.totalBeats
-            probabilities = session.probabilities
-            classDist = session.classDistribution
-            isAfib = session.isAfib
-            afibProbability = session.afibProbability
-            val cId = when (aamiClass) {
-                "S" -> 1
-                "V" -> 2
-                "F" -> 3
-                "Q" -> 4
-                else -> 0
-            }
-            val currentAbnormal = if (selectedBeatIndex in abnormalBeatsList.indices) abnormalBeatsList[selectedBeatIndex] else null
-            waveformPoints = when {
-                currentAbnormal != null && currentAbnormal.beatSnippet.isNotEmpty() -> currentAbnormal.beatSnippet
-                session.sampleWaveformSnippet.isNotEmpty() -> session.sampleWaveformSnippet
-                else -> WearableDataReceiver.generateSampleBeat(classId = cId)
-            }
-        } else if (event != null) {
-            timeFormatted = event.timeFormatted
-            dateFormatted = "Hôm nay"
-            aamiClass = when (event.classId) {
-                1 -> "S"
-                2 -> "V"
-                3 -> "F"
-                4 -> "Q"
-                else -> "N"
-            }
-            rawLabel = event.label
-            confidence = event.confidence
-            bpm = event.bpm
-            isNormal = event.classId == 0
-            rmssdMs = 38
-            sdnnMs = 42
-            stressLevel = "Bình thường"
-            stressScore = 40
-            sqiScore = 92
-            totalBeats = 1
-            probabilities = listOf(1f, 0f, 0f, 0f, 0f)
-            classDist = mapOf(aamiClass to 1)
-            isAfib = false
-            afibProbability = 0.0f
-            waveformPoints = if (event.waveformSnippet.isNotEmpty()) {
-                event.waveformSnippet
-            } else {
-                WearableDataReceiver.generateSampleBeat(classId = event.classId)
-            }
-        } else {
-            timeFormatted = "--:--:--"
-            dateFormatted = "--/--/----"
-            aamiClass = "N"
-            rawLabel = "Nhịp xoang bình thường"
-            confidence = 98.0f
-            bpm = 72
-            isNormal = true
-            rmssdMs = 42
-            sdnnMs = 46
-            stressLevel = "Bình thường"
-            stressScore = 35
-            sqiScore = 95
-            totalBeats = 34
-            probabilities = listOf(0.98f, 0.005f, 0.005f, 0.005f, 0.005f)
-            classDist = mapOf("N" to 34, "S" to 0, "V" to 0, "F" to 0, "Q" to 0)
-            isAfib = false
-            afibProbability = 0.0f
-            waveformPoints = WearableDataReceiver.generateSampleBeat(classId = 0)
-        }
+        val isQuickBpmMode = session.activeModelId == "quick_heart_rate"
 
-        val isQuickBpmMode = session?.activeModelId == "quick_heart_rate"
-
-        val normalBaseline = WearableDataReceiver.generateSampleBeat(classId = 0)
         val (friendlyTitleRaw, friendlyDescRaw) = getFriendlyDiagnosis(aamiClass, rawLabel)
 
         val quickBpmTitle = when {
@@ -206,7 +126,16 @@ fun BeatInspectorScreen(
         }
 
         val friendlyTitle = if (isQuickBpmMode) quickBpmTitle else friendlyTitleRaw
-        val friendlyDesc = if (isQuickBpmMode) quickBpmDesc else friendlyDescRaw
+        // Phiên không kết luận được thì dùng lời giải thích đồng hồ viết cho chính phiên đó (đoạn nào nhiễu, nhiễu loại gì)
+        val watchExplanation = listOf(session.resultSummary, session.resultAdvice).filter { it.isNotBlank() }.joinToString(" ")
+        val friendlyDesc = when {
+            isQuickBpmMode -> quickBpmDesc
+            aamiClass == "I" && watchExplanation.isNotEmpty() -> watchExplanation
+            // Kết luận có được sau khi bỏ một đoạn nhiễu: giữ câu đồng hồ báo đoạn nào không được xét
+            session.resultSummary.contains(SKIPPED_NOISE_NOTE) ->
+                friendlyDescRaw + " " + session.resultSummary.substring(session.resultSummary.indexOf(SKIPPED_NOISE_NOTE))
+            else -> friendlyDescRaw
+        }
 
         val accentColor = if (isQuickBpmMode) {
             when {
@@ -216,7 +145,7 @@ fun BeatInspectorScreen(
             }
         } else {
             when (aamiClass) {
-                "N" -> HealthyGreen
+                "N" -> if (isNormal) HealthyGreen else WarningOrange
                 "V", "AF" -> AlertRed
                 else -> WarningOrange
             }
@@ -230,7 +159,7 @@ fun BeatInspectorScreen(
             }
         } else {
             when (aamiClass) {
-                "N" -> HealthyGreenLight
+                "N" -> if (isNormal) HealthyGreenLight else WarningOrangeLight
                 "V", "AF" -> AlertRedLight
                 else -> WarningOrangeLight
             }
@@ -395,7 +324,7 @@ fun BeatInspectorScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(text = "Số nhịp phân tích (30s):", color = colors.textMuted, fontSize = 12.sp)
+                            Text(text = "Số nhịp phân tích (${session.durationSeconds}s):", color = colors.textMuted, fontSize = 12.sp)
                             Text(
                                 text = "$totalBeats nhịp",
                                 color = colors.textPrimary,
@@ -413,7 +342,7 @@ fun BeatInspectorScreen(
                         ) {
                             Text(text = "Độ tin cậy mô hình 1D-CNN:", color = colors.textMuted, fontSize = 12.sp)
                             Text(
-                                text = "${"%.1f".format(if (confidence > 0f) confidence else 98.2f)}%",
+                                text = if (confidence > 0f) "${"%.1f".format(confidence)}%" else "--",
                                 color = colors.vitalCyan,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
@@ -421,7 +350,7 @@ fun BeatInspectorScreen(
                         }
                     }
 
-                    val symptomsList = session?.symptoms ?: emptyList()
+                    val symptomsList = session.symptoms
                     if (symptomsList.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
@@ -625,12 +554,26 @@ fun BeatInspectorScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isAfib) colors.alertBg else colors.successBg)
+                                    .background(
+                                        when (afibAssessment) {
+                                            AfibAssessment.SUSPECTED -> colors.alertBg
+                                            AfibAssessment.LOW -> colors.successBg
+                                            AfibAssessment.NOT_ASSESSED -> colors.warningBg
+                                        }
+                                    )
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Text(
-                                    text = if (isAfib) "⚠️ Nghi ngờ AFib" else "✓ Nguy cơ thấp",
-                                    color = if (isAfib) colors.alert else colors.success,
+                                    text = when (afibAssessment) {
+                                        AfibAssessment.SUSPECTED -> "⚠️ Nghi ngờ AFib"
+                                        AfibAssessment.LOW -> "✓ Nguy cơ thấp"
+                                        AfibAssessment.NOT_ASSESSED -> "Chưa đánh giá được"
+                                    },
+                                    color = when (afibAssessment) {
+                                        AfibAssessment.SUSPECTED -> colors.alert
+                                        AfibAssessment.LOW -> colors.success
+                                        AfibAssessment.NOT_ASSESSED -> colors.warning
+                                    },
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Black
                                 )
@@ -648,7 +591,7 @@ fun BeatInspectorScreen(
                                 fontSize = 12.sp
                             )
                             Text(
-                                text = "${"%.1f".format(afibProbability * 100)}%",
+                                text = if (afibAssessment == AfibAssessment.NOT_ASSESSED) "--" else "${"%.1f".format(afibProbability * 100)}%",
                                 color = if (isAfib) colors.alert else colors.vitalCyan,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -657,7 +600,7 @@ fun BeatInspectorScreen(
                         }
 
                         androidx.compose.material3.LinearProgressIndicator(
-                            progress = { afibProbability.coerceIn(0.01f, 1f) },
+                            progress = { if (afibAssessment == AfibAssessment.NOT_ASSESSED) 0f else afibProbability.coerceIn(0.01f, 1f) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
@@ -667,10 +610,13 @@ fun BeatInspectorScreen(
                         )
 
                         Text(
-                            text = if (isAfib) {
-                                "Mô hình phát hiện khoảng cách giữa các đỉnh R (R-R intervals) biến thiên hỗn loạn không đều hoàn toàn suốt 30 giây."
-                            } else {
-                                "Chuỗi khoảng cách R-R dao động nhịp nhàng, tính hỗn loạn (Entropy) thấp, không có dấu hiệu rung nhĩ."
+                            text = when (afibAssessment) {
+                                AfibAssessment.SUSPECTED ->
+                                    "Mô hình phát hiện khoảng cách giữa các đỉnh R (R-R intervals) biến thiên hỗn loạn không đều hoàn toàn suốt 30 giây."
+                                AfibAssessment.LOW ->
+                                    "Chuỗi khoảng cách R-R dao động nhịp nhàng, tính hỗn loạn (Entropy) thấp, không có dấu hiệu rung nhĩ."
+                                AfibAssessment.NOT_ASSESSED ->
+                                    "Phiên đo không đủ khoảng R-R rõ ràng để đánh giá rung nhĩ. Đây không phải là kết quả âm tính; hãy giữ yên tay và đo lại."
                             },
                             color = colors.textSecondary,
                             fontSize = 11.sp,
@@ -792,11 +738,9 @@ fun BeatInspectorScreen(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Toàn dải sóng ECG 30s nếu có
-                if (session != null && session.fullWaveform.isNotEmpty()) {
+                if (session.fullWaveform.isNotEmpty()) {
                     FullSessionEcgViewer(
-                        waveform = session.fullWaveform,
-                        abnormalBeats = session.abnormalBeats,
-                        sampleRateHz = session.waveformSampleRateHz
+                        session = session
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                 }
@@ -835,7 +779,7 @@ fun BeatInspectorScreen(
                                     .padding(horizontal = 12.dp, vertical = 7.dp)
                             ) {
                                 Text(
-                                    text = "Nhịp đại diện (Trung bình)",
+                                    text = "Nhịp đại diện",
                                     color = if (selectedBeatIndex == -1) Color.White else colors.textPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -862,7 +806,7 @@ fun BeatInspectorScreen(
                                         .clickable { selectedBeatIndex = idx }
                                         .padding(horizontal = 12.dp, vertical = 7.dp)
                                 ) {
-                                    val sr = (session?.waveformSampleRateHz ?: 180).toFloat().coerceAtLeast(1f)
+                                    val sr = session.waveformSampleRateHz.toFloat().coerceAtLeast(1f)
                                     val sec = String.format(Locale.US, "%.1f", beat.peakSampleIndex / sr)
                                     Text(
                                         text = "Nhịp #${idx + 1}: [${beat.aamiClass}] tại ${sec}s",
@@ -878,7 +822,7 @@ fun BeatInspectorScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                 }
 
-                // 4. Đồ thị phóng to 200 điểm dữ liệu đối chiếu Baseline chuẩn
+                // 4. Đồ thị phóng to 200 điểm dữ liệu của nhịp đang chọn
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -889,7 +833,7 @@ fun BeatInspectorScreen(
                 ) {
                     Column {
                         Text(
-                            text = "ĐỐI CHIẾU DẠNG SÓNG (200 ĐIỂM [R-90, R+110) @ 360HZ)",
+                            text = "DẠNG SÓNG NHỊP TIM (200 ĐIỂM [R-90, R+110) @ 360HZ)",
                             color = colors.textPrimary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
@@ -912,28 +856,17 @@ fun BeatInspectorScreen(
                             "Sóng thực tế phiên đo"
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(displayColor))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = displayLabel,
-                                    color = colors.textPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(HealthyGreen))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Sóng xoang mẫu đối chiếu (Baseline)",
-                                    color = colors.textMuted,
-                                    fontSize = 11.sp
-                                )
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(displayColor))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = displayLabel,
+                                color = colors.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -944,7 +877,8 @@ fun BeatInspectorScreen(
                                 .height(180.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color(0xFF0A0F1D))
-                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
                         ) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 val width = size.width
@@ -960,21 +894,7 @@ fun BeatInspectorScreen(
                                     drawLine(color = gridColor, start = Offset(x, 0f), end = Offset(x, height), strokeWidth = 1f)
                                 }
 
-                                val stepXNormal = width / (normalBaseline.size - 1).coerceAtLeast(1)
-                                val normalPath = Path()
-                                normalBaseline.forEachIndexed { idx, valNormal ->
-                                    val x = idx * stepXNormal
-                                    val y = height * (1f - valNormal)
-                                    if (idx == 0) normalPath.moveTo(x, y) else normalPath.lineTo(x, y)
-                                }
-                                drawPath(
-                                    path = normalPath,
-                                    color = HealthyGreen.copy(alpha = 0.55f),
-                                    style = Stroke(
-                                        width = 1.6f,
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                                    )
-                                )
+                                if (waveformPoints.size < 2) return@Canvas
 
                                 val stepXEvent = width / (waveformPoints.size - 1).coerceAtLeast(1)
                                 val eventPath = Path()
@@ -987,6 +907,13 @@ fun BeatInspectorScreen(
                                     path = eventPath,
                                     color = displayColor,
                                     style = Stroke(width = 2.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
+                            if (waveformPoints.size < 2) {
+                                Text(
+                                    text = "Không có dữ liệu sóng cho nhịp này",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 12.sp
                                 )
                             }
                         }

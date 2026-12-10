@@ -9,7 +9,7 @@ import org.junit.Test
 class SessionDecisionEngineTest {
 
     @Test
-    fun testNarrowQrsAfibDetectedWhenEctopicRatioLow() {
+    fun testAfibDetected() {
         val counts = intArrayOf(35, 1, 0, 0, 0)
         val result = SessionDecisionEngine.evaluateSession(
             SessionDecisionInput(
@@ -50,8 +50,8 @@ class SessionDecisionEngineTest {
     }
 
     @Test
-    fun testBigeminyPvcNotMisclassifiedAsAfib() {
-        // Bigeminy: 50% nhịp là PVC (ectopicRatio >= 0.30) dù R-R luân phiên ngắn-dài làm afibResult=true
+    fun testBigeminyPvcIsReportedAsV() {
+        // Bigeminy: nhịp nào cũng kề PVC nên không còn khoảng R-R sạch, rung nhĩ không xét được
         val counts = intArrayOf(15, 0, 15, 0, 0)
         val result = SessionDecisionEngine.evaluateSession(
             SessionDecisionInput(
@@ -63,11 +63,41 @@ class SessionDecisionEngineTest {
                 avgBpm = 72,
                 noiseRatio = 0.03f,
                 sqiScore = 94,
-                afibResult = AfibResult(isAfib = true, probability = 0.82f, latencyMs = 1L, isValid = true)
+                afibResult = AfibResult(isValid = false)
             )
         )
         assertEquals("V", result.aamiClass)
         assertFalse(result.isNormal)
+    }
+
+    @Test
+    fun testAfibWithManyPvcsReportsBoth() {
+        // afibResult đã bỏ các khoảng R-R kề PVC, nên dương tính nghĩa là nhịp nền thật sự không đều
+        val result = SessionDecisionEngine.evaluateSession(
+            SessionDecisionInput(
+                evaluatedCount = 40,
+                classCounts = intArrayOf(26, 0, 14, 0, 0),
+                probSums = floatArrayOf(26f, 0f, 14f, 0f, 0f),
+                confidenceSum = 40 * 91f,
+                totalLatencyMs = 40 * 7L,
+                avgBpm = 92,
+                noiseRatio = 0.03f,
+                sqiScore = 94,
+                afibResult = AfibResult(isAfib = true, probability = 0.82f, latencyMs = 1L, isValid = true)
+            )
+        )
+        assertEquals("AF", result.aamiClass)
+        assertTrue("Phải nói cả số nhịp thất: ${result.simpleDescription}", result.simpleDescription.contains("14/40"))
+    }
+
+    @Test
+    fun testOneIsolatedSupraventricularBeatIsMentioned() {
+        val result = SessionDecisionEngine.evaluateSession(
+            cleanInputWithBpm(72).copy(classCounts = intArrayOf(28, 1, 1, 0, 0))
+        )
+        assertEquals("N", result.aamiClass)
+        assertTrue(result.label, result.label.contains("nhịp phụ đơn lẻ"))
+        assertTrue(result.simpleDescription, result.simpleDescription.contains("2 nhịp"))
     }
 
     @Test
@@ -197,5 +227,71 @@ class SessionDecisionEngineTest {
     fun testBpm45StillBradycardia() {
         val result = SessionDecisionEngine.evaluateSession(cleanInputWithBpm(45))
         assertEquals("Nhịp tim chậm", result.label)
+    }
+
+    private fun inputWithCleanSignal(cleanSeconds: Float, pvc: Int = 0, isAfib: Boolean = false) = SessionDecisionInput(
+        evaluatedCount = 30,
+        classCounts = intArrayOf(30 - pvc, 0, pvc, 0, 0),
+        probSums = floatArrayOf(30f - pvc, 0f, pvc.toFloat(), 0f, 0f),
+        confidenceSum = 30 * 92f,
+        totalLatencyMs = 30 * 8L,
+        avgBpm = 72,
+        noiseRatio = 0f,
+        sqiScore = 95,
+        afibResult = AfibResult(isAfib = isAfib, probability = if (isAfib) 0.9f else 0.02f, latencyMs = 1L, isValid = true),
+        cleanSeconds = cleanSeconds
+    )
+
+    @Test
+    fun normalResultNeedsTwentyFiveCleanSeconds() {
+        assertEquals("N", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(25f)).aamiClass)
+
+        val tooShort = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(24f))
+        assertEquals("I", tooShort.aamiClass)
+        assertFalse("Thiếu sóng sạch thì không được báo bình thường", tooShort.isNormal)
+        assertTrue(tooShort.simpleDescription, tooShort.simpleDescription.contains("24 giây"))
+    }
+
+    @Test
+    fun abnormalFindingInTwentyCleanSecondsIsStillReported() {
+        assertEquals("V", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(20f, pvc = 5)).aamiClass)
+        assertEquals("AF", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(20f, isAfib = true)).aamiClass)
+        assertEquals("I", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(19f, pvc = 5)).aamiClass)
+        assertEquals("I", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(19f, isAfib = true)).aamiClass)
+    }
+
+    @Test
+    fun tooLittleCleanSignalIsReportedAsPoorSignal() {
+        val result = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(12f))
+        assertEquals("I", result.aamiClass)
+        assertTrue(result.isPoorSignal)
+        assertEquals("Tín hiệu kém", result.label)
+        assertFalse(result.isNormal)
+    }
+
+    @Test
+    fun poorSignalAdviceFollowsTheKindOfNoise() {
+        val tremor = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(12f).copy(tremorSeconds = 14f))
+        assertTrue(tremor.simpleDescription, tremor.simpleDescription.contains("run"))
+        assertTrue(tremor.adviceText, tremor.adviceText.contains("Thả lỏng tay"))
+        val drift = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(12f).copy(tremorSeconds = 2f))
+        assertTrue(drift.simpleDescription, drift.simpleDescription.contains("ngón tay"))
+    }
+
+    @Test
+    fun modelFailureIsInconclusiveButNotAPoorSignal() {
+        val result = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(30f).copy(invalidBeatCount = 20))
+        assertEquals("I", result.aamiClass)
+        assertFalse("Đo lại không sửa được lỗi mô hình", result.isPoorSignal)
+        assertEquals("Không thể kết luận", result.label)
+    }
+
+    @Test
+    fun normalResultSaysWhichPartOfTheRecordingWasSkipped() {
+        val extended = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(26f).copy(recordedSeconds = 44f))
+        assertEquals("N", extended.aamiClass)
+        assertTrue(extended.simpleDescription, extended.simpleDescription.contains("bỏ qua 18 giây"))
+        val clean = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(30f))
+        assertFalse(clean.simpleDescription, clean.simpleDescription.contains("bỏ qua"))
     }
 }

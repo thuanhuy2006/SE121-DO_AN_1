@@ -16,11 +16,13 @@ data class EcgClassificationResult(
     val confidence: Float = 0.0f,
     val latencyMs: Long = 0L,
     val isNormal: Boolean = true,
-    val probabilities: FloatArray = floatArrayOf(1.0f, 0.0f, 0.0f, 0.0f, 0.0f),
+    val probabilities: FloatArray = FloatArray(5),
     val simpleDescription: String = "Hình thái nhịp Q-R-S-T ổn định theo phân nhóm AAMI (Tham khảo kỹ thuật).",
     val adviceText: String = "Kết quả mang tính chất tham khảo sàng lọc, không thay thế chẩn đoán lâm sàng của bác sĩ.",
     /** false khi KHÔNG có suy luận thật (model chưa nạp / lỗi runtime). Không được tính là nhịp bình thường. */
-    val isValid: Boolean = true
+    val isValid: Boolean = true,
+    /** Không kết luận được vì sóng nhiễu hoặc yếu: đo lại đúng cách có thể có kết quả. Khác với lỗi mô hình. */
+    val isPoorSignal: Boolean = false
 )
 
 class TfliteEcgClassifier(private val context: Context, private val defaultModelAsset: String = "ecg_1d_cnn.tflite") {
@@ -222,16 +224,6 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
         return true
     }
 
-    private val ecgClassLabels = arrayOf(
-        "Nhịp bình thường (N - Tham khảo)",
-        "Nghi ngờ nhịp sớm trên thất (SVEB)",
-        "Nghi ngờ ngoại tâm thu thất (PVC)",
-        "Nghi ngờ nhịp hợp nhất (Fusion)",
-        "Nhịp chưa xác định (Unknown)"
-    )
-
-    private val aamiClasses = arrayOf("N", "S", "V", "F", "Q")
-
     private fun uninitializedResult() = EcgClassificationResult(
         classId = 0,
         aamiClass = "N",
@@ -262,22 +254,6 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
         return outputBufferClasses to latencyMs
     }
 
-    private fun readFiveClassArgmaxLocked(): Triple<FloatArray, Int, Float> {
-        val probabilities = FloatArray(5)
-        for (i in 0 until 5) {
-            probabilities[i] = outputBuffer.float
-        }
-        var rawIdx = 0
-        var rawProb = probabilities[0]
-        for (i in 1 until 5) {
-            if (probabilities[i] > rawProb) {
-                rawProb = probabilities[i]
-                rawIdx = i
-            }
-        }
-        return Triple(probabilities, rawIdx, rawProb)
-    }
-
     /**
      * Phân loại độc lập từng nhịp (Single-Beat Stateless Inference) dùng cho cả suy luận cuốn chiếu
      * trong phiên 30s lẫn tổng hợp kết quả cuối phiên.
@@ -293,25 +269,7 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
                 return uninitializedResult()
             }
 
-            val (probabilities, rawIdx, rawProb) = readFiveClassArgmaxLocked()
-            val normalProb = probabilities[0]
-
-            val effectiveIdx = when {
-                rawIdx == 4 && (rawProb < 0.80f || normalProb >= 0.15f) -> 0
-                rawIdx != 0 && (rawProb < 0.60f || normalProb >= 0.30f) -> 0
-                else -> rawIdx
-            }
-
-            return EcgClassificationResult(
-                classId = effectiveIdx,
-                aamiClass = aamiClasses.getOrElse(effectiveIdx) { "N" },
-                label = ecgClassLabels.getOrElse(effectiveIdx) { ecgClassLabels[0] },
-                // P2-2: độ tin cậy phải là xác suất của chính lớp được báo (kể cả khi bị ép về N)
-                confidence = (probabilities[effectiveIdx] * 100f).coerceIn(0f, 99.9f),
-                latencyMs = latencyMs,
-                isNormal = effectiveIdx == 0,
-                probabilities = probabilities
-            )
+            return BeatDecisionRules.fromSingleBeat(FloatArray(5) { outputBuffer.float }, latencyMs)
         }
     }
 

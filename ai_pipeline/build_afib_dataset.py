@@ -13,14 +13,23 @@ Nguyên tắc:
 2. Inter-patient: không bản ghi nào xuất hiện ở cả train và test.
 3. Tập train được tăng cường mô phỏng lỗi dò đỉnh R trên watch (bỏ sót / dò thừa đỉnh).
 
-Đầu ra: ai_pipeline/data/afib_rr_train.npz, afib_rr_test.npz (X: (N,12), y, record)
+Hai nguồn đỉnh R (tham số --peaks):
+- watch (mặc định): tải cả tín hiệu .dat, chạy đúng bộ phát hiện Pan-Tompkins của đồng hồ
+  (watch_rpeak.py) trên từng cửa sổ 30 s như một phiên đo mới. Chuỗi R-R vì vậy có cả lỗi
+  sót/thừa nhịp giống trên Galaxy Watch, giảm lệch phân phối giữa lúc train và lúc chạy thật.
+- annotation: dùng đỉnh R chuẩn do chuyên gia chú thích (.qrs / .atr), cách làm cũ.
+Nhãn nhịp điệu (AFIB / không AFIB) luôn lấy từ chú thích .atr của chuyên gia.
+
+Đầu ra: ai_pipeline/data/afib_rr_train.npz, afib_rr_test.npz (X: (N,12), y, record, rr_source)
 """
+import argparse
 import os
 import sys
 
 import numpy as np
 
 from afib_features import NUM_FEATURES, extract_rr_features
+from watch_rpeak import WATCH_FS, detect_session, resample_to_watch
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -101,6 +110,63 @@ def load_record(db: str, record: str, cache_dir: str):
     return peaks, labels, fs
 
 
+def load_record_signal(db: str, record: str, cache_dir: str):
+    """Trả về (tín hiệu kênh 0 ở 360 Hz (mV), mốc đổi nhịp điệu theo giây)."""
+    exts = ["hea", "atr", "dat"]
+    _download(db, record, cache_dir, exts)
+    path = os.path.join(cache_dir, record)
+    rec = wfdb.rdrecord(path, channels=[0])
+    fs = float(rec.fs)
+    signal = resample_to_watch(rec.p_signal[:, 0], fs)
+    rhythm = wfdb.rdann(path, "atr")
+    changes = [(s / fs, name) for s, name in _rhythm_timeline(rhythm)]
+    return signal, changes
+
+
+def _rhythms_in_range(changes, t0: float, t1: float):
+    """Tập nhãn nhịp điệu xuất hiện trong [t0, t1). "" nghĩa là chưa có chú thích nhịp điệu."""
+    active = ""
+    for t, name in changes:
+        if t <= t0:
+            active = name
+        else:
+            break
+    labels = {active}
+    for t, name in changes:
+        if t0 < t < t1:
+            labels.add(name)
+    return labels
+
+
+def windows_from_signal(signal_360, changes, step_sec, augment=False, rng=None):
+    """Mỗi cửa sổ 30 s được xử lý như MỘT phiên đo mới trên đồng hồ (bộ phát hiện khởi tạo lại)."""
+    X, y = [], []
+    win = int(WINDOW_SEC * WATCH_FS)
+    step = int(step_sec * WATCH_FS)
+    n_missing_rr = 0
+    for start in range(0, len(signal_360) - win + 1, step):
+        t0 = start / WATCH_FS
+        lab = _rhythms_in_range(changes, t0, t0 + WINDOW_SEC)
+        if lab == {"AFIB"}:
+            target = 1
+        elif "AFIB" in lab or "AFL" in lab or "" in lab:
+            continue
+        else:
+            target = 0
+        _, rr = detect_session(signal_360[start:start + win])
+        variants = [rr]
+        if augment:
+            variants.append(augment_rr(rr, rng))
+        for v in variants:
+            f = extract_rr_features(v)
+            if f is not None:
+                X.append(f)
+                y.append(target)
+            else:
+                n_missing_rr += 1
+    return X, y, n_missing_rr
+
+
 def augment_rr(rr_ms: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """Mô phỏng lỗi dò đỉnh Pan-Tompkins trên watch: bỏ sót đỉnh (gộp 2 RR) / dò thừa (tách 1 RR)."""
     rr = list(rr_ms)
@@ -153,18 +219,24 @@ def windows_from_record(peaks, labels, fs, step_sec, augment=False, rng=None):
     return X, y
 
 
-def build(records, cache_dir, step_sec, augment, seed=42):
+def build(records, cache_dir, step_sec, augment, seed=42, peaks_source="watch"):
     rng = np.random.default_rng(seed)
     X_all, y_all, rec_all = [], [], []
     for db, rec in records:
         try:
-            peaks, labels, fs = load_record(db, rec, cache_dir)
-        except Exception as e:  # bản ghi thiếu chú thích QRS
+            if peaks_source == "watch":
+                signal, changes = load_record_signal(db, rec, cache_dir)
+                X, y, n_skip = windows_from_signal(signal, changes, step_sec, augment, rng)
+            else:
+                peaks, labels, fs = load_record(db, rec, cache_dir)
+                X, y = windows_from_record(peaks, labels, fs, step_sec, augment, rng)
+                n_skip = 0
+        except Exception as e:  # bản ghi thiếu chú thích / tín hiệu
             print(f"  ! Bỏ qua {db}/{rec}: {e}")
             continue
-        X, y = windows_from_record(peaks, labels, fs, step_sec, augment, rng)
         n_af = int(np.sum(y)) if y else 0
-        print(f"  {db}/{rec}: {len(y):5d} cửa sổ (AFib={n_af})")
+        extra = f", {n_skip} cửa sổ thiếu RR hợp lệ" if n_skip else ""
+        print(f"  {db}/{rec}: {len(y):5d} cửa sổ (AFib={n_af}{extra})")
         X_all.extend(X)
         y_all.extend(y)
         rec_all.extend([f"{db}/{rec}"] * len(y))
@@ -173,6 +245,13 @@ def build(records, cache_dir, step_sec, augment, seed=42):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Xây dataset R-R cho model AFib")
+    parser.add_argument("--peaks", choices=["watch", "annotation"], default="watch",
+                        help="watch: đỉnh R do Pan-Tompkins của đồng hồ phát hiện (mặc định); "
+                             "annotation: đỉnh R chuẩn của chuyên gia")
+    args = parser.parse_args()
+    print(f"Nguồn đỉnh R: {args.peaks}")
+
     base = os.path.dirname(os.path.abspath(__file__))
     data_dir = os.path.join(base, "data")
     cache_dir = os.path.join(data_dir, "cache_afib")
@@ -182,13 +261,13 @@ if __name__ == "__main__":
     test_records = [("afdb", r) for r in AFDB_TEST] + [("mitdb", r) for r in MITDB_DS2]
 
     print(">>> 1. Tập huấn luyện")
-    X_tr, y_tr, r_tr = build(train_records, cache_dir, TRAIN_STEP_SEC, augment=True)
+    X_tr, y_tr, r_tr = build(train_records, cache_dir, TRAIN_STEP_SEC, augment=True, peaks_source=args.peaks)
     print(">>> 2. Tập kiểm thử (inter-patient)")
-    X_te, y_te, r_te = build(test_records, cache_dir, TEST_STEP_SEC, augment=False)
+    X_te, y_te, r_te = build(test_records, cache_dir, TEST_STEP_SEC, augment=False, peaks_source=args.peaks)
 
     assert not (set(r_tr) & set(r_te)), "Rò rỉ dữ liệu giữa train và test!"
 
-    np.savez_compressed(os.path.join(data_dir, "afib_rr_train.npz"), X=X_tr, y=y_tr, record=r_tr)
-    np.savez_compressed(os.path.join(data_dir, "afib_rr_test.npz"), X=X_te, y=y_te, record=r_te)
+    np.savez_compressed(os.path.join(data_dir, "afib_rr_train.npz"), X=X_tr, y=y_tr, record=r_tr, rr_source=args.peaks)
+    np.savez_compressed(os.path.join(data_dir, "afib_rr_test.npz"), X=X_te, y=y_te, record=r_te, rr_source=args.peaks)
     print(f"\nTrain: {len(y_tr)} mẫu (AFib {y_tr.sum()} / Non {len(y_tr) - y_tr.sum()})")
     print(f"Test : {len(y_te)} mẫu (AFib {y_te.sum()} / Non {len(y_te) - y_te.sum()})")

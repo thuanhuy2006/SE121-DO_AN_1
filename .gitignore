@@ -56,3 +56,11 @@ ai_pipeline/data/mitdb_cache/
 *.atr
 
 ai_pipeline/data/
+
+# Bản sao lưu lịch sử đo của người dùng: dữ liệu sức khỏe, không bao giờ commit
+backup_*/
+
+# Khóa ký APK
+keystore.properties
+*.jks
+*.keystore

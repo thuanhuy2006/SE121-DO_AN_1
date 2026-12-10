@@ -9,10 +9,12 @@ Kiến trúc: MLP siêu nhỏ  12 → [Normalization z-score nhúng sẵn] → 3
 
 Đầu ra:
 - ai_pipeline/afib_rr.tflite  (+ đồng bộ wear_os/src/main/assets, mobile_app/src/main/assets/models)
-- ai_pipeline/afib_rr_meta.json (tên đặc trưng, ngưỡng, metric)
+- ai_pipeline/afib_rr_meta.json (tên đặc trưng, ngưỡng, metric, nguồn đỉnh R)
+- Ghi ngưỡng mới vào DEFAULT_THRESHOLD trong wear_os/.../ml/AfibRhythmClassifier.kt
 """
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -36,6 +38,25 @@ OUTPUT_PATHS = [
     os.path.join(ROOT, "mobile_app", "src", "main", "assets", "models", "afib_rr.tflite"),
 ]
 TARGET_SPECIFICITY = 0.95
+AFIB_CLASSIFIER_KT = os.path.join(ROOT, "wear_os", "src", "main", "java", "com", "example", "doan1", "ml",
+                                  "AfibRhythmClassifier.kt")
+
+
+def sync_threshold_to_kotlin(thr: float):
+    """Đồng hồ dùng hằng số DEFAULT_THRESHOLD; ghi đè để khớp ngưỡng vừa chọn."""
+    if not os.path.exists(AFIB_CLASSIFIER_KT):
+        print(f"  ! Không thấy {AFIB_CLASSIFIER_KT}, hãy tự sửa DEFAULT_THRESHOLD = {thr:.3f}f")
+        return
+    with open(AFIB_CLASSIFIER_KT, "rb") as f:
+        raw = f.read()
+    text = raw.decode("utf-8")
+    new_text, n = re.subn(r"const val DEFAULT_THRESHOLD = [0-9.]+f", f"const val DEFAULT_THRESHOLD = {thr:.3f}f", text)
+    if n != 1:
+        print(f"  ! Không tìm thấy DEFAULT_THRESHOLD trong AfibRhythmClassifier.kt, hãy tự sửa thành {thr:.3f}f")
+        return
+    with open(AFIB_CLASSIFIER_KT, "wb") as f:
+        f.write(new_text.encode("utf-8"))
+    print(f"  -> AfibRhythmClassifier.DEFAULT_THRESHOLD = {thr:.3f}f")
 SEED = 42
 
 
@@ -89,6 +110,8 @@ def main():
     tr = np.load(os.path.join(DATA, "afib_rr_train.npz"), allow_pickle=True)
     te = np.load(os.path.join(DATA, "afib_rr_test.npz"), allow_pickle=True)
     X, y, rec = tr["X"], tr["y"], tr["record"]
+    rr_source = str(tr["rr_source"]) if "rr_source" in tr.files else "annotation"
+    print(f"Nguồn đỉnh R của dataset: {rr_source}")
     X_te, y_te = te["X"], te["y"]
 
     sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=SEED)
@@ -166,12 +189,13 @@ def main():
         model="afib_rr.tflite", input_shape=[1, NUM_FEATURES], output="softmax [non_afib, afib]",
         feature_names=FEATURE_NAMES, rr_min_ms=RR_MIN_MS, rr_max_ms=RR_MAX_MS, min_rr_count=MIN_RR_COUNT,
         threshold=round(thr, 3), target_specificity=TARGET_SPECIFICITY,
-        validation=m_oof, test=m_te, tflite_bytes=len(tflite),
+        validation=m_oof, test=m_te, tflite_bytes=len(tflite), rr_source=rr_source,
     )
     with open(os.path.join(BASE, "afib_rr_meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
     shutil.copy(os.path.join(BASE, "afib_rr_meta.json"), os.path.join(DATA, "afib_rr_meta.json"))
     print("Đã lưu afib_rr_meta.json")
+    sync_threshold_to_kotlin(round(thr, 3))
 
 
 if __name__ == "__main__":

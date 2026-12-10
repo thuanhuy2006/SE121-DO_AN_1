@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ai-pipeline:
+    name: AI pipeline (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install tensorflow scipy numpy pandas scikit-learn
+      # Gồm cả kiểm tra đồng bộ hệ số lọc, căn đỉnh R và đặc trưng giữa Python với Kotlin của đồng hồ
+      - run: python -m unittest ai_pipeline/test_filter.py ai_pipeline/test_device_rules.py -v
+
+  mobile-app:
+    name: App điện thoại (Kotlin)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew
+      - run: ./gradlew :mobile_app:testDebugUnitTest :mobile_app:lintDebug :mobile_app:assembleDebug --console=plain
+
+  # Module :wear_os không build được ở đây: samsung-health-sensor-api-1.4.1.aar có giấy phép riêng nên không nằm trong
+  # repo. Trước khi merge thay đổi của đồng hồ, chạy ở máy có file này:
+  #   ./gradlew :wear_os:testDebugUnitTest :wear_os:lintDebug :wear_os:assembleRelease

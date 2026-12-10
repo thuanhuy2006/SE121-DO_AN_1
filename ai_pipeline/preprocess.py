@@ -43,6 +43,51 @@ def filter_ecg_causal(signal: np.ndarray, fs: int = 360) -> np.ndarray:
     filtered = sosfilt(sos, s_notch)
     return filtered.astype(np.float32)
 
+# Căn đỉnh R: PHẢI khớp hằng số cùng tên trong EcgSignalProcessor.kt
+PEAK_SEARCH_RADIUS = 27
+PEAK_SWITCH_RATIO = 1.5
+ENERGY_WINDOW = 36
+
+
+def qrs_energy(filtered: np.ndarray) -> np.ndarray:
+    """Năng lượng độ dốc trung bình trong 100 ms gần nhất, như bộ dò QRS trên đồng hồ."""
+    slope = np.zeros_like(filtered, dtype=np.float64)
+    slope[4:] = filtered[4:] - filtered[:-4]
+    total = np.cumsum(np.concatenate([[0.0], slope * slope]))
+    energy = np.zeros_like(slope)
+    energy[ENERGY_WINDOW - 1:] = (total[ENERGY_WINDOW:] - total[:-ENERGY_WINDOW]) / ENERGY_WINDOW
+    return energy
+
+
+def align_r_peaks(filtered: np.ndarray, annotations) -> np.ndarray:
+    """
+    Dời các mốc nhịp của một phiên về đúng đỉnh R mà đồng hồ sẽ chọn trên tín hiệu đã lọc.
+
+    Mốc MIT-BIH nằm ở đầu phức bộ và chưa tính độ trễ bộ lọc nhân quả. Nếu cắt nhịp ngay tại mốc, model học trên
+    các nhịp lệch 5-15 mẫu so với nhịp nó nhận được trên đồng hồ.
+    Dấu của đỉnh theo đa số 8 nhịp gần nhất, chỉ đổi khi phía kia lớn hơn PEAK_SWITCH_RATIO lần.
+    """
+    y = np.asarray(filtered, dtype=np.float64)
+    energy = qrs_energy(y)
+    recent_negative = []
+    peaks = []
+    for mark in annotations:
+        start = max(int(mark) - 5, 0)
+        center = start + int(np.argmax(energy[start:int(mark) + 60])) - 20
+        lo = max(center - PEAK_SEARCH_RADIUS, 0)
+        hi = min(center + PEAK_SEARCH_RADIUS, len(y) - 1)
+        segment = y[lo:hi + 1] - y[max(center - 90, 0):hi + 1].mean()
+        top, bottom = int(np.argmax(segment)), int(np.argmin(segment))
+        up, down = segment[top], -segment[bottom]
+        if sum(recent_negative) * 2 > len(recent_negative):
+            negative = up <= PEAK_SWITCH_RATIO * down
+        else:
+            negative = down > PEAK_SWITCH_RATIO * up
+        recent_negative = (recent_negative + [bool(negative)])[-8:]
+        peaks.append(lo + (bottom if negative else top))
+    return np.array(peaks, dtype=np.int64)
+
+
 def normalize_signal(signal: np.ndarray) -> np.ndarray:
     """Chuẩn hóa Min-Max về đoạn [0, 1]."""
     min_v, max_v = np.min(signal), np.max(signal)

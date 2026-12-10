@@ -30,16 +30,63 @@ class EcgSignalProcessor(
         const val PRE_R_SAMPLES = 90
         /** Số mẫu sau đỉnh R — PHẢI khớp `half_post` trong build_aami_interpatient_dataset.py */
         const val POST_R_SAMPLES = 110
+
+        // --- Tham số bộ dò QRS (đơn vị mẫu tại 360 Hz). Mọi ngưỡng đều tương đối theo biên độ của chính
+        // người đo, chỉ có MIN_QRS_DEVIATION_MV là mức sàn tuyệt đối để không đếm nhiễu nền thành nhịp. ---
+        /** Cửa sổ tích phân năng lượng: 100 ms, đủ ôm cả QRS hẹp lẫn QRS giãn rộng */
+        private const val ENERGY_WINDOW = 36
+        /** Thời gian trơ tuyệt đối sau một đỉnh R: 200 ms */
+        private const val REFRACTORY_SAMPLES = 72
+        /**
+         * Trong 403 ms sau đỉnh R, phức bộ có độ dốc thấp hơn hẳn QRS trước bị coi là sóng T. Sóng T của nhịp thất tới muộn
+         * (370-400 ms): với 360 ms, bộ dò làm mượt đếm nó thành 43 nhịp giả ở bản ghi DS1 119; 403 ms còn 2, đổi lại độ nhạy
+         * dò nhịp S/V trên DS1 giảm 98,8 -> 98,3% / 99,5 -> 99,3%.
+         */
+        private const val T_WAVE_ZONE_SAMPLES = 145
+        private const val T_WAVE_SLOPE_RATIO = 0.40f
+        /** Thời gian học biên độ ban đầu: 3 giây; các nhịp trong đoạn này được quét lại sau khi học xong */
+        private const val LEARNING_SAMPLES = 1080
+        /** Không thấy nhịp nào trong 2,5 giây thì học lại biên độ (ví dụ ngưỡng bị nhiễu chạm tay đẩy cao) */
+        private const val RELEARN_AFTER_SAMPLES = 900
+        private const val THRESHOLD_FRACTION = 0.15f
+        /**
+         * Run cơ kéo dài làm năng lượng nền 3 giây tăng gần bằng QRS: ngưỡng được nâng theo tỉ số đó, tối đa 45% mức QRS.
+         * Sóng sạch có nền gần 0 nên ngưỡng giữ 15% như cũ. Chọn trên DS1 có ghép nhiễu cơ mô phỏng: ở QRS/nhiễu = 10,
+         * tỉ lệ nhịp dò đúng tăng từ 61% lên 96%, còn trên DS1 sạch độ nhạy nhịp thất chỉ giảm 99,6% -> 99,5%.
+         */
+        private const val NOISE_THRESHOLD_GAIN = 1.0f
+        private const val MAX_THRESHOLD_FRACTION = 0.45f
+        /**
+         * Đạo hàm lấy trên trung bình 9 mẫu (25 ms), cách nhau 6 mẫu: QRS vẫn dốc rõ còn run cơ 20-45 Hz bị triệt phần lớn.
+         * Chỉ dùng để tìm nhịp; sóng lưu lại và nhịp đưa vào model không bị làm mượt.
+         */
+        private const val DERIVATIVE_SMOOTHING = 9
+        private const val DERIVATIVE_LAG = 6
+        /** Độ trễ của năng lượng so với QRS: nửa cửa sổ năng lượng cộng độ trễ của đạo hàm làm mượt */
+        private const val ENERGY_DELAY = ENERGY_WINDOW / 2 + DERIVATIVE_LAG / 2 + (DERIVATIVE_SMOOTHING - 1) / 2
+        private const val MIN_QRS_DEVIATION_MV = 0.10f
+        /** Nửa bề rộng vùng tìm đỉnh chính quanh tâm năng lượng: 75 ms, khớp PEAK_SEARCH_RADIUS trong preprocess.py */
+        const val PEAK_SEARCH_RADIUS = 27
+        /**
+         * Tâm nhịp lấy theo chiều (dương/âm) chiếm đa số trong 8 nhịp gần nhất, chỉ đổi khi chiều kia lớn hơn 1,5 lần.
+         * Với người có R và S gần bằng nhau, đỉnh không nhảy qua lại (mỗi lần nhảy làm R-R lệch ~30 ms), còn nhịp thất
+         * hướng ngược hẳn vẫn được lấy đúng đỉnh của nó. Khớp PEAK_SWITCH_RATIO trong preprocess.py
+         */
+        const val PEAK_SWITCH_RATIO = 1.5f
+        /** Nhắc người đo khi nhiễu chiếm quá nửa chừng này giây gần nhất */
+        private const val RECENT_PROBLEM_SECONDS = 2
     }
 
     // Callback thông báo ngay lập tức khi trích xuất được 1 nhịp tim (beat) hoàn chỉnh
     var onBeatSegmented: ((FloatArray) -> Unit)? = null
     var onBeatSegmentedWithIndex: ((FloatArray, Int) -> Unit)? = null
 
-    // Bộ đệm lưu trữ toàn bộ mẫu sóng 360 Hz trong phiên đo 30s (tối đa 35s = 12600 mẫu)
-    private val sessionWaveformCapacity = 12600
+    // Bộ đệm lưu trữ toàn bộ mẫu sóng 360 Hz (đơn vị mV) của phiên đo: 30 giây, đo thêm tối đa tới 60 giây (+3 giây dự phòng)
+    private val sessionWaveformCapacity = (MeasurementSessionRules.MAX_RECORDING_SECONDS + 3) * 360
     private val sessionWaveformBuffer = FloatArray(sessionWaveformCapacity)
     private var sessionWaveformSize = 0
+    /** Chỉ số mẫu 360 Hz (tính từ reset) của phần tử đầu tiên trong sessionWaveformBuffer */
+    private var sessionWaveformStartSample = 0L
     @Volatile
     private var isRecordingSessionWaveform = false
 
@@ -85,6 +132,10 @@ class EcgSignalProcessor(
     private var hasDcInitialized = false
     private var startupSamples = 0
 
+    private var isLeadOff = false
+    /** Dòng nhịp vừa bị ngắt quãng: khoảng R-R kế tiếp không đáng tin nên không ghi nhận */
+    private var isRhythmInterrupted = false
+
     // Bộ đệm hiển thị thời gian thực (1080 mẫu = 3.0 giây thời gian thực ở 360 Hz) - Ring buffer nguyên thủy chống cấp phát GC
     private val displayCapacity = 1080
     private val displayRing = FloatArray(displayCapacity)
@@ -98,27 +149,41 @@ class EcgSignalProcessor(
     private var rawEnvelopeMin = 0.0f
     private var rawEnvelopeMax = 0.0f
 
-    // Bộ phát hiện R-Peak Pan-Tompkins tại 360 Hz (Ring buffer nguyên thủy 16 mẫu O(1))
-    private var prevFiltered1 = 0.0f
-    private var prevFiltered2 = 0.0f
-    private var prevFiltered3 = 0.0f
-    private var prevFiltered4 = 0.0f
-    private val energyRing = FloatArray(16)
+    // Bộ phát hiện R-Peak Pan-Tompkins tại 360 Hz (tổng trượt O(1) của bình phương đạo hàm)
+    private val energyRing = FloatArray(ENERGY_WINDOW)
     private var energyWritePos = 0
-    private var energyCount = 0
-    private var runningEnergySum = 0.0f
-    private var runningPeakEnergy = 0.015f
-    private var runningNoiseEnergy = 0.001f
-    private var lastPeakTimeMs = 0L
+    private var runningEnergySum = 0.0
     private var totalSamples360Hz = 0L
-    private var lastPeakSampleIndex = 0L
+    /** Vị trí đỉnh R gần nhất, tính theo số mẫu 360 Hz từ lúc reset; -1 nếu chưa có */
+    private var lastPeakSampleIndex = -1L
+    private var lastPeakSlope = 0.0f
+
+    /** Mức năng lượng của các QRS gần đây (lấy trung vị nên một cú nhiễu không kéo lệch ngưỡng) */
+    private val recentQrsEnergies = ArrayDeque<Float>(8)
+    private var signalEnergyLevel = 0.0f
+    /** Đỉnh năng lượng của các phức bộ bị loại (sóng T, nhiễu ngắn) */
+    private var noiseEnergyLevel = 0.0f
+    /** Trung vị năng lượng 3 giây gần nhất: gần 0 khi sóng sạch, cao khi run cơ kéo dài */
+    private var backgroundEnergyLevel = 0.0f
+    private val recentPeakIsNegative = ArrayDeque<Boolean>(8)
+    /** Vị trí các đỉnh R vừa nhận (mẫu 360 Hz tính từ đầu), để xét nhiễu lúc chờ ổn định theo biên độ QRS thật */
+    private val recentPeaks = ArrayDeque<Long>(8)
+    private var isDetectorTrained = false
+    private var nextDetectorSample = 0L
+    private var lastLearnSample = 0L
+    /** Bộ dò chỉ học từ mẫu này trở đi, để nhiễu chạm tay trước phiên không đẩy lệch ngưỡng */
+    private var detectorStartSample = 0L
+
+    // Phức bộ đang vượt ngưỡng, chờ năng lượng hạ xuống mới chốt để đỉnh R không bị lấy sớm
+    private var isInsideComplex = false
+    private var complexStart = 0L
+    private var complexMaxIndex = 0L
+    private var complexMaxEnergy = 0.0f
     private var currentBpm = 0
     private val rrIntervals = ArrayDeque<Long>(8)
 
-    private var lastPeakDeviation = 0.15f
-
     // Bộ lưu vết các khoảng RR trong toàn bộ phiên đo 30s để tính HRV (RMSSD, SDNN, Stress)
-    private val sessionRrIntervals = ArrayList<Long>()
+    private val sessionRrIntervals = ArrayList<RrInterval>()
 
     // Bộ theo dõi chất lượng tín hiệu thời gian thực (Realtime Signal Quality Index - SQI)
     private var prevRawSampleForSqi = 0.0f
@@ -133,18 +198,24 @@ class EcgSignalProcessor(
     private var flatlineSampleCounter = 0
     private var isFlatlineDetected = false
 
-    // Bộ đệm vòng nguyên thủy (Primitive Ring Buffer) lưu lịch sử 600 mẫu để trích xuất beat quanh đỉnh R mà không tốn CPU dịch mảng
-    private val historyCapacity = 600
+    // Bộ đệm vòng nguyên thủy (Primitive Ring Buffer) lưu lịch sử 4 giây để trích xuất beat quanh đỉnh R mà không tốn CPU dịch mảng
+    private val historyCapacity = 1440
     private val sampleHistory = FloatArray(historyCapacity)
-    private var historyWritePos = 0
+    private val energyHistory = FloatArray(historyCapacity)
     private var historySize = 0
-    private val pendingPeaks = ArrayDeque<Int>(4)
+    private val pendingPeaks = ArrayDeque<Long>(4)
     private var isSignalQualityGood = true
 
-    private fun historyGet(logicalIndex: Int): Float {
-        val physicalIdx = (historyWritePos - historySize + logicalIndex + historyCapacity) % historyCapacity
-        return sampleHistory[physicalIdx]
-    }
+    /** Chỉ số mẫu cũ nhất còn trong lịch sử (tính theo số mẫu 360 Hz từ lúc reset) */
+    private val oldestHistorySample: Long get() = totalSamples360Hz - historySize
+
+    private fun physicalIndex(sampleIndex: Long): Int = (sampleIndex % historyCapacity).toInt()
+
+    private fun sampleAt(sampleIndex: Long): Float =
+        sampleHistory[physicalIndex(sampleIndex.coerceIn(oldestHistorySample, totalSamples360Hz - 1))]
+
+    private fun energyAt(sampleIndex: Long): Float =
+        energyHistory[physicalIndex(sampleIndex.coerceIn(oldestHistorySample, totalSamples360Hz - 1))]
 
     init {
         reset()
@@ -167,52 +238,64 @@ class EcgSignalProcessor(
         dcOffset = 0.0f
         hasDcInitialized = false
         startupSamples = 0
+        isLeadOff = false
+        isRhythmInterrupted = false
 
         displayRing.fill(0.0f)
         displayWritePos = 0
         displaySize = 0
 
-        prevFiltered1 = 0.0f
-        prevFiltered2 = 0.0f
-        prevFiltered3 = 0.0f
-        prevFiltered4 = 0.0f
         energyRing.fill(0.0f)
         energyWritePos = 0
-        energyCount = 0
-        runningEnergySum = 0.0f
-        runningPeakEnergy = 0.015f
-        runningNoiseEnergy = 0.001f
-        lastPeakTimeMs = 0L
+        runningEnergySum = 0.0
         totalSamples360Hz = 0L
-        lastPeakSampleIndex = 0L
-        lastPeakDeviation = 0.15f
-        currentBpm = 0
-        rrIntervals.clear()
-        sessionRrIntervals.clear()
+        nextDetectorSample = 0L
+        lastLearnSample = 0L
+        resetMeasurements()
 
         prevRawSampleForSqi = 0.0f
-        motionSpikeCounter = 0
-        sqiSampleCounter = 0
-        currentSqiScore = 95
-        isMotionArtifact = false
-        noisySegmentsCount = 0
-        totalCheckedSegments = 0
         flatlineSampleCounter = 0
         isFlatlineDetected = false
+        detectorStartSample = 0L
 
         envelopeMin = -0.25f
         envelopeMax = 0.45f
         rawEnvelopeMin = 0.0f
         rawEnvelopeMax = 0.0f
         sampleHistory.fill(0.0f)
-        historyWritePos = 0
+        energyHistory.fill(0.0f)
         historySize = 0
         pendingPeaks.clear()
         isSignalQualityGood = true
         sessionWaveformSize = 0
+        sessionWaveformStartSample = 0L
         isRecordingSessionWaveform = false
+    }
 
+    /** Quên mọi thứ bộ dò nhịp và bộ chấm chất lượng đã học; bộ lọc và lịch sử sóng giữ nguyên */
+    private fun resetMeasurements() {
+        lastPeakSampleIndex = -1L
+        lastPeakSlope = 0.0f
+        recentQrsEnergies.clear()
+        recentPeakIsNegative.clear()
+        recentPeaks.clear()
+        signalEnergyLevel = 0.0f
+        noiseEnergyLevel = 0.0f
+        backgroundEnergyLevel = 0.0f
+        isDetectorTrained = false
+        isInsideComplex = false
+        isRhythmInterrupted = false
+        pendingPeaks.clear()
+        currentBpm = 0
+        rrIntervals.clear()
+        sessionRrIntervals.clear()
 
+        motionSpikeCounter = 0
+        sqiSampleCounter = 0
+        currentSqiScore = 95
+        isMotionArtifact = false
+        noisySegmentsCount = 0
+        totalCheckedSegments = 0
     }
 
     /**
@@ -221,12 +304,22 @@ class EcgSignalProcessor(
      * Trả về true nếu có ít nhất 1 mẫu 360 Hz vừa được sinh ra.
      */
     @Synchronized
-    fun processSample(rawSample: Float, timestampMs: Long = System.currentTimeMillis()): Boolean {
+    fun processSample(rawSample: Float): Boolean {
         // Cảm biến BioActive Samsung trả về đơn vị mV. Coerce để bảo vệ chống nhiễu ESD
         val scaledMv = rawSample.coerceIn(-250.0f, 250.0f)
+        if (isLeadOff) {
+            // Vừa chạm lại: khởi tạo lại mức DC và bộ lọc để cú nhảy điện cực không bị nhận thành QRS
+            isLeadOff = false
+            hasDcInitialized = false
+            currRawSample = scaledMv
+            prevRawSampleForSqi = scaledMv
+        }
+        return feedSample(scaledMv)
+    }
 
+    private fun feedSample(sampleMv: Float): Boolean {
         prevRawSample = currRawSample
-        currRawSample = scaledMv
+        currRawSample = sampleMv
         resampleAcc += 360
         var hasNewSample = false
 
@@ -234,7 +327,7 @@ class EcgSignalProcessor(
             resampleAcc -= 500
             val frac = (360.0f - resampleAcc) / 360.0f
             val resampledMv = prevRawSample + frac * (currRawSample - prevRawSample)
-            process360HzSample(resampledMv, timestampMs)
+            process360HzSample(resampledMv)
             hasNewSample = true
         }
 
@@ -242,11 +335,27 @@ class EcgSignalProcessor(
     }
 
     /**
+     * Mẫu cảm biến gửi khi ngón tay hở khỏi phím. Không có ECG nhưng vẫn phải tính thời gian, nếu không các nhịp
+     * trước và sau chỗ hở bị nối sát nhau và sinh khoảng R-R giả.
+     */
+    @Synchronized
+    fun processLeadOffSample() {
+        if (!isLeadOff) {
+            isLeadOff = true
+            isRhythmInterrupted = true
+            isInsideComplex = false
+            // Nhịp sát chỗ hở chưa đủ 306 ms sau đỉnh R thì bỏ, không đưa nửa nhịp vào model
+            pendingPeaks.clear()
+        }
+        feedSample(dcOffset)
+    }
+
+    /**
      * Xử lý 1 mẫu đã ở tần số 360 Hz:
      * DC Blocker -> Notch 50 Hz -> Butterworth 0.5-45 Hz -> Pan-Tompkins -> Segmentation
      */
-    private fun process360HzSample(sampleMv: Float, timestampMs: Long) {
-        totalSamples360Hz++
+    private fun process360HzSample(sampleMv: Float) {
+        val sampleIndex = totalSamples360Hz
         // 1. Bộ triệt tiêu DC offset (DC Blocker) thích nghi (Gear-Shifting):
         // Bám cực nhanh khi có bước nhảy DC điện cực, bám chậm ổn định ở trạng thái bình thường
         if (!hasDcInitialized) {
@@ -293,22 +402,14 @@ class EcgSignalProcessor(
         if (displaySize < displayCapacity) displaySize++
 
         if (isRecordingSessionWaveform && sessionWaveformSize < sessionWaveformCapacity) {
-            val norm = (0.5f + filteredMv / 0.90f).coerceIn(0.02f, 0.98f)
-            sessionWaveformBuffer[sessionWaveformSize++] = norm
+            // Lưu nguyên biên độ mV; việc co giãn để vẽ là của phía hiển thị
+            sessionWaveformBuffer[sessionWaveformSize++] = filteredMv
         }
 
-        sampleHistory[historyWritePos] = filteredMv
-        historyWritePos = (historyWritePos + 1) % historyCapacity
-        if (historySize < historyCapacity) {
-            historySize++
-        } else {
-            for (i in pendingPeaks.indices) {
-                pendingPeaks[i] = pendingPeaks[i] - 1
-            }
-            while (pendingPeaks.isNotEmpty() && pendingPeaks.first() < 0) {
-                pendingPeaks.removeFirst()
-            }
-        }
+        val historyPos = physicalIndex(sampleIndex)
+        sampleHistory[historyPos] = filteredMv
+        if (historySize < historyCapacity) historySize++
+        totalSamples360Hz++
 
         // 5. Cập nhật khung bao động (Envelope tracking)
         updateEnvelope(filteredMv)
@@ -358,41 +459,28 @@ class EcgSignalProcessor(
             }
         }
 
-        // 6. Tính Năng lượng Đạo hàm Pan-Tompkins tại 360 Hz (O(1) running sum, không cấp phát Iterator):
-        // Đạo hàm bước 4 mẫu (~11 ms): d[n] = x[n] - x[n-4]
-        val deriv = filteredMv - prevFiltered4
+        // 6. Năng lượng đạo hàm Pan-Tompkins trên sóng làm mượt 25 ms, bình phương, trung bình trượt 100 ms.
+        // Bỏ qua 120 mẫu đầu (~0.33s) để bộ lọc ổn định sau khi tiếp xúc.
+        val deriv = if (startupSamples >= 120) smoothedDerivative(sampleIndex) else 0.0f
         val energy = deriv * deriv
-        if (energyCount == 16) {
-            runningEnergySum -= energyRing[energyWritePos]
-        } else {
-            energyCount++
-        }
+        runningEnergySum += energy.toDouble() - energyRing[energyWritePos]
         energyRing[energyWritePos] = energy
-        runningEnergySum += energy
-        energyWritePos = (energyWritePos + 1) and 15
-        val mwi = (runningEnergySum / energyCount).coerceAtLeast(0.0f)
+        energyWritePos = (energyWritePos + 1) % ENERGY_WINDOW
+        energyHistory[historyPos] = (runningEnergySum / ENERGY_WINDOW).toFloat().coerceAtLeast(0.0f)
 
-        // 7. Phát hiện đỉnh QRS (bỏ qua 120 mẫu đầu ~0.33s để bộ lọc ổn định sau khi tiếp xúc)
-        if (startupSamples >= 120) {
-            detectRPeakPanTompkins(mwi, timestampMs)
-        }
+        // 7. Phát hiện đỉnh QRS
+        runQrsDetector()
 
         // 8. Khi đã có đủ POST_R_SAMPLES (110 mẫu ~306 ms) sau đỉnh R, trích xuất beat 200 điểm [R-90, R+110)
-        while (pendingPeaks.isNotEmpty()) {
-            val headPeakIdx = pendingPeaks.first()
-            val availablePost = historySize - 1 - headPeakIdx
-            if (availablePost >= POST_R_SAMPLES) {
-                pendingPeaks.removeFirst()
-                segmentBeatAroundPendingPeak(headPeakIdx)
-            } else {
-                break
-            }
+        while (pendingPeaks.isNotEmpty() && totalSamples360Hz - 1 - pendingPeaks.first() >= POST_R_SAMPLES) {
+            segmentBeatAroundPeak(pendingPeaks.removeFirst())
         }
+    }
 
-        prevFiltered4 = prevFiltered3
-        prevFiltered3 = prevFiltered2
-        prevFiltered2 = prevFiltered1
-        prevFiltered1 = filteredMv
+    private fun smoothedDerivative(n: Long): Float {
+        var sum = 0.0f
+        for (q in 0 until DERIVATIVE_SMOOTHING) sum += sampleAt(n - q) - sampleAt(n - q - DERIVATIVE_LAG)
+        return sum / DERIVATIVE_SMOOTHING
     }
 
     private fun updateEnvelope(sample: Float) {
@@ -411,125 +499,204 @@ class EcgSignalProcessor(
     }
 
     /**
-     * Phát hiện phức hợp QRS dựa trên thuật toán Pan-Tompkins với cơ chế chống nhận diện nhầm sóng T (Anti T-Wave Oversensing)
-     * và bảo vệ ngưỡng năng lượng chống nhiễm độc do sốc tín hiệu (Threshold Poisoning Protection).
+     * Bộ dò QRS kiểu Pan-Tompkins với ngưỡng hoàn toàn thích nghi theo biên độ của người đo:
+     * 1. Học mức năng lượng QRS trong 3 giây đầu rồi quét lại chính 3 giây đó, không bỏ nhịp.
+     * 2. Phức bộ vượt ngưỡng chỉ được chốt khi năng lượng đã hạ, sau đó mới tìm đỉnh R.
+     * 3. Trong 403 ms sau một QRS, phức bộ có độ dốc dưới 40% QRS trước là sóng T.
+     * 4. Run cơ kéo dài thì nâng ngưỡng theo mức năng lượng nền.
+     * 5. Quá lâu không có nhịp thì quét ngược với ngưỡng thấp hơn; quá 2,5 giây thì học lại từ đầu.
      */
-    private fun detectRPeakPanTompkins(mwi: Float, timestampMs: Long) {
-        val clampedMwi = mwi.coerceIn(0.0f, 0.06f)
-        val energyThresh = max(0.0010f, runningNoiseEnergy + 0.40f * (runningPeakEnergy - runningNoiseEnergy))
-        
-        // Tính thời gian trôi qua chính xác dựa trên số lượng mẫu 360 Hz (tránh jitter do batch nhận dữ liệu)
-        val samplesSinceLast = if (lastPeakSampleIndex > 0L) totalSamples360Hz - lastPeakSampleIndex else 180L
-        val sampleBasedTimeSinceLastMs = (samplesSinceLast * 1000.0 / 360.0).toLong()
+    private fun runQrsDetector() {
+        val newest = totalSamples360Hz - 1
+        if (!isDetectorTrained) {
+            if (newest - detectorStartSample < LEARNING_SAMPLES) return
+            learnEnergyLevels(newest)
+            isDetectorTrained = true
+            nextDetectorSample = (newest - LEARNING_SAMPLES).coerceAtLeast(oldestHistorySample)
+        }
+        while (nextDetectorSample <= newest) {
+            stepQrsDetector(nextDetectorSample)
+            nextDetectorSample++
+        }
+    }
 
-        // 1. Thời kỳ trơ sinh lý tuyệt đối (Absolute Refractory Period): < 220 ms (< 80 mẫu ở 360 Hz)
-        // Trong khoảng 220ms sau phức hợp QRS, cơ tim đang khử cực/tái cực sớm, không thể có nhịp tim sinh lý mới.
-        if (samplesSinceLast < 80L) {
+    private fun detectionThreshold(): Float {
+        val floor = min(max(noiseEnergyLevel, backgroundEnergyLevel), 0.5f * signalEnergyLevel)
+        val fraction = if (signalEnergyLevel > 0f) {
+            (THRESHOLD_FRACTION + NOISE_THRESHOLD_GAIN * backgroundEnergyLevel / signalEnergyLevel).coerceAtMost(MAX_THRESHOLD_FRACTION)
+        } else {
+            THRESHOLD_FRACTION
+        }
+        return floor + fraction * (signalEnergyLevel - floor)
+    }
+
+    private fun updateBackgroundEnergy(n: Long) {
+        val from = max(n - LEARNING_SAMPLES + 1, oldestHistorySample)
+        val energies = FloatArray(((n - from) / 4 + 1).toInt()) { energyAt(from + it * 4L) }
+        energies.sort()
+        backgroundEnergyLevel = energies[energies.size / 2]
+    }
+
+    /** Lấy đỉnh năng lượng của từng nửa giây trong 3 giây gần nhất; giá trị lớn thứ hai bền với một cú nhiễu đơn lẻ. */
+    private fun learnEnergyLevels(newest: Long) {
+        val windowMaxima = FloatArray(LEARNING_SAMPLES / 180)
+        for (w in windowMaxima.indices) {
+            val from = newest - LEARNING_SAMPLES + 1 + w * 180L
+            for (i in from until from + 180L) {
+                windowMaxima[w] = max(windowMaxima[w], energyAt(i))
+            }
+        }
+        windowMaxima.sort()
+        recentQrsEnergies.clear()
+        signalEnergyLevel = windowMaxima[windowMaxima.size - 2]
+        noiseEnergyLevel = 0.0f
+        updateBackgroundEnergy(newest)
+        lastLearnSample = newest
+    }
+
+    private fun stepQrsDetector(n: Long) {
+        val energy = energyAt(n)
+        if (n % 180L == 0L && n > lastLearnSample) updateBackgroundEnergy(n)
+        if (isInsideComplex) {
+            if (energy > complexMaxEnergy) {
+                complexMaxEnergy = energy
+                complexMaxIndex = n
+            }
+            // Cần thêm vài mẫu sau cực đại để vùng tìm đỉnh R có đủ dữ liệu
+            val hasDecayed = energy < 0.5f * complexMaxEnergy && n - complexMaxIndex >= 12
+            if (hasDecayed || n - complexStart >= 108) {
+                isInsideComplex = false
+                evaluateComplex(complexMaxIndex, complexMaxEnergy)
+            }
             return
         }
 
-        // 2. Vùng sóng T sinh lý (T-Wave Vulnerable Zone): từ 220 ms đến 460 ms (80 đến 165 mẫu tại 360 Hz)
-        // Ở dải nhịp tim nghỉ 50-100 BPM, sóng T kéo dài và đạt đỉnh trong khoảng 250 - 450 ms sau đỉnh R.
-        // Để loại bỏ hoàn toàn hiện tượng nhận nhầm sóng T thành đỉnh R (T-Wave Oversensing):
-        val isTWaveZone = samplesSinceLast in 80L..165L
-        val currentEnergyThresh = if (isTWaveZone) {
-            // Trong vùng sóng T, yêu cầu năng lượng dốc đứng phải vượt trội (ngưỡng cao >= 80% dải năng lượng)
-            runningNoiseEnergy + 0.80f * (runningPeakEnergy - runningNoiseEnergy)
-        } else {
-            energyThresh
+        if (energy > detectionThreshold()) {
+            isInsideComplex = true
+            complexStart = n
+            complexMaxIndex = n
+            complexMaxEnergy = energy
+            return
         }
 
-        val minDeviationRequired = if (isTWaveZone) {
-            // Trong vùng sóng T, biên độ phải vượt ít nhất 75% đỉnh QRS trước đó và >= 0.22 mV
-            max(0.22f, lastPeakDeviation * 0.75f)
-        } else {
-            // Ngoài vùng sóng T: Ngưỡng biên độ lệch tối thiểu >= 0.18 mV (hoặc 50% đỉnh trước) để miễn nhiễm với sóng P và nhiễu run cơ
-            max(0.18f, lastPeakDeviation * 0.50f)
+        val reference = max(lastPeakSampleIndex, lastLearnSample - LEARNING_SAMPLES)
+        val sinceReference = n - reference
+        if (lastPeakSampleIndex >= 0 && rrIntervals.size >= 3) {
+            val typicalRr = medianRecentRrMs() * 0.36
+            if (sinceReference > 1.5 * typicalRr && sinceReference % 36L == 0L) searchBackForMissedBeat(n)
         }
+        if (n - max(lastPeakSampleIndex, lastLearnSample) >= RELEARN_AFTER_SAMPLES && n - LEARNING_SAMPLES >= oldestHistorySample) {
+            learnEnergyLevels(n)
+            searchBackForMissedBeat(n)
+        }
+    }
 
-        if (mwi > currentEnergyThresh) {
-            // Cửa sổ tìm đỉnh cực đại: 36 mẫu (~100 ms tại 360 Hz)
-            val searchStart = max(0, historySize - 36)
-            val searchEnd = historySize - 1
-            if (searchStart >= searchEnd) return
-
-            var sumLocal = 0.0f
-            val countLocal = searchEnd - searchStart + 1
-            for (idx in searchStart..searchEnd) {
-                sumLocal += historyGet(idx)
+    /** Nhịp có năng lượng thấp (thường là nhịp thất rộng, dốc thoai thoải) vẫn phải được đếm nếu nằm đúng khoảng trống. */
+    private fun searchBackForMissedBeat(n: Long) {
+        val from = max(lastPeakSampleIndex + REFRACTORY_SAMPLES + ENERGY_WINDOW / 2, oldestHistorySample + PRE_R_SAMPLES)
+        var bestIndex = -1L
+        var bestEnergy = 0.5f * detectionThreshold()
+        for (i in from..(n - 12)) {
+            val e = energyAt(i)
+            if (e > bestEnergy) {
+                bestEnergy = e
+                bestIndex = i
             }
-            val localBase = sumLocal / countLocal
-            var bestIdx = searchEnd
-            var maxDeviation = 0.0f
+        }
+        if (bestIndex >= 0) evaluateComplex(bestIndex, bestEnergy)
+    }
 
-            for (idx in searchStart..searchEnd) {
-                val dev = kotlin.math.abs(historyGet(idx) - localBase)
-                if (dev > maxDeviation) {
-                    maxDeviation = dev
-                    bestIdx = idx
-                }
+    /** Quyết định phức bộ là QRS, sóng T hay nhiễu, rồi cập nhật ngưỡng và chuỗi R-R. */
+    private fun evaluateComplex(energyPeakIndex: Long, energyPeak: Float) {
+        val center = energyPeakIndex - ENERGY_DELAY
+        val from = center - PEAK_SEARCH_RADIUS
+        val to = center + PEAK_SEARCH_RADIUS
+        // Đường cơ sở lấy cả đoạn 250 ms trước QRS: nếu chỉ lấy trong vùng tìm đỉnh, QRS giãn rộng tự kéo lệch cơ sở của nó
+        var sum = 0.0f
+        for (i in (center - PRE_R_SAMPLES)..to) sum += sampleAt(i)
+        val base = sum / (PRE_R_SAMPLES + PEAK_SEARCH_RADIUS + 1)
+        var highestIndex = center
+        var lowestIndex = center
+        var highest = 0.0f
+        var lowest = 0.0f
+        var slope = 0.0f
+        for (i in from..to) {
+            val value = sampleAt(i)
+            if (value - base > highest) {
+                highest = value - base
+                highestIndex = i
             }
+            if (value - base < lowest) {
+                lowest = value - base
+                lowestIndex = i
+            }
+            slope = max(slope, kotlin.math.abs(value - sampleAt(i - 4)))
+        }
+        val isMostlyNegative = recentPeakIsNegative.count { it } * 2 > recentPeakIsNegative.size
+        val isNegativePeak = if (isMostlyNegative) {
+            highest <= PEAK_SWITCH_RATIO * -lowest
+        } else {
+            -lowest > PEAK_SWITCH_RATIO * highest
+        }
+        val peakIndex = if (isNegativePeak) lowestIndex else highestIndex
+        val deviation = max(highest, -lowest)
 
-            // Đảm bảo biên độ lệch tối thiểu của đỉnh QRS
-            if (maxDeviation >= minDeviationRequired) {
-                val peakOffset = (historySize - 1 - bestIdx).coerceAtLeast(0)
-                val candidatePeakSampleIndex = totalSamples360Hz - peakOffset
-                val actualSamplesSinceLast = if (lastPeakSampleIndex > 0L) {
-                    candidatePeakSampleIndex - lastPeakSampleIndex
+        val sinceLast = if (lastPeakSampleIndex >= 0) peakIndex - lastPeakSampleIndex else Long.MAX_VALUE
+        if (sinceLast < REFRACTORY_SAMPLES) return
+        val isTWave = sinceLast <= T_WAVE_ZONE_SAMPLES && slope < T_WAVE_SLOPE_RATIO * lastPeakSlope
+        if (isTWave || deviation < MIN_QRS_DEVIATION_MV) {
+            noiseEnergyLevel = 0.875f * noiseEnergyLevel + 0.125f * energyPeak
+            return
+        }
+        if (recentPeakIsNegative.size >= 8) recentPeakIsNegative.removeFirst()
+        recentPeakIsNegative.addLast(isNegativePeak)
+        acceptPeak(peakIndex, energyPeak, slope)
+    }
+
+    private fun acceptPeak(peakIndex: Long, energyPeak: Float, slope: Float) {
+        if (lastPeakSampleIndex >= 0 && !isRhythmInterrupted) {
+            val interval = ((peakIndex - lastPeakSampleIndex) * 1000.0 / 360.0).toLong()
+            // Khoảng RR sinh lý thống nhất: 330 ms (~182 BPM) đến 2000 ms (30 BPM)
+            // Không drop các khoảng ngắn đột ngột để bảo toàn PVC/PAC sớm và nhịp AFib nhanh
+            if (interval in 330..2000) {
+                if (rrIntervals.size >= 8) rrIntervals.removeFirst()
+                rrIntervals.addLast(interval)
+                sessionRrIntervals.add(RrInterval(sessionPosition(lastPeakSampleIndex), sessionPosition(peakIndex), interval))
+                val instantBpm = (60000.0 / medianRecentRrMs()).toInt().coerceIn(30, 185)
+                currentBpm = if (currentBpm <= 0) {
+                    instantBpm
                 } else {
-                    180L
+                    (0.70f * currentBpm + 0.30f * instantBpm).toInt().coerceIn(30, 185)
                 }
-                if (lastPeakSampleIndex > 0L && actualSamplesSinceLast < 80L) {
-                    return
-                }
-
-                // Cập nhật nhịp tim BPM tức thời từ khoảng R-R theo đỉnh R thực
-                if (lastPeakSampleIndex > 0L) {
-                    val interval = (actualSamplesSinceLast * 1000.0 / 360.0).toLong()
-                    // Khoảng RR sinh lý thống nhất: 330 ms (~182 BPM) đến 2000 ms (30 BPM)
-                    // Không drop các khoảng ngắn đột ngột để bảo toàn PVC/PAC sớm và nhịp AFib nhanh
-                    if (interval in 330..2000) {
-                        if (rrIntervals.size >= 8) rrIntervals.removeFirst()
-                        rrIntervals.addLast(interval)
-                        sessionRrIntervals.add(interval)
-
-                        // Sử dụng trung vị (Median) các khoảng R-R để hiển thị BPM tức thời ổn định
-                        val sorted = rrIntervals.sorted()
-                        val medianInterval = sorted[sorted.size / 2]
-                        if (medianInterval > 0) {
-                            val instantBpm = (60000.0 / medianInterval).toInt().coerceIn(30, 185)
-                            currentBpm = if (currentBpm <= 0) {
-                                instantBpm
-                            } else {
-                                (0.70f * currentBpm + 0.30f * instantBpm).toInt().coerceIn(30, 185)
-                            }
-                        }
-                    }
-                }
-
-                runningPeakEnergy = (runningPeakEnergy * 0.85f + clampedMwi * 0.15f).coerceIn(0.008f, 0.06f)
-                lastPeakDeviation = (lastPeakDeviation * 0.80f + maxDeviation * 0.20f).coerceIn(0.08f, 0.60f)
-                lastPeakTimeMs = timestampMs
-                lastPeakSampleIndex = candidatePeakSampleIndex
-                if (pendingPeaks.isEmpty() || bestIdx - pendingPeaks.last() >= 80) {
-                    pendingPeaks.addLast(bestIdx)
-                }
-                flatlineSampleCounter = 0
-                isFlatlineDetected = false
-            } else {
-                // Năng lượng vượt nhưng biên độ không đạt chuẩn (ví dụ sóng T hoặc nhiễu): cập nhật noise energy với giới hạn an toàn
-                val maxNoise = min(0.008f, runningPeakEnergy * 0.45f)
-                runningNoiseEnergy = (runningNoiseEnergy * 0.99f + clampedMwi * 0.01f).coerceIn(0.0005f, maxNoise)
-            }
-        } else {
-            // Cập nhật nền năng lượng nhiễu / sóng T chậm rãi với giá trị clampedMwi an toàn
-            val maxNoise = min(0.008f, runningPeakEnergy * 0.45f)
-            runningNoiseEnergy = (runningNoiseEnergy * 0.995f + clampedMwi * 0.005f).coerceIn(0.0005f, maxNoise)
-            if (sampleBasedTimeSinceLastMs > 2200L) {
-                // Nếu quá 2.2s không thấy đỉnh, hạ dần ngưỡng peak để nhạy hơn
-                runningPeakEnergy = max(0.005f, runningPeakEnergy * 0.98f)
             }
         }
+
+        if (recentQrsEnergies.size >= 8) recentQrsEnergies.removeFirst()
+        recentQrsEnergies.addLast(energyPeak)
+        val sortedEnergies = recentQrsEnergies.sorted()
+        // Khi mới có ít nhịp, giữ mức đã học làm một phiếu để nhịp đầu tiên không quyết định một mình
+        signalEnergyLevel = if (recentQrsEnergies.size < 4) {
+            (sortedEnergies + signalEnergyLevel).sorted()[(recentQrsEnergies.size + 1) / 2]
+        } else {
+            sortedEnergies[sortedEnergies.size / 2]
+        }
+
+        isRhythmInterrupted = false
+        lastPeakSampleIndex = peakIndex
+        lastPeakSlope = slope
+        pendingPeaks.addLast(peakIndex)
+        if (recentPeaks.size >= 8) recentPeaks.removeFirst()
+        recentPeaks.addLast(peakIndex)
+        flatlineSampleCounter = 0
+        isFlatlineDetected = false
+    }
+
+    /** Vị trí tính từ đầu phiên đo, dùng chung cho nhịp đã cắt và khoảng R-R */
+    private fun sessionPosition(sampleIndex: Long) = (sampleIndex - sessionWaveformStartSample).toInt().coerceAtLeast(0)
+
+    private fun medianRecentRrMs(): Long {
+        val sorted = rrIntervals.sorted()
+        return sorted[sorted.size / 2]
     }
 
     /**
@@ -538,28 +705,14 @@ class EcgSignalProcessor(
      *   (KHỚP với ai_pipeline/build_aami_interpatient_dataset.py: half_pre = 90, half_post = 110).
      * - Nếu thiếu mẫu ở biên (đầu phiên đo / nhịp kế tiếp tới sớm) -> lặp lại mẫu biên (edge padding)
      *   thay vì đệm 0, tránh tạo bước nhảy giả sau chuẩn hóa Min-Max.
-     * - Tự động phát hiện và ĐẢO HƯỚNG SÓNG nếu sóng R bị âm (Auto-Polarity Inversion).
+     * - GIỮ NGUYÊN chiều sóng: dữ liệu huấn luyện không đảo cực, mà nhịp thất hướng xuống là dấu hiệu quan trọng.
      * - Chuẩn hóa [0.0, 1.0] thành tensor 200 điểm chuẩn 1D-CNN.
      */
-    private fun segmentBeatAroundPendingPeak(peakIdx: Int) {
-        if (peakIdx < 0 || historySize == 0) return
-
-        // Yêu cầu tối thiểu POST_R_SAMPLES (hoặc >= 60 mẫu) sau đỉnh R để bao trọn phức hợp QRS + đoạn ST + T
-        val availablePost = historySize - 1 - peakIdx
-        if (availablePost < 60) return
-
-        val beatLen = windowSize
-        val startIdx = peakIdx - PRE_R_SAMPLES
-        val lastIdx = historySize - 1
-
-        val rawSegment = FloatArray(beatLen)
-        for (i in 0 until beatLen) {
-            val src = (startIdx + i).coerceIn(0, lastIdx)
-            rawSegment[i] = historyGet(src)
+    private fun segmentBeatAroundPeak(peakIndex: Long) {
+        val rawSegment = FloatArray(windowSize)
+        for (i in 0 until windowSize) {
+            rawSegment[i] = sampleAt(peakIndex - PRE_R_SAMPLES + i)
         }
-
-        // Ước tính đường cơ sở trước phức hợp QRS (PR baseline)
-        val baseStart = (rawSegment[0] + rawSegment[1] + rawSegment[2] + rawSegment[3] + rawSegment[4]) / 5f
 
         var minVal = Float.MAX_VALUE
         // Lưu ý: Float.MIN_VALUE là số DƯƠNG nhỏ nhất (1.4e-45), không dùng làm giá trị khởi tạo cho max
@@ -577,38 +730,13 @@ class EcgSignalProcessor(
             return
         }
 
-        // 2. Chỉ đảo cực tính khi sóng R âm áp đảo rõ rệt so với biên độ dương (tránh lật nhầm PVC hai pha)
-        val negDev = baseStart - minVal
-        val posDev = maxVal - baseStart
-        val isInverted = negDev > posDev * 1.15f && negDev > 0.08f
-
-        val processedSegment = FloatArray(beatLen)
-        var pMin = Float.MAX_VALUE
-        var pMax = -Float.MAX_VALUE
-
-        for (i in 0 until beatLen) {
-            val v = if (isInverted) {
-                baseStart - (rawSegment[i] - baseStart)
-            } else {
-                rawSegment[i]
-            }
-            processedSegment[i] = v
-            if (v < pMin) pMin = v
-            if (v > pMax) pMax = v
-        }
-
-        val pSpan = (pMax - pMin).coerceAtLeast(0.001f)
-
-        // 3. Chuẩn hóa Min-Max [0.0, 1.0] thành tensor 200 điểm chuẩn 1D-CNN (y hệt pipeline huấn luyện)
-        val beat200 = FloatArray(windowSize)
-        for (i in 0 until windowSize) {
-            beat200[i] = ((processedSegment[i] - pMin) / pSpan).coerceIn(0.0f, 1.0f)
-        }
+        // 2. Chuẩn hóa Min-Max [0.0, 1.0] thành tensor 200 điểm chuẩn 1D-CNN (y hệt pipeline huấn luyện)
+        val beat200 = FloatArray(windowSize) { ((rawSegment[it] - minVal) / span).coerceIn(0.0f, 1.0f) }
 
         isSignalQualityGood = true
 
         // Kích hoạt callback đẩy nhịp trực tiếp sang HeartRateSensorManager với vị trí đỉnh R thực
-        val peakPos = (sessionWaveformSize - availablePost).coerceAtLeast(0)
+        val peakPos = sessionPosition(peakIndex)
         onBeatSegmented?.invoke(beat200)
         onBeatSegmentedWithIndex?.invoke(beat200, peakPos)
     }
@@ -624,7 +752,7 @@ class EcgSignalProcessor(
      */
     @Synchronized
     fun getSessionAverageBpm(): Int {
-        val validIntervals = sessionRrIntervals.filter { it in 330..2000 }
+        val validIntervals = sessionRrIntervals.map { it.ms }.filter { it in 330..2000 }
         if (validIntervals.isEmpty()) {
             return if (currentBpm in 30..185) currentBpm else 0
         }
@@ -721,7 +849,7 @@ class EcgSignalProcessor(
      */
     @Synchronized
     fun getHrvResult(): HrvResult {
-        val validIntervals = sessionRrIntervals.filter { it in 330..2000 }
+        val validIntervals = sessionRrIntervals.map { it.ms }.filter { it in 330..2000 }
 
         if (validIntervals.size < 4) {
             return HrvResult(
@@ -804,34 +932,76 @@ class EcgSignalProcessor(
         }
     }
 
+    @Synchronized
+    fun getSessionRr(): List<RrInterval> = ArrayList(sessionRrIntervals)
+
+    @Synchronized
+    fun getSessionRrIntervals(): List<Long> = sessionRrIntervals.map { it.ms }
+
     /**
      * Kiểm tra có đang bị hiện tượng đồ thị thẳng / phẳng lì (Flatline do đeo lỏng / da khô) hay không
      */
     @Synchronized
-    fun getRrFeatures(): FloatArray? {
-        if (sessionRrIntervals.size < AfibFeatureExtractor.MIN_RR_COUNT) return null
-        return AfibFeatureExtractor.extractFeatures(sessionRrIntervals)
-    }
-
-    @Synchronized
-    fun getSessionRrIntervals(): List<Long> {
-        return ArrayList(sessionRrIntervals)
-    }
-
-    @Synchronized
     fun isFlatlineDetected(): Boolean = isFlatlineDetected
 
+    /**
+     * Bắt đầu phiên đo từ mẫu kế tiếp. Bộ lọc chạy tiếp để sóng không bị giật lại từ đầu, còn bộ dò nhịp và điểm chất lượng
+     * bắt đầu mới, nên những gì xảy ra lúc chờ ổn định không ảnh hưởng tới kết quả.
+     */
     @Synchronized
     fun startSessionWaveformRecording() {
+        resetMeasurements()
+        detectorStartSample = totalSamples360Hz
         sessionWaveformSize = 0
+        sessionWaveformStartSample = totalSamples360Hz
         isRecordingSessionWaveform = true
     }
+
+    /** Đường nền đã yên đủ để bắt đầu đếm 30 giây hay chưa */
+    @Synchronized
+    fun isBaselineCalm(): Boolean {
+        if (historySize < SignalStability.CALM_WINDOW_SAMPLES) return false
+        val from = totalSamples360Hz - SignalStability.CALM_WINDOW_SAMPLES
+        return SignalStability.isCalm(FloatArray(SignalStability.CALM_WINDOW_SAMPLES) { sampleAt(from + it) })
+    }
+
+    /** Xét 2 giây sóng gần nhất lúc chờ ổn định: trôi nền, run cơ và mức nhiễu; null khi chưa đủ 2,6 giây sóng hoặc chưa có nhịp để so */
+    @Synchronized
+    fun settlingSignalCheck(): SignalCheck? {
+        if (historySize < SignalStability.CALM_WINDOW_SAMPLES) return null
+        val from = totalSamples360Hz - SignalStability.CALM_WINDOW_SAMPLES
+        return SignalStability.settlingCheck(
+            FloatArray(SignalStability.CALM_WINDOW_SAMPLES) { sampleAt(from + it) },
+            recentPeaks.filter { it >= from }.map { (it - from).toInt() }
+        )
+    }
+
+    /**
+     * Tìm các đoạn trôi nền trong phiên và bỏ mọi khoảng R-R chạm vào đó, để nhịp tim, HRV và rung nhĩ chỉ tính trên sóng sạch.
+     *
+     * @param peaks vị trí đỉnh R của các nhịp đã cắt trong phiên
+     */
+    @Synchronized
+    fun excludeNoisyStretches(peaks: List<Int>): NoiseMap {
+        val noise = SignalStability.noiseMap(sessionWaveformBuffer.copyOf(sessionWaveformSize), peaks)
+        sessionRrIntervals.removeAll { !noise.isCleanBetween(it.fromPeak, it.toPeak) }
+        return noise
+    }
+
+    /** Bản đồ nhiễu của phần phiên đã ghi, không đụng tới chuỗi R-R; dùng trong lúc đo để nhắc người đo và quyết định đo thêm */
+    @Synchronized
+    fun sessionNoiseMap(peaks: List<Int>): NoiseMap = SignalStability.noiseMap(sessionWaveformBuffer.copyOf(sessionWaveformSize), peaks)
+
+    /** Loại nhiễu chiếm 2 giây gần nhất của phiên */
+    @Synchronized
+    fun recentSignalProblem(peaks: List<Int>): SignalProblem = sessionNoiseMap(peaks).recentProblem(RECENT_PROBLEM_SECONDS)
 
     @Synchronized
     fun stopSessionWaveformRecording() {
         isRecordingSessionWaveform = false
     }
 
+    /** Sóng toàn phiên đơn vị mV, không cắt đỉnh. */
     @Synchronized
     fun getSessionWaveformDownsampled(step: Int = 2): FloatArray {
         val size = sessionWaveformSize

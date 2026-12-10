@@ -69,9 +69,14 @@ class WatchTransportBridge(
     private var btServerJob: Job? = null
     private var btClientReceiveJob: Job? = null
     private val socketLock = Any()
+    private val bridgeLock = Any()
 
     private var wifiUdpJob: Job? = null
     private var wifiTcpServerJob: Job? = null
+    @Volatile
+    private var wifiTcpServerSocket: ServerSocket? = null
+    @Volatile
+    private var wifiUdpSocket: DatagramSocket? = null
     @Volatile
     private var connectedTcpSocket: Socket? = null
 
@@ -85,55 +90,23 @@ class WatchTransportBridge(
     private val offlinePrefs by lazy {
         context.getSharedPreferences("ecg_watch_offline_cache", Context.MODE_PRIVATE)
     }
-    private val offlineLock = Any()
 
-    // P2-6: mỗi phiên chờ đồng bộ là một file riêng thay vì StringSet trong SharedPreferences
-    // (StringSet nạp toàn bộ ~10 x 40 KB vào RAM mỗi lần và ghi lại cả khối khi đổi 1 phiên)
-    private val maxPendingSessions = 10
-    private val pendingDir: File by lazy {
-        File(context.filesDir, "pending_sessions").apply { if (!exists()) mkdirs() }
+    // Phiên chờ đồng bộ chỉ bị xóa khi điện thoại đã ACK
+    private val pendingStore: PendingSessionStore by lazy {
+        PendingSessionStore(File(context.filesDir, "pending_sessions")).also(::migrateLegacyPendingSessions)
     }
-    @Volatile
-    private var legacyPrefsMigrated = false
+    private val flushBatchSize = 10
+    private var nextBatchJob: Job? = null
 
-    private fun pendingFileNameFor(sessionJson: String): String? {
-        return try {
-            val obj = JSONObject(sessionJson)
-            val ts = obj.optLong("timestamp", 0L)
-            val id = obj.optString("id", "").ifBlank { if (ts > 0L) "session_$ts" else "" }
-            if (id.isBlank()) null else id.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".json"
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    /** Gọi trong synchronized(offlineLock). Chuyển hàng đợi cũ (StringSet) sang file, chỉ chạy một lần. */
-    private fun migrateLegacyPendingLocked() {
-        if (legacyPrefsMigrated) return
-        legacyPrefsMigrated = true
-        try {
-            val legacy = offlinePrefs.getStringSet("pending_sessions", null) ?: return
-            for (json in legacy) {
-                val name = pendingFileNameFor(json) ?: continue
-                File(pendingDir, name).writeText(json, Charsets.UTF_8)
-            }
+    /** Chuyển hàng đợi cũ (StringSet trong SharedPreferences) sang file; chỉ xóa bản cũ khi mọi phiên đã ghi xong. */
+    private fun migrateLegacyPendingSessions(store: PendingSessionStore) {
+        val legacy = offlinePrefs.getStringSet("pending_sessions", null) ?: return
+        val failed = legacy.count { !store.save(it) }
+        if (failed == 0) {
             offlinePrefs.edit().remove("pending_sessions").apply()
             Log.i(tag, "Đã chuyển ${legacy.size} phiên chờ từ SharedPreferences sang file")
-        } catch (e: Exception) {
-            Log.w(tag, "Lỗi chuyển hàng đợi offline cũ: ${e.message}")
-        }
-    }
-
-    /** Gọi trong synchronized(offlineLock). Trả các file phiên chờ, cũ nhất trước. */
-    private fun pendingFilesLocked(): List<File> {
-        migrateLegacyPendingLocked()
-        val files = pendingDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
-        return files.sortedBy { it.lastModified() }
-    }
-
-    private fun readPendingSessionsSnapshot(): List<String> = synchronized(offlineLock) {
-        pendingFilesLocked().mapNotNull { f ->
-            try { f.readText(Charsets.UTF_8) } catch (_: Exception) { null }
+        } else {
+            Log.w(tag, "Còn $failed/${legacy.size} phiên chờ cũ chưa chuyển được, giữ nguyên bản cũ")
         }
     }
 
@@ -159,7 +132,6 @@ class WatchTransportBridge(
     fun start() {
         messageClient.addListener(this)
         dataClient.addListener(this)
-        startBridgeServers()
     }
 
     fun release() {
@@ -220,6 +192,9 @@ class WatchTransportBridge(
                     }
                 } else {
                     hadConnectedNode = false
+                    cachedTargetNodeId = null
+                    val hasBridge = connectedClientSocket?.isConnected == true || connectedTcpSocket?.isConnected == true
+                    if (!hasBridge) onPhoneConnectionChanged(false)
                 }
             }
         } catch (_: Exception) {}
@@ -323,7 +298,8 @@ class WatchTransportBridge(
 
             dataClient.putDataItem(latestDataReq).addOnSuccessListener {
                 Log.i(tag, "Đã ghi báo cáo phiên đo vào Wearable DataClient (/ecg_session_report)")
-                onSyncStatusMessage("✓ Đã đồng bộ sang Mobile (Wearable Data Layer)")
+                // Ghi DataItem thành công chỉ là đã xếp hàng trên đồng hồ, chưa phải điện thoại đã nhận
+                onSyncStatusMessage("Đã lưu trên đồng hồ • Chờ điện thoại xác nhận...")
             }.addOnFailureListener { e ->
                 // P2-6: DataItem tối đa ~100 KB; trước đây lỗi này bị nuốt im lặng
                 Log.e(tag, "Ghi /ecg_session_report thất bại (${payload.size} B): ${e.message}")
@@ -365,7 +341,7 @@ class WatchTransportBridge(
         // P2-6: khi mọi phiên đã được ACK, xóa luôn DataItem "bản mới nhất" để phiên người dùng
         // đã xóa trên điện thoại không bị đồng bộ lại
         scope.launch(Dispatchers.IO) {
-            if (!hasPendingSessions()) {
+            if (pendingStore.count() == 0) {
                 try {
                     dataClient.deleteDataItems(Uri.parse("wear://*/ecg_session_report"))
                 } catch (_: Exception) {}
@@ -373,61 +349,39 @@ class WatchTransportBridge(
         }
     }
 
-    fun savePendingOfflineSession(sessionJson: String) {
-        synchronized(offlineLock) {
-            try {
-                val name = pendingFileNameFor(sessionJson) ?: run {
-                    Log.w(tag, "Phiên đo không có id/timestamp, không lưu được vào hàng đợi offline")
-                    return
+    /** Trả false nếu không lưu được; nơi gọi phải báo cho người dùng vì phiên này chưa an toàn. */
+    fun savePendingOfflineSession(sessionJson: String): Boolean {
+        val saved = pendingStore.save(sessionJson)
+        if (saved) {
+            Log.d(tag, "Đã lưu phiên đo vào bộ nhớ đệm offline Watch. Tổng: ${pendingStore.count()} phiên chờ đồng bộ.")
+        } else {
+            Log.e(tag, "Không lưu được phiên đo vào hàng đợi offline (đang chờ ${pendingStore.count()} phiên)")
+        }
+        return saved
+    }
+
+    fun pendingSessionCount(): Int = pendingStore.count()
+
+    fun removePendingOfflineSessionById(sessionId: String) {
+        if (pendingStore.remove(sessionId)) {
+            val remaining = pendingStore.count()
+            Log.d(tag, "Đã xóa phiên đo $sessionId khỏi offline cache sau khi nhận ACK. Còn lại: $remaining")
+            // Điện thoại đang nhận tốt: gửi tiếp lô sau. Không có ACK nào thì cũng không gửi dồn.
+            if (remaining > 0) {
+                nextBatchJob?.cancel()
+                nextBatchJob = scope.launch {
+                    delay(2_000L)
+                    flushPendingOfflineSessions()
                 }
-                val files = pendingFilesLocked()
-                // Ghi ra file tạm rồi đổi tên để không để lại file dở dang khi hết pin giữa chừng
-                val target = File(pendingDir, name)
-                val tmp = File(pendingDir, "$name.tmp")
-                tmp.writeText(sessionJson, Charsets.UTF_8)
-                if (!tmp.renameTo(target)) {
-                    target.writeText(sessionJson, Charsets.UTF_8)
-                    tmp.delete()
-                }
-                val all = files.filter { it.name != name } + target
-                if (all.size > maxPendingSessions) {
-                    all.take(all.size - maxPendingSessions).forEach { it.delete() }
-                }
-                Log.d(tag, "Đã lưu phiên đo vào bộ nhớ đệm offline Watch. Tổng: ${all.size.coerceAtMost(maxPendingSessions)} phiên chờ đồng bộ.")
-            } catch (e: Exception) {
-                Log.w(tag, "Lỗi lưu phiên chờ offline: ${e.message}")
             }
         }
     }
-
-    fun removePendingOfflineSessionById(sessionId: String) {
-        synchronized(offlineLock) {
-            try {
-                val files = pendingFilesLocked()
-                var removed = 0
-                for (f in files) {
-                    val matches = try {
-                        val obj = JSONObject(f.readText(Charsets.UTF_8))
-                        obj.optString("id") == sessionId || obj.optLong("timestamp").toString() == sessionId || "session_${obj.optLong("timestamp")}" == sessionId
-                    } catch (_: Exception) {
-                        false
-                    }
-                    if (matches && f.delete()) removed++
-                }
-                if (removed > 0) {
-                    Log.d(tag, "Đã xóa phiên đo $sessionId khỏi offline cache sau khi nhận ACK. Còn lại: ${files.size - removed}")
-                }
-            } catch (_: Exception) {}
-        }
-    }
-
-    private fun hasPendingSessions(): Boolean = synchronized(offlineLock) { pendingFilesLocked().isNotEmpty() }
 
     fun flushPendingOfflineSessions() {
         lastFlushAtMs = System.currentTimeMillis()
         scope.launch(Dispatchers.IO) {
             try {
-                val pending = readPendingSessionsSnapshot()
+                val pending = pendingStore.nextBatch(flushBatchSize)
                 if (pending.isEmpty()) return@launch
                 Log.i(tag, "Bắt đầu đồng bộ ${pending.size} phiên đo từ Watch sang Mobile...")
 
@@ -479,71 +433,87 @@ class WatchTransportBridge(
         }
     }
 
-    private fun stopBridgeServers() {
-        btServerJob?.cancel()
-        btServerJob = null
-        btClientReceiveJob?.cancel()
-        btClientReceiveJob = null
-        wifiUdpJob?.cancel()
-        wifiUdpJob = null
-        wifiTcpServerJob?.cancel()
-        wifiTcpServerJob = null
-        try { connectedClientSocket?.close() } catch (_: Exception) {}
-        connectedClientSocket = null
-        try { bluetoothServerSocket?.close() } catch (_: Exception) {}
-        bluetoothServerSocket = null
-        try { connectedTcpSocket?.close() } catch (_: Exception) {}
-        connectedTcpSocket = null
+    fun stopBridgeServers() {
+        synchronized(bridgeLock) {
+            btServerJob?.cancel()
+            btServerJob = null
+            btClientReceiveJob?.cancel()
+            btClientReceiveJob = null
+            wifiUdpJob?.cancel()
+            wifiUdpJob = null
+            wifiTcpServerJob?.cancel()
+            wifiTcpServerJob = null
+            try { connectedClientSocket?.close() } catch (_: Exception) {}
+            connectedClientSocket = null
+            try { bluetoothServerSocket?.close() } catch (_: Exception) {}
+            bluetoothServerSocket = null
+            try { connectedTcpSocket?.close() } catch (_: Exception) {}
+            connectedTcpSocket = null
+            try { wifiTcpServerSocket?.close() } catch (_: Exception) {}
+            wifiTcpServerSocket = null
+            try { wifiUdpSocket?.close() } catch (_: Exception) {}
+            wifiUdpSocket = null
+        }
     }
 
     private fun startWifiLanDataLayerServer() {
         if (!enableLanBridge) return
-        if (wifiTcpServerJob?.isActive != true) {
-            wifiTcpServerJob = scope.launch(Dispatchers.IO) {
-                while (isActive) {
-                    var server: ServerSocket? = null
-                    try {
-                        server = ServerSocket(48952)
-                        Log.i(tag, "Wi-Fi Data Layer Bridge TCP Server lắng nghe tại cổng 48952")
-                        while (isActive) {
-                            val client = server.accept() ?: break
-                            connectedTcpSocket = client
-                            onPhoneConnectionChanged(true)
-                            handleBridgeStream(client.inputStream) { line ->
-                                synchronized(socketLock) {
-                                    client.outputStream.write((line + "\n").toByteArray(Charsets.UTF_8))
-                                    client.outputStream.flush()
+        synchronized(bridgeLock) {
+            if (wifiTcpServerJob?.isActive != true) {
+                wifiTcpServerJob = scope.launch(Dispatchers.IO) {
+                    while (isActive) {
+                        var server: ServerSocket? = null
+                        try {
+                            server = ServerSocket(48952)
+                            wifiTcpServerSocket = server
+                            Log.i(tag, "Wi-Fi Data Layer Bridge TCP Server lắng nghe tại cổng 48952")
+                            while (isActive) {
+                                val client = server.accept() ?: break
+                                connectedTcpSocket = client
+                                onPhoneConnectionChanged(true)
+                                handleBridgeStream(client.inputStream) { line ->
+                                    synchronized(socketLock) {
+                                        client.outputStream.write((line + "\n").toByteArray(Charsets.UTF_8))
+                                        client.outputStream.flush()
+                                    }
                                 }
+                            }
+                        } catch (_: Exception) {
+                        } finally {
+                            if (wifiTcpServerSocket === server) {
+                                wifiTcpServerSocket = null
+                            }
+                            try { server?.close() } catch (_: Exception) {}
+                        }
+                        delay(2000)
+                    }
+                }
+            }
+
+            if (wifiUdpJob?.isActive != true) {
+                wifiUdpJob = scope.launch(Dispatchers.IO) {
+                    var udp: DatagramSocket? = null
+                    try {
+                        udp = DatagramSocket(48951).apply { broadcast = true }
+                        wifiUdpSocket = udp
+                        val buf = ByteArray(4096)
+                        while (isActive) {
+                            val pkt = DatagramPacket(buf, buf.size)
+                            udp.receive(pkt)
+                            val msg = String(pkt.data, 0, pkt.length, Charsets.UTF_8).trim()
+                            if (msg.contains("DISCOVER_WATCH_DATA_LAYER")) {
+                                val ack = buildStatusJson("/handshake_ack").toByteArray(Charsets.UTF_8)
+                                val reply = DatagramPacket(ack, ack.size, pkt.address, pkt.port)
+                                udp.send(reply)
                             }
                         }
                     } catch (_: Exception) {
                     } finally {
-                        try { server?.close() } catch (_: Exception) {}
-                    }
-                    delay(2000)
-                }
-            }
-        }
-
-        if (wifiUdpJob?.isActive != true) {
-            wifiUdpJob = scope.launch(Dispatchers.IO) {
-                var udp: DatagramSocket? = null
-                try {
-                    udp = DatagramSocket(48951).apply { broadcast = true }
-                    val buf = ByteArray(4096)
-                    while (isActive) {
-                        val pkt = DatagramPacket(buf, buf.size)
-                        udp.receive(pkt)
-                        val msg = String(pkt.data, 0, pkt.length, Charsets.UTF_8).trim()
-                        if (msg.contains("DISCOVER_WATCH_DATA_LAYER")) {
-                            val ack = buildStatusJson("/handshake_ack").toByteArray(Charsets.UTF_8)
-                            val reply = DatagramPacket(ack, ack.size, pkt.address, pkt.port)
-                            udp.send(reply)
+                        if (wifiUdpSocket === udp) {
+                            wifiUdpSocket = null
                         }
+                        try { udp?.close() } catch (_: Exception) {}
                     }
-                } catch (_: Exception) {
-                } finally {
-                    try { udp?.close() } catch (_: Exception) {}
                 }
             }
         }
@@ -558,10 +528,11 @@ class WatchTransportBridge(
             ) == PackageManager.PERMISSION_GRANTED
             if (!hasConnect) return
         }
-        if (btServerJob?.isActive == true && bluetoothServerSocket != null) return
+        synchronized(bridgeLock) {
+            if (btServerJob?.isActive == true) return
 
-        btServerJob?.cancel()
-        btServerJob = scope.launch(Dispatchers.IO) {
+            btServerJob?.cancel()
+            btServerJob = scope.launch(Dispatchers.IO) {
             while (isActive) {
                 if (!adapter.isEnabled) {
                     delay(4000)
@@ -603,13 +574,14 @@ class WatchTransportBridge(
                 delay(1500)
             }
         }
+        }
     }
 
     private fun handleBridgeStream(inputStream: InputStream, replyWriter: (String) -> Unit) {
         try {
             val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
             replyWriter(buildStatusJson("/handshake_ack"))
-            val pending = readPendingSessionsSnapshot()
+            val pending = pendingStore.nextBatch(flushBatchSize)
             for (sessionJson in pending) {
                 replyWriter(sessionJson)
             }

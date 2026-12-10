@@ -10,14 +10,18 @@ tuân thủ tuyệt đối tiêu chuẩn AAMI EC57 và bài báo De Chazal et al
    - Tần số lấy mẫu: 360 Hz (chuẩn MIT-BIH gốc)
    - Notch Filter 50 Hz (khử nhiễu lưới điện)
    - Butterworth Bandpass 0.5 - 45 Hz (khử trôi baseline và EMG)
-   - Cửa sổ cắt 200 điểm quanh đỉnh R: [R - 90, R + 110]
-   - Min-Max Normalization về đoạn [0, 1]
+   - Căn lại đỉnh R trên tín hiệu đã lọc như bộ dò của đồng hồ (nhãn MIT-BIH nằm ở đầu phức bộ)
+   - Cửa sổ cắt 200 điểm quanh đỉnh R: [R - 90, R + 110)
+   - Min-Max Normalization về đoạn [0, 1], cực tính quyết định theo cả phiên 30 giây
 3. Ánh xạ nhãn 5 lớp chuẩn AAMI EC57:
    - Class 0: N (Normal, LBBB, RBBB, Atrial escape, Nodal escape)
    - Class 1: S (SVEB, APB, Aberrated APB, Nodal premature, Supraventricular premature)
    - Class 2: V (VEB, PVC, Ventricular escape)
    - Class 3: F (Fusion of ventricular and normal)
    - Class 4: Q (Paced, Fusion of paced, Unclassifiable)
+
+Mỗi dòng CSV: 200 cột f_0..f_199, rồi label, patient_id, session_id (đoạn 30 s thứ mấy của bản ghi) và
+peak_sample (vị trí đỉnh R) để tầng 2 so sánh các nhịp trong cùng một phiên.
 """
 
 import os
@@ -29,7 +33,8 @@ THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 if THIS_DIR not in sys.path:
     sys.path.insert(0, THIS_DIR)
 
-from preprocess import filter_ecg_causal
+from beat_context_features import MIN_BEATS, normalize_session_polarity
+from preprocess import align_r_peaks, filter_ecg_causal
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
@@ -75,6 +80,10 @@ CLASS_NAMES = {
     4: "Q (Không xác định / Khác)"
 }
 
+SESSION_SAMPLES = 30 * 360  # một phiên đo trên đồng hồ dài 30 giây
+MIN_BEAT_SPAN_MV = 0.03
+
+
 def preprocess_ecg(signal: np.ndarray, fs: int = 360) -> np.ndarray:
     """Áp dụng chuỗi lọc số nhân quả Notch 50Hz + Butterworth 0.5-45Hz khớp 1:1 với Watch."""
     return filter_ecg_causal(signal, fs=fs)
@@ -83,6 +92,7 @@ def extract_beats_from_record(record_name: str, cache_dir: str, target_len: int 
     """
     Tải bản ghi (nếu chưa có) và trích xuất từng nhịp tim 200 điểm quanh đỉnh R.
     Cửa sổ cắt: 90 điểm trước đỉnh R và 110 điểm sau đỉnh R (tổng = 200 điểm).
+    Bản ghi được chia thành các phiên 30 giây vì đồng hồ căn đỉnh và chọn cực tính theo từng phiên.
     """
     os.makedirs(cache_dir, exist_ok=True)
     local_record_path = os.path.join(cache_dir, record_name)
@@ -104,61 +114,41 @@ def extract_beats_from_record(record_name: str, cache_dir: str, target_len: int 
     # Tiền xử lý DSP
     filtered_signal = preprocess_ecg(signal, fs=fs)
 
-    beats = []
-    labels = []
-    patient_ids = []
-
     # PHẢI khớp EcgSignalProcessor.PRE_R_SAMPLES / POST_R_SAMPLES trên Wear OS
     half_pre = 90
     half_post = 110
-    total_len = len(filtered_signal)
 
-    for r_peak, sym in zip(annotation.sample, annotation.symbol):
-        if sym not in AAMI_MAPPING:
+    marks = np.array([m for m, sym in zip(annotation.sample, annotation.symbol) if sym in AAMI_MAPPING])
+    classes = np.array([AAMI_MAPPING[sym] for sym in annotation.symbol if sym in AAMI_MAPPING])
+    # Bỏ đoạn quá độ của bộ lọc ở đầu và nhịp không đủ cửa sổ ở cuối
+    inside = (marks >= target_len) & (marks <= len(filtered_signal) - 2 * target_len)
+    marks, classes = marks[inside], classes[inside]
+
+    parts = []
+    for session in np.unique(marks // SESSION_SAMPLES):
+        in_session = marks // SESSION_SAMPLES == session
+        peaks = align_r_peaks(filtered_signal, marks[in_session])
+        windows = np.stack([filtered_signal[p - half_pre:p + half_post] for p in peaks])
+        low = windows.min(axis=1, keepdims=True)
+        span = windows.max(axis=1, keepdims=True) - low
+        usable = span[:, 0] >= MIN_BEAT_SPAN_MV
+        if usable.sum() < MIN_BEATS:
             continue
-        
-        # Bỏ qua nhịp quá sát biên đầu/cuối của file đo
-        if r_peak - half_pre < 0 or r_peak + half_post > total_len:
-            continue
+        # Min-Max [0, 1] và cực tính theo phiên, y hệt như trên Watch
+        beats, _ = normalize_session_polarity((windows[usable] - low[usable]) / span[usable])
+        parts.append(pd.DataFrame(beats.astype(np.float32), columns=[f"f_{i}" for i in range(target_len)]).assign(
+            label=classes[in_session][usable], patient_id=record_name, session_id=int(session), peak_sample=peaks[usable]
+        ))
+    return pd.concat(parts, ignore_index=True)
 
-        beat_window = filtered_signal[r_peak - half_pre : r_peak + half_post]
-        if len(beat_window) != target_len:
-            continue
-
-        # Chuẩn hóa Min-Max [0, 1] y hệt như trên Watch
-        min_v = np.min(beat_window)
-        max_v = np.max(beat_window)
-        if max_v - min_v > 1e-6:
-            beat_norm = (beat_window - min_v) / (max_v - min_v)
-        else:
-            beat_norm = np.zeros_like(beat_window)
-
-        beats.append(beat_norm)
-        labels.append(AAMI_MAPPING[sym])
-        patient_ids.append(record_name)
-
-    return np.array(beats, dtype=np.float32), np.array(labels, dtype=np.int32), np.array(patient_ids)
-
-def build_dataset(record_list, cache_dir: str, target_len: int = 200):
-    all_beats = []
-    all_labels = []
-    all_patient_ids = []
-
+def build_dataset(record_list, cache_dir: str, target_len: int = 200) -> pd.DataFrame:
+    frames = []
     for rec_id in record_list:
-        beats, labels, pids = extract_beats_from_record(rec_id, cache_dir, target_len=target_len)
-        if len(beats) > 0:
-            all_beats.append(beats)
-            all_labels.append(labels)
-            all_patient_ids.append(pids)
-            print(f"  ✓ Bệnh nhân {rec_id}: Trích xuất được {len(beats)} nhịp (N: {np.sum(labels==0)}, S: {np.sum(labels==1)}, V: {np.sum(labels==2)}, F: {np.sum(labels==3)}, Q: {np.sum(labels==4)})")
-
-    if not all_beats:
-        return np.empty((0, target_len)), np.empty(0), np.empty(0)
-
-    X = np.vstack(all_beats)
-    y = np.concatenate(all_labels)
-    pids = np.concatenate(all_patient_ids)
-    return X, y, pids
+        df = extract_beats_from_record(rec_id, cache_dir, target_len=target_len)
+        counts = np.bincount(df['label'], minlength=5)
+        print(f"  ✓ Bệnh nhân {rec_id}: {len(df)} nhịp (N: {counts[0]}, S: {counts[1]}, V: {counts[2]}, F: {counts[3]}, Q: {counts[4]})")
+        frames.append(df)
+    return pd.concat(frames, ignore_index=True)
 
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -174,30 +164,17 @@ def main():
     print("Nguyên tắc: Không có bất kỳ bệnh nhân nào thuộc DS2 xuất hiện trong DS1!\n")
 
     print(">>> 1. Xử lý Tập Huấn Luyện (DS1)...")
-    X_train, y_train, pids_train = build_dataset(DS1_TRAIN_RECORDS, cache_dir, target_len=200)
+    df_train = build_dataset(DS1_TRAIN_RECORDS, cache_dir)
 
     print("\n>>> 2. Xử lý Tập Kiểm Thử (DS2)...")
-    X_test, y_test, pids_test = build_dataset(DS2_TEST_RECORDS, cache_dir, target_len=200)
+    df_test = build_dataset(DS2_TEST_RECORDS, cache_dir)
 
     print("\n>>> 3. Đang lưu file CSV...")
-    # Tạo DataFrame cho DS1
-    cols = [f"f_{i}" for i in range(200)]
-    df_train = pd.DataFrame(X_train, columns=cols)
-    df_train['label'] = y_train
-    df_train['patient_id'] = pids_train
-
-    ds1_path = os.path.join(out_dir, "mitbih_aami_ds1_train.csv")
-    df_train.to_csv(ds1_path, index=False)
-    print(f" Đã lưu DS1 Train tại: {ds1_path} ({len(df_train)} mẫu)")
-
-    # Tạo DataFrame cho DS2
-    df_test = pd.DataFrame(X_test, columns=cols)
-    df_test['label'] = y_test
-    df_test['patient_id'] = pids_test
-
-    ds2_path = os.path.join(out_dir, "mitbih_aami_ds2_test.csv")
-    df_test.to_csv(ds2_path, index=False)
-    print(f" Đã lưu DS2 Test tại: {ds2_path} ({len(df_test)} mẫu)")
+    for name, df in (("mitbih_aami_ds1_train.csv", df_train), ("mitbih_aami_ds2_test.csv", df_test)):
+        path = os.path.join(out_dir, name)
+        df.to_csv(path, index=False, float_format="%.5g")
+        print(f" Đã lưu {path} ({len(df)} mẫu)")
+    y_train, y_test = df_train['label'].values, df_test['label'].values
 
     print("\n=================== BÁO CÁO THỐNG KÊ PHÂN BỐ LỚP INTER-PATIENT ===================")
     print(f"{'Lớp (AAMI)':<35} | {'DS1 Train (Mẫu)':<18} | {'DS2 Test (Mẫu)':<18}")

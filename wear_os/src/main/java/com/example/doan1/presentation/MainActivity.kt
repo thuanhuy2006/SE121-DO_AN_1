@@ -63,25 +63,6 @@ import com.example.doan1.sensor.HeartRateSensorManager
 
 class MainActivity : ComponentActivity() {
     private lateinit var sensorManager: HeartRateSensorManager
-    private var isTestReceiverRegistered = false
-
-    private val testReceiver = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
-            if (!::sensorManager.isInitialized || intent == null) return
-            if (intent.hasExtra("mock_completed")) {
-                val isNormal = intent.getBooleanExtra("is_normal", true)
-                val bpm = intent.getIntExtra("bpm", 72)
-                sensorManager.mockCompleteSession(isNormal, bpm)
-                return
-            }
-            if (intent.hasExtra("mock_flatline")) {
-                sensorManager.mockTriggerFlatlineGuide()
-                return
-            }
-            val enable = intent.getBooleanExtra("enable", true)
-            sensorManager.startListening(forceSimulation = enable)
-        }
-    }
 
     private val runtimePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -93,16 +74,19 @@ class MainActivity : ComponentActivity() {
 
     private fun requestRequiredWatchPermissionsIfNeeded() {
         val needed = mutableListOf<String>()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.BODY_SENSORS) != PackageManager.PERMISSION_GRANTED) {
-            needed.add(Manifest.permission.BODY_SENSORS)
+        if (Build.VERSION.SDK_INT >= 36) {
+            val readHeartRatePerm = "android.permission.health.READ_HEART_RATE"
+            if (ContextCompat.checkSelfPermission(this, readHeartRatePerm) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(readHeartRatePerm)
+            }
+        } else {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BODY_SENSORS) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BODY_SENSORS)
+            }
         }
         val samsungHealthDataPerm = "com.samsung.android.hardware.sensormanager.permission.READ_ADDITIONAL_HEALTH_DATA"
         if (ContextCompat.checkSelfPermission(this, samsungHealthDataPerm) != PackageManager.PERMISSION_GRANTED) {
             needed.add(samsungHealthDataPerm)
-        }
-        val readHeartRatePerm = "android.permission.health.READ_HEART_RATE"
-        if (ContextCompat.checkSelfPermission(this, readHeartRatePerm) != PackageManager.PERMISSION_GRANTED) {
-            needed.add(readHeartRatePerm)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
@@ -147,22 +131,6 @@ class MainActivity : ComponentActivity() {
             finish()
         }
 
-        val isDebuggable =
-            (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        if (isDebuggable) {
-            try {
-                val testFilter =
-                    android.content.IntentFilter("com.example.doan1.ACTION_TEST_SIMULATION")
-                ContextCompat.registerReceiver(
-                    this,
-                    testReceiver,
-                    testFilter,
-                    ContextCompat.RECEIVER_EXPORTED
-                )
-                isTestReceiverRegistered = true
-            } catch (_: Exception) {}
-        }
-
         setContent {
             DoAn1Theme {
                 HeartRateApp(sensorManager)
@@ -194,24 +162,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (::sensorManager.isInitialized) {
-                if (sensorManager.heartRateData.value.isDevModeRequired) {
-                    sensorManager.dismissDevModeGuide()
-                    return true
-                }
-                if (sensorManager.heartRateData.value.isPoorFitOrFlatline) {
-                    sensorManager.dismissFitGuide()
-                    return true
-                }
-                if (sensorManager.heartRateData.value.isSessionCompleted) {
-                    sensorManager.dismissSessionResult()
-                    return true
-                }
-            }
-            finish()
-            return true
-        }
         // Hỗ trợ phím vật lý phía trên của Galaxy Watch (Stem keys / Hardware button)
         when (keyCode) {
             KeyEvent.KEYCODE_STEM_1,
@@ -230,12 +180,6 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (isTestReceiverRegistered) {
-            try {
-                unregisterReceiver(testReceiver)
-            } catch (_: Exception) {}
-            isTestReceiverRegistered = false
-        }
         if (::sensorManager.isInitialized) {
             sensorManager.release()
         }
@@ -519,6 +463,45 @@ fun FlatlineFitGuideScreen(
     }
 }
 
+/**
+ * Vạch mức nhiễu của sóng gần nhất: đầy 2/3 vạch là chạm ngưỡng (SignalCheck.level = 1). Xanh khi còn xa ngưỡng, cam khi
+ * gần, đỏ khi quá ngưỡng, để người đo thấy ngay thả lỏng tay có làm sóng rõ hơn không.
+ */
+@Composable
+fun SignalNoiseBar(level: Float) {
+    val fraction = (level / 1.5f).coerceIn(0.04f, 1f)
+    val color = when {
+        level >= 1f -> Color(0xFFE53935)
+        level >= 0.75f -> WarningOrange
+        else -> Color(0xFF43A047)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+        Text(text = "Nhiễu", color = TextMuted, fontSize = 8.sp)
+        Spacer(modifier = Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .width(54.dp)
+                .height(4.dp)
+                .background(Color(0xFF1E2638), RoundedCornerShape(2.dp))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(4.dp)
+                    .background(color, RoundedCornerShape(2.dp))
+            )
+            // Vạch ngưỡng ở 2/3 chiều dài
+            Box(
+                modifier = Modifier
+                    .padding(start = 36.dp)
+                    .width(1.dp)
+                    .height(4.dp)
+                    .background(Color.White.copy(alpha = 0.7f))
+            )
+        }
+    }
+}
+
 @Composable
 fun SamsungEcgMeasuringScreen(
     heartRateData: com.example.doan1.sensor.HeartRateData,
@@ -527,9 +510,9 @@ fun SamsungEcgMeasuringScreen(
     onStartMeasure: () -> Unit = {}
 ) {
     val isQuickBpmMode = heartRateData.activeModelId == "quick_heart_rate"
-    val targetSeconds = if (isQuickBpmMode) 5 else 30
+    val targetSeconds = if (isQuickBpmMode) 5 else heartRateData.sessionTargetSeconds.coerceAtLeast(1)
     val progress = (heartRateData.sessionElapsedSeconds.toFloat() / targetSeconds).coerceIn(0f, 1f)
-    val isContact = if (isQuickBpmMode) true else (heartRateData.isEcgLeadContact || heartRateData.isSimulated)
+    val isContact = isQuickBpmMode || heartRateData.isEcgLeadContact
 
     Box(
         modifier = Modifier
@@ -587,7 +570,7 @@ fun SamsungEcgMeasuringScreen(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Black
                     )
-                    if (heartRateData.bpm > 0) {
+                    if (!isQuickBpmMode && heartRateData.bpm > 0) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "•  ${heartRateData.bpm} BPM",
@@ -597,28 +580,56 @@ fun SamsungEcgMeasuringScreen(
                         )
                     }
                 }
+                // Nhắc ngay khi sóng nhiễu, để người đo sửa trong lúc đo thay vì nhận "Tín hiệu kém" ở cuối
+                val hint = heartRateData.signalHint.ifEmpty {
+                    if (!isQuickBpmMode && heartRateData.sessionTargetSeconds > 30) "Đang đo thêm để đủ sóng rõ" else ""
+                }
+                if (hint.isNotEmpty()) {
+                    Text(
+                        text = hint,
+                        color = WarningOrange,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if (!isQuickBpmMode) SignalNoiseBar(heartRateData.signalNoiseLevel)
             } else {
+                val isSettling = !isQuickBpmMode && heartRateData.isSessionActive && heartRateData.isSettling
                 Text(
                     text = if (isQuickBpmMode) "Đo nhịp tim"
+                           else if (isSettling) "Đang ổn định tín hiệu…"
                            else if (isContact) "Đang giữ tiếp xúc..." 
                            else "Chạm nhẹ phím trên",
                     color = if (isQuickBpmMode || isContact) VitalCyan else TextMuted,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
+                // Chưa đếm giờ: nhắc sửa tư thế ngay, để 30 giây đo bắt đầu trên sóng đã yên
+                if (isSettling) {
+                    if (heartRateData.signalHint.isNotEmpty()) {
+                        Text(
+                            text = heartRateData.signalHint,
+                            color = WarningOrange,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    SignalNoiseBar(heartRateData.signalNoiseLevel)
+                }
             }
         }
 
-        // ECG / PPG canvas chiếm phần trung tâm màn hình khi đang đo (hoặc khi ở chế độ ECG)
-        if (!isQuickBpmMode || heartRateData.isSessionActive) {
+        // ECG canvas chiếm phần trung tâm màn hình (chỉ vẽ tín hiệu ECG thật)
+        if (!isQuickBpmMode) {
             val isAbnormal = !classificationResult.isNormal && heartRateData.isMeasuring
             RealtimeEcgCanvas(
                 points = waveformPoints,
                 isAbnormal = isAbnormal,
                 isMeasuring = true,
                 isOffBody = heartRateData.isOffBody,
-                isLeadContact = if (isQuickBpmMode) true else heartRateData.isEcgLeadContact,
-                isSimulated = heartRateData.isSimulated,
+                isLeadContact = heartRateData.isEcgLeadContact,
                 modifier = Modifier
                     .fillMaxWidth(0.88f)
                     .height(90.dp)
@@ -627,6 +638,12 @@ fun SamsungEcgMeasuringScreen(
                             onStartMeasure()
                         }
                     }
+            )
+        } else if (heartRateData.isSessionActive) {
+            // Đo nhanh: cảm biến quang chỉ trả về BPM, không có dạng sóng để vẽ
+            QuickHeartRateLiveReading(
+                bpm = heartRateData.bpm,
+                statusMessage = heartRateData.statusMessage
             )
         }
 
@@ -662,6 +679,43 @@ fun SamsungEcgMeasuringScreen(
                 }
             }
         }
+    }
+}
+
+/** Số BPM đang đọc từ cảm biến quang; hiện "--" khi chưa bắt được tín hiệu. */
+@Composable
+private fun QuickHeartRateLiveReading(
+    bpm: Int,
+    statusMessage: String
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = if (bpm > 0) "$bpm" else "--",
+                color = Color(0xFFFA5A32),
+                fontSize = 44.sp,
+                fontWeight = FontWeight.Black,
+                lineHeight = 46.sp
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = "BPM",
+                color = TextMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = statusMessage,
+            color = TextMuted,
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(0.80f)
+        )
     }
 }
 
@@ -708,6 +762,7 @@ fun EcgSessionResultScreen(
             else -> AlertRed
         }
         conclusionText = when {
+            result.isPoorSignal -> "Tín hiệu kém, hãy đo lại"
             isInconclusive -> "Không thể kết luận"
             isAfibDetected -> "Nghi ngờ Rung nhĩ"
             result.aamiClass == "V" || result.label.contains("ngoại tâm thu thất", ignoreCase = true) || result.label.contains("sớm thất", ignoreCase = true) -> "Ngoại tâm thu thất"
@@ -756,7 +811,8 @@ fun EcgSessionResultScreen(
                 horizontalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = if (bpm > 0) "$bpm" else "--",
+                    // Sóng kém thì nhịp tim cũng không đáng tin, không hiện để khỏi bị hiểu là số đo thật
+                    text = if (bpm > 0 && !result.isPoorSignal) "$bpm" else "--",
                     color = statusColor,
                     fontSize = 44.sp,
                     fontWeight = FontWeight.Black,
@@ -785,6 +841,20 @@ fun EcgSessionResultScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(0.90f)
             )
+
+            if (!isQuickBpmMode && result.isPoorSignal) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = result.adviceText,
+                    color = TextMuted,
+                    fontSize = 10.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 12.sp,
+                    modifier = Modifier.fillMaxWidth(0.85f)
+                )
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -818,22 +888,21 @@ fun RealtimeEcgCanvas(
     isMeasuring: Boolean,
     isOffBody: Boolean = false,
     isLeadContact: Boolean = false,
-    isSimulated: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val flatBaseline = remember { List(360) { 0.5f } }
     val wavePath = remember { Path() }
     val areaPath = remember { Path() }
 
-    val safePoints = if ((isOffBody && !isSimulated) || !isMeasuring || points.isEmpty()) {
+    val safePoints = if (isOffBody || !isMeasuring || points.isEmpty()) {
         flatBaseline
     } else {
         points
     }
 
     val themeColor = when {
-        isOffBody && !isSimulated -> TextMuted
-        !isSimulated && !isLeadContact -> WarningOrange.copy(alpha = 0.6f)
+        isOffBody -> TextMuted
+        !isLeadContact -> WarningOrange.copy(alpha = 0.6f)
         isAbnormal -> AlertRed
         else -> Color(0xFFFA5A32) // Màu cam san hô đặc trưng của Samsung Health ECG
     }
@@ -926,7 +995,7 @@ fun RealtimeEcgCanvas(
             )
 
             // 5. Con trỏ quét phát sáng ở đầu sóng
-            if (isMeasuring && !isOffBody && (isSimulated || isLeadContact)) {
+            if (isMeasuring && !isOffBody && isLeadContact) {
                 drawCircle(
                     color = themeColor.copy(alpha = 0.35f),
                     radius = 7.0f,
