@@ -181,4 +181,22 @@ class MeasurementSessionRulesTest {
         assertTrue(MeasurementSessionRules.signalHint(SignalProblem.TREMOR).contains("Thả lỏng tay"))
         assertTrue(MeasurementSessionRules.signalHint(SignalProblem.DRIFT).contains("ngón tay"))
     }
+
+    @Test
+    fun extensionIsAnnouncedAsSoonAsThirtySecondsCannotBeEnough() {
+        // Giây 10 mới có 4 giây sạch: 4 + 20 còn lại < 25 nên báo đo thêm ngay, không đợi tới giây 30
+        assertTrue(MeasurementSessionRules.needsExtension(elapsedSeconds = 10, cleanSeconds = 4f))
+        assertFalse(MeasurementSessionRules.needsExtension(elapsedSeconds = 10, cleanSeconds = 9f))
+        assertFalse("Quá sớm để đoán", MeasurementSessionRules.needsExtension(elapsedSeconds = 2, cleanSeconds = 0f))
+        assertFalse("Giây 30 trở đi do shouldFinishRecording quyết định", MeasurementSessionRules.needsExtension(30, 0f))
+    }
+
+    @Test
+    fun liftingTheFingerAfterTwentySecondsFinishesInsteadOfAborting() {
+        val extending = HeartRateData(isSessionActive = true, isSettling = false, sessionElapsedSeconds = 34, sessionTargetSeconds = 60)
+        assertTrue(MeasurementSessionRules.finishesOnLiftOff(extending))
+        assertTrue("Đủ 20 giây: phân tích, không bỏ phí", MeasurementSessionRules.finishesOnLiftOff(extending.copy(sessionElapsedSeconds = 20)))
+        assertFalse(MeasurementSessionRules.finishesOnLiftOff(extending.copy(sessionElapsedSeconds = 15)))
+        assertFalse(MeasurementSessionRules.finishesOnLiftOff(extending.copy(isSettling = true)))
+    }
 }

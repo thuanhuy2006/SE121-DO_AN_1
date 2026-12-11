@@ -84,6 +84,8 @@ class EcgSignalProcessor(
     // Bộ đệm lưu trữ toàn bộ mẫu sóng 360 Hz (đơn vị mV) của phiên đo: 30 giây, đo thêm tối đa tới 60 giây (+3 giây dự phòng)
     private val sessionWaveformCapacity = (MeasurementSessionRules.MAX_RECORDING_SECONDS + 3) * 360
     private val sessionWaveformBuffer = FloatArray(sessionWaveformCapacity)
+    /** true ở mẫu ghi lúc ngón tay hở khỏi phím; bản đồ nhiễu coi các đoạn này là không sạch */
+    private val sessionLeadOffMask = BooleanArray(sessionWaveformCapacity)
     private var sessionWaveformSize = 0
     /** Chỉ số mẫu 360 Hz (tính từ reset) của phần tử đầu tiên trong sessionWaveformBuffer */
     private var sessionWaveformStartSample = 0L
@@ -396,13 +398,17 @@ class EcgSignalProcessor(
         z1_1 = b1_1 * y0 - a1_1 * filteredMv + z2_1
         z2_1 = b2_1 * y0 - a2_1 * filteredMv
 
-        // 4. Lưu mẫu vào bộ đệm hiển thị đồ thị và lịch sử (Ring buffer nguyên thủy O(1))
-        displayRing[displayWritePos] = filteredMv
-        displayWritePos = (displayWritePos + 1) % displayCapacity
-        if (displaySize < displayCapacity) displaySize++
+        // 4. Lưu mẫu vào bộ đệm hiển thị đồ thị và lịch sử (Ring buffer nguyên thủy O(1)).
+        // Lúc hở điện cực không vẽ: đồ thị dừng lại rồi chạy tiếp khi chạm lại, thay vì hiện một đoạn đi ngang.
+        if (!isLeadOff) {
+            displayRing[displayWritePos] = filteredMv
+            displayWritePos = (displayWritePos + 1) % displayCapacity
+            if (displaySize < displayCapacity) displaySize++
+        }
 
         if (isRecordingSessionWaveform && sessionWaveformSize < sessionWaveformCapacity) {
             // Lưu nguyên biên độ mV; việc co giãn để vẽ là của phía hiển thị
+            sessionLeadOffMask[sessionWaveformSize] = isLeadOff
             sessionWaveformBuffer[sessionWaveformSize++] = filteredMv
         }
 
@@ -442,7 +448,7 @@ class EcgSignalProcessor(
 
         // 5.5. Nhận diện đồ thị phẳng (Flatline trong đúng 3 giây):
         // Dùng rawEnvelope (không kẹp sàn 0.35f) để nhận diện chính xác khi da quá khô hoặc mất tiếp xúc -> 1080 mẫu (3.0s ở 360 Hz)
-        if (startupSamples >= 80) {
+        if (startupSamples >= 80 && !isLeadOff) {
             val sampleAbs = kotlin.math.abs(filteredMv)
             val rawSpan = rawEnvelopeMax - rawEnvelopeMin
             if (sampleAbs < 0.035f && rawSpan < 0.075f) {
@@ -983,14 +989,15 @@ class EcgSignalProcessor(
      */
     @Synchronized
     fun excludeNoisyStretches(peaks: List<Int>): NoiseMap {
-        val noise = SignalStability.noiseMap(sessionWaveformBuffer.copyOf(sessionWaveformSize), peaks)
+        val noise = SignalStability.noiseMap(sessionWaveformBuffer.copyOf(sessionWaveformSize), peaks, sessionLeadOffMask.copyOf(sessionWaveformSize))
         sessionRrIntervals.removeAll { !noise.isCleanBetween(it.fromPeak, it.toPeak) }
         return noise
     }
 
     /** Bản đồ nhiễu của phần phiên đã ghi, không đụng tới chuỗi R-R; dùng trong lúc đo để nhắc người đo và quyết định đo thêm */
     @Synchronized
-    fun sessionNoiseMap(peaks: List<Int>): NoiseMap = SignalStability.noiseMap(sessionWaveformBuffer.copyOf(sessionWaveformSize), peaks)
+    fun sessionNoiseMap(peaks: List<Int>): NoiseMap =
+        SignalStability.noiseMap(sessionWaveformBuffer.copyOf(sessionWaveformSize), peaks, sessionLeadOffMask.copyOf(sessionWaveformSize))
 
     /** Loại nhiễu chiếm 2 giây gần nhất của phiên */
     @Synchronized

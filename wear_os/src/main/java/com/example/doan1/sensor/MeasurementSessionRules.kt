@@ -19,7 +19,23 @@ object MeasurementSessionRules {
     /** Chưa đủ sóng sạch thì đo thêm, tối đa tới chừng này giây */
     const val MAX_RECORDING_SECONDS = 60
 
+    /**
+     * Ngón tay rời phím ngắn hơn chừng này: đồ thị dừng vẽ, đoạn hở tính là nhiễu (không là sóng sạch) và không đếm giây,
+     * nên được bù ở phần đo thêm. Dài hơn thì dừng phiên.
+     */
+    const val LEAD_OFF_GRACE_MS = 2000L
+    /** Màn hình báo dừng phiên tự đóng sau chừng này để về màn hình đo */
+    const val ABORT_NOTICE_MS = 3000L
+    /** Bấm "Đo ECG" mà chừng này thời gian chưa chạm phím thì tắt cảm biến, về màn hình đầu */
+    const val ARM_TIMEOUT_MS = 30_000L
+    /** Bấm "Đo ECG" chừng này mà cảm biến chưa bật thì kết nối lại dịch vụ Samsung; lần thứ hai vẫn không được thì báo lỗi */
+    const val TRACKER_START_CHECK_MS = 3000L
+    const val ARMED_MESSAGE = "Đặt ngón tay lên phím trên"
+    const val LEAD_OFF_HOLD_MESSAGE = "Mất tiếp xúc • Chạm lại phím trên"
+    const val LEAD_OFF_ABORT_MESSAGE = "Mất tiếp xúc quá 2 giây • Đo lại"
+
     fun started(state: HeartRateData, isBioActiveConnected: Boolean): HeartRateData = state.copy(
+        isArmed = false,
         isMeasuring = true,
         isOffBody = false,
         isEcgLeadContact = true,
@@ -72,6 +88,27 @@ object MeasurementSessionRules {
         cleanSeconds >= SessionDecisionEngine.MIN_CLEAN_SECONDS_FOR_NORMAL -> true
         else -> cleanSeconds + (MAX_RECORDING_SECONDS - elapsedSeconds) < SessionDecisionEngine.MIN_CLEAN_SECONDS
     }
+
+    /** Chưa đủ chừng này giây thì bản đồ nhiễu còn quá ngắn để đoán trước có cần đo thêm hay không */
+    const val MIN_EXTENSION_CHECK_SECONDS = 5
+
+    /**
+     * Báo đo thêm ngay khi biết chắc 30 giây không gom đủ sóng sạch, kể cả khi chưa tới giây 30. Người đo thấy trước
+     * thời gian tăng lên (kèm rung) nên giữ tay, thay vì đồng hồ đổi từ 30 sang 60 giây đúng lúc họ định nhấc tay.
+     */
+    fun needsExtension(elapsedSeconds: Int, cleanSeconds: Float): Boolean =
+        elapsedSeconds in MIN_EXTENSION_CHECK_SECONDS until MIN_RECORDING_SECONDS &&
+            cleanSeconds + (MIN_RECORDING_SECONDS - elapsedSeconds) < SessionDecisionEngine.MIN_CLEAN_SECONDS_FOR_NORMAL
+
+    /**
+     * Đã đo được ít nhất chừng này giây (gồm cả lúc đang đo thêm) mà nhấc tay quá [LEAD_OFF_GRACE_MS]: coi là người đo
+     * muốn dừng, phân tích phần đã có thay vì hủy cả phiên. Bằng số giây sạch tối thiểu để báo bất thường; thiếu sóng sạch
+     * thì kết quả tự ra "Tín hiệu kém" kèm lời khuyên.
+     */
+    val MIN_SECONDS_TO_ANALYZE_ON_LIFT_OFF = SessionDecisionEngine.MIN_CLEAN_SECONDS.toInt()
+
+    fun finishesOnLiftOff(state: HeartRateData): Boolean =
+        state.isSessionActive && !state.isSettling && state.sessionElapsedSeconds >= MIN_SECONDS_TO_ANALYZE_ON_LIFT_OFF
 
     /** Hết 30 giây mà sóng sạch chưa đủ: đo tiếp tới [MAX_RECORDING_SECONDS] giây */
     fun extended(state: HeartRateData): HeartRateData {

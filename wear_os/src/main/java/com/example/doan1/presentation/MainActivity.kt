@@ -11,7 +11,6 @@ import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -170,7 +169,8 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_STEM_3,
             KeyEvent.KEYCODE_NAVIGATE_NEXT,
             KeyEvent.KEYCODE_BUTTON_1 -> {
-                sensorManager.restartSession()
+                if (sensorManager.heartRateData.value.isSessionActive) sensorManager.restartSession()
+                else sensorManager.armMeasurement()
                 return true
             }
         }
@@ -232,6 +232,7 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
             }
             heartRateData.isPoorFitOrFlatline -> {
                 FlatlineFitGuideScreen(
+                    message = heartRateData.statusMessage,
                     onDismiss = { currentSensorManager.dismissFitGuide() }
                 )
             }
@@ -248,7 +249,7 @@ fun HeartRateApp(sensorManager: HeartRateSensorManager? = null) {
                     heartRateData = heartRateData,
                     waveformPoints = waveformPoints,
                     classificationResult = classificationResult,
-                    onStartMeasure = { currentSensorManager.startFreshMeasurementSession() }
+                    onStartMeasure = { currentSensorManager.armMeasurement() }
                 )
             }
         }
@@ -403,6 +404,7 @@ fun WatchFitIllustration(
 
 @Composable
 fun FlatlineFitGuideScreen(
+    message: String = "",
     onDismiss: () -> Unit
 ) {
     Box(
@@ -429,12 +431,13 @@ fun FlatlineFitGuideScreen(
 
             // 2. Đúng 1 dòng chữ tiếng Việt hướng dẫn súc tích, không vỡ form, không bị che
             Text(
-                text = "Đeo vừa vặn sát cổ tay",
+                // Lý do dừng phiên (mất tiếp xúc, đồ thị phẳng, tháo đồng hồ); tự về màn hình đo sau vài giây
+                text = message.ifBlank { "Đeo vừa vặn sát cổ tay" },
                 color = Color.White,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(0.90f)
             )
@@ -459,45 +462,6 @@ fun FlatlineFitGuideScreen(
                     fontWeight = FontWeight.Black
                 )
             }
-        }
-    }
-}
-
-/**
- * Vạch mức nhiễu của sóng gần nhất: đầy 2/3 vạch là chạm ngưỡng (SignalCheck.level = 1). Xanh khi còn xa ngưỡng, cam khi
- * gần, đỏ khi quá ngưỡng, để người đo thấy ngay thả lỏng tay có làm sóng rõ hơn không.
- */
-@Composable
-fun SignalNoiseBar(level: Float) {
-    val fraction = (level / 1.5f).coerceIn(0.04f, 1f)
-    val color = when {
-        level >= 1f -> Color(0xFFE53935)
-        level >= 0.75f -> WarningOrange
-        else -> Color(0xFF43A047)
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-        Text(text = "Nhiễu", color = TextMuted, fontSize = 8.sp)
-        Spacer(modifier = Modifier.width(4.dp))
-        Box(
-            modifier = Modifier
-                .width(54.dp)
-                .height(4.dp)
-                .background(Color(0xFF1E2638), RoundedCornerShape(2.dp))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(fraction)
-                    .height(4.dp)
-                    .background(color, RoundedCornerShape(2.dp))
-            )
-            // Vạch ngưỡng ở 2/3 chiều dài
-            Box(
-                modifier = Modifier
-                    .padding(start = 36.dp)
-                    .width(1.dp)
-                    .height(4.dp)
-                    .background(Color.White.copy(alpha = 0.7f))
-            )
         }
     }
 }
@@ -582,7 +546,7 @@ fun SamsungEcgMeasuringScreen(
                 }
                 // Nhắc ngay khi sóng nhiễu, để người đo sửa trong lúc đo thay vì nhận "Tín hiệu kém" ở cuối
                 val hint = heartRateData.signalHint.ifEmpty {
-                    if (!isQuickBpmMode && heartRateData.sessionTargetSeconds > 30) "Đang đo thêm để đủ sóng rõ" else ""
+                    if (!isQuickBpmMode && heartRateData.sessionTargetSeconds > 30) "Giữ tay thêm: sóng chưa đủ rõ" else ""
                 }
                 if (hint.isNotEmpty()) {
                     Text(
@@ -593,14 +557,14 @@ fun SamsungEcgMeasuringScreen(
                         textAlign = TextAlign.Center
                     )
                 }
-                if (!isQuickBpmMode) SignalNoiseBar(heartRateData.signalNoiseLevel)
             } else {
                 val isSettling = !isQuickBpmMode && heartRateData.isSessionActive && heartRateData.isSettling
                 Text(
                     text = if (isQuickBpmMode) "Đo nhịp tim"
                            else if (isSettling) "Đang ổn định tín hiệu…"
-                           else if (isContact) "Đang giữ tiếp xúc..." 
-                           else "Chạm nhẹ phím trên",
+                           else if (isContact) "Đang giữ tiếp xúc..."
+                           else if (heartRateData.isArmed) "Đặt ngón tay lên phím trên"
+                           else "Tựa tay lên bàn, ngồi yên",
                     color = if (isQuickBpmMode || isContact) VitalCyan else TextMuted,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
@@ -616,13 +580,13 @@ fun SamsungEcgMeasuringScreen(
                             textAlign = TextAlign.Center
                         )
                     }
-                    SignalNoiseBar(heartRateData.signalNoiseLevel)
                 }
             }
         }
 
-        // ECG canvas chiếm phần trung tâm màn hình (chỉ vẽ tín hiệu ECG thật)
-        if (!isQuickBpmMode) {
+        // ECG canvas chiếm phần trung tâm màn hình (chỉ vẽ tín hiệu ECG thật); màn hình đầu chỉ có nút "Đo ECG"
+        val isEcgIdle = !isQuickBpmMode && !heartRateData.isSessionActive && !heartRateData.isArmed
+        if (!isQuickBpmMode && !isEcgIdle) {
             val isAbnormal = !classificationResult.isNormal && heartRateData.isMeasuring
             RealtimeEcgCanvas(
                 points = waveformPoints,
@@ -633,11 +597,6 @@ fun SamsungEcgMeasuringScreen(
                 modifier = Modifier
                     .fillMaxWidth(0.88f)
                     .height(90.dp)
-                    .clickable {
-                        if (!heartRateData.isSessionActive) {
-                            onStartMeasure()
-                        }
-                    }
             )
         } else if (heartRateData.isSessionActive) {
             // Đo nhanh: cảm biến quang chỉ trả về BPM, không có dạng sóng để vẽ
@@ -647,8 +606,8 @@ fun SamsungEcgMeasuringScreen(
             )
         }
 
-        // Nút ĐO NHANH ở trung tâm màn hình (chỉ hiển thị cho model Quick BPM, bên ECG tự đo khi chạm ngón tay)
-        if (!heartRateData.isSessionActive && isQuickBpmMode) {
+        // Một nút duy nhất ở giữa màn hình: ĐO NHANH (PPG) hoặc ĐO ECG (bật cảm biến rồi chờ chạm phím trên)
+        if (!heartRateData.isSessionActive && (isQuickBpmMode || isEcgIdle)) {
             Button(
                 onClick = onStartMeasure,
                 colors = ButtonDefaults.buttonColors(
@@ -672,7 +631,7 @@ fun SamsungEcgMeasuringScreen(
                         fontWeight = FontWeight.Black
                     )
                     Text(
-                        text = "ĐO NHANH",
+                        text = if (isQuickBpmMode) "ĐO NHANH" else "ĐO ECG",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Black
                     )
@@ -766,8 +725,6 @@ fun EcgSessionResultScreen(
             isInconclusive -> "Không thể kết luận"
             isAfibDetected -> "Nghi ngờ Rung nhĩ"
             result.aamiClass == "V" || result.label.contains("ngoại tâm thu thất", ignoreCase = true) || result.label.contains("sớm thất", ignoreCase = true) -> "Ngoại tâm thu thất"
-            result.aamiClass == "S" || result.label.contains("ngoại tâm thu trên thất", ignoreCase = true) || result.label.contains("sớm trên thất", ignoreCase = true) -> "Ngoại tâm thu trên thất"
-            result.aamiClass == "F" || result.label.contains("hợp nhất", ignoreCase = true) -> "Nhịp hợp nhất"
             isNormal -> "Ổn"
             else -> result.label.replace(Regex("\\s*\\([^)]*\\)"), "").trim().ifBlank { "Ổn" }
         }

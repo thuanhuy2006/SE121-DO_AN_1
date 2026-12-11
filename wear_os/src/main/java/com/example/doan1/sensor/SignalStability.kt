@@ -23,10 +23,12 @@ class NoiseMap(
     /** Độ trôi nền chia biên độ QRS ở gần, mỗi 0,1 giây */
     private val driftRatio: FloatArray = FloatArray(isDrifting.size),
     /** Độ run cơ chia biên độ QRS trung vị, mỗi 0,1 giây */
-    private val tremorRatio: FloatArray = FloatArray(isDrifting.size)
+    private val tremorRatio: FloatArray = FloatArray(isDrifting.size),
+    /** Ngón tay hở khỏi phím (kèm khoảng lắng sau khi chạm lại), mỗi 0,1 giây */
+    private val isContactLost: BooleanArray = BooleanArray(isDrifting.size)
 ) {
 
-    private val isNoisy = BooleanArray(isDrifting.size) { isDrifting[it] || isTremor[it] }
+    private val isNoisy = BooleanArray(isDrifting.size) { isDrifting[it] || isTremor[it] || isContactLost[it] }
 
     val cleanSeconds: Float get() = isNoisy.count { !it } / SignalStability.POINTS_PER_SECOND.toFloat()
     val totalSeconds: Float get() = isNoisy.size / SignalStability.POINTS_PER_SECOND.toFloat()
@@ -123,8 +125,11 @@ object SignalStability {
     /** Độ lệch chuẩn = 1,4826 x trung vị độ lệch tuyệt đối khi nhiễu phân bố chuẩn */
     private const val MAD_TO_SIGMA = 1.4826f
     private const val MAX_REPORTED_RATIO = 10f
+    /** Sau khi chạm lại, bộ lọc và điện cực cần khoảng 0,5 giây để lắng: vẫn tính là nhiễu */
+    private const val LEAD_OFF_SETTLE_POINTS = 5
 
-    fun noiseMap(waveform: FloatArray, peaks: List<Int>): NoiseMap {
+    /** @param leadOff true ở mẫu ghi lúc ngón tay hở khỏi phím (cùng độ dài [waveform]); null nếu không có thông tin */
+    fun noiseMap(waveform: FloatArray, peaks: List<Int>, leadOff: BooleanArray? = null): NoiseMap {
         val baseline = baselineOf(waveform)
         val beats = peaks.filter { it in waveform.indices }
             .map { it to span(waveform, baseline, it - QRS_HALF_WIDTH, it + QRS_HALF_WIDTH) }
@@ -146,8 +151,26 @@ object SignalStability {
         return NoiseMap(
             drift, tremor,
             driftRatio = FloatArray(baseline.size) { ratio(driftLevels[it], driftAmplitudes[it]) },
-            tremorRatio = FloatArray(baseline.size) { ratio(tremorLevels[it], typicalAmplitude) }
+            tremorRatio = FloatArray(baseline.size) { ratio(tremorLevels[it], typicalAmplitude) },
+            isContactLost = contactLostPoints(leadOff, baseline.size)
         )
+    }
+
+    private fun contactLostPoints(leadOff: BooleanArray?, points: Int): BooleanArray {
+        val lost = BooleanArray(points)
+        if (leadOff == null) return lost
+        var settleLeft = 0
+        for (k in 0 until points) {
+            val from = k * SAMPLES_PER_POINT
+            val to = min(leadOff.size, from + SAMPLES_PER_POINT)
+            val off = (from until to).any { leadOff[it] }
+            if (off) settleLeft = LEAD_OFF_SETTLE_POINTS + 1
+            if (settleLeft > 0) {
+                lost[k] = true
+                settleLeft--
+            }
+        }
+        return lost
     }
 
     /** Chưa có nhịp nào để so thì coi như nhiễu rất lớn; chặn trên để còn ghi được vào JSON */
