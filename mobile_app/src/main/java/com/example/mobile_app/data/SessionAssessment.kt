@@ -33,9 +33,15 @@ fun EcgSessionRecord.outcome(): SessionOutcome = when {
     else -> SessionOutcome.ATTENTION
 }
 
+/**
+ * Nhịp bất thường được tô và liệt kê cho người dùng: chỉ nhịp thất (V, DS2 Se_V/PPV_V khoảng 93-94%).
+ * Nhịp S và F model chưa đủ chính xác nên chỉ còn trong số đếm tham khảo.
+ */
+fun EcgSessionRecord.reportedAbnormalBeats(): List<AbnormalBeatMarker> = abnormalBeats.filter { it.aamiClass == "V" }
+
 fun EcgSessionRecord.waveformNote(): WaveformNote = when {
     isInconclusive -> WaveformNote.INCONCLUSIVE
-    abnormalBeats.isNotEmpty() -> WaveformNote.ABNORMAL_BEATS
+    reportedAbnormalBeats().isNotEmpty() -> WaveformNote.ABNORMAL_BEATS
     outcome() == SessionOutcome.NORMAL -> WaveformNote.NO_ABNORMAL_BEAT
     else -> WaveformNote.SEE_RESULT
 }

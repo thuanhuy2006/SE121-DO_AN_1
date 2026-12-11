@@ -42,6 +42,7 @@ import com.example.mobile_app.data.WaveformNote
 import com.example.mobile_app.data.displayHalfRangeMv
 import com.example.mobile_app.data.waveformMillivolts
 import com.example.mobile_app.data.waveformNote
+import com.example.mobile_app.data.reportedAbnormalBeats
 import com.example.mobile_app.ui.components.OneUiCard
 import com.example.mobile_app.ui.theme.OneUiTheme
 import java.util.Locale
@@ -61,7 +62,7 @@ fun FullSessionEcgViewer(
     if (session.fullWaveform.isEmpty()) return
 
     val sampleRateHz = session.waveformSampleRateHz
-    val abnormalBeats = session.abnormalBeats
+    val abnormalBeats = session.reportedAbnormalBeats()
     val waveform = remember(session) { session.waveformMillivolts() }
     // Thang biên độ theo chính phiên đo: đỉnh R cao không bị cắt, sóng nhỏ vẫn nhìn rõ
     val halfRangeMv = remember(session) { displayHalfRangeMv(waveform, sampleRateHz) }

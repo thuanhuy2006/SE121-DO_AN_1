@@ -65,9 +65,7 @@ object SessionDecisionEngine {
             avgProbs[0] = 1.0f
         }
 
-        val svebCount = classCounts.getOrElse(1) { 0 }
         val pvcCount = classCounts.getOrElse(2) { 0 }
-        val fusionCount = classCounts.getOrElse(3) { 0 }
         val unknownCount = classCounts.getOrElse(4) { 0 }
 
         val finalClassId: Int
@@ -135,20 +133,6 @@ object SessionDecisionEngine {
             simpleDesc = "Ghi nhận $pvcCount/$evaluatedCount nhịp có hình thái gợi ý ngoại tâm thu thất (PVC)."
             advice = "Kết quả chỉ mang tính sàng lọc tham khảo. Nên nghỉ ngơi và tham vấn bác sĩ chuyên khoa tim mạch."
             isNormalSession = false
-        } else if (svebCount >= 3 || (evaluatedCount >= 10 && svebCount.toFloat() / evaluatedCount >= 0.10f)) {
-            finalClassId = 1
-            finalAami = "S"
-            finalLabel = "Ngoại tâm thu trên thất"
-            simpleDesc = "Ghi nhận $svebCount/$evaluatedCount nhịp có hình thái gợi ý nhịp sớm trên thất (SVEB)."
-            advice = "Kết quả chỉ mang tính sàng lọc tham khảo. Hãy nghỉ ngơi thư giãn và tham khảo ý kiến bác sĩ nếu cần."
-            isNormalSession = false
-        } else if (fusionCount >= 3) {
-            finalClassId = 3
-            finalAami = "F"
-            finalLabel = "Nhịp hợp nhất"
-            simpleDesc = "Ghi nhận $fusionCount/$evaluatedCount nhịp có dạng sóng giao thoa (Fusion)."
-            advice = "Kết quả mang tính tham khảo kỹ thuật. Giữ yên tư thế và đo lại hoặc hỏi ý kiến bác sĩ."
-            isNormalSession = false
         } else if (unknownCount.toFloat() / evaluatedCount >= 0.50f) {
             finalClassId = 0
             finalAami = "I"
@@ -178,11 +162,13 @@ object SessionDecisionEngine {
             simpleDesc = "Nhịp tim trung bình ${input.avgBpm} BPM cao hơn mức bình thường khi nghỉ ngơi (> 100 BPM)."
             advice = "Hãy ngồi thư giãn, hít thở sâu và đo lại sau vài phút nghỉ ngơi."
             isNormalSession = false
-        } else if (pvcCount + svebCount > 0) {
+        } else if (pvcCount > 0) {
+            // Nhịp S và F không được nêu thành kết luận: model chưa đủ chính xác (DS2 Se_S 12.98%, PPV_S 21.64%),
+            // số đếm của chúng vẫn gửi sang điện thoại để tham khảo
             finalClassId = 0
             finalAami = "N"
             finalLabel = "Nhịp xoang (Vài nhịp phụ đơn lẻ)"
-            simpleDesc = "Đa số nhịp đều đặn thuộc nhóm N, ghi nhận ${pvcCount + svebCount} nhịp sớm rải rác (Tham khảo)."
+            simpleDesc = "Đa số nhịp đều đặn thuộc nhóm N, ghi nhận $pvcCount nhịp sớm thất rải rác (Tham khảo)."
             advice = "Kết quả sàng lọc tham khảo trên đạo trình Lead I, không thay thế chẩn đoán y khoa."
             isNormalSession = true
         } else {

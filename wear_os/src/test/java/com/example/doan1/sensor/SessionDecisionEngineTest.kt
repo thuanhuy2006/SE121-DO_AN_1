@@ -91,13 +91,24 @@ class SessionDecisionEngineTest {
     }
 
     @Test
-    fun testOneIsolatedSupraventricularBeatIsMentioned() {
+    fun testIsolatedBeatsMentionOnlyVentricular() {
         val result = SessionDecisionEngine.evaluateSession(
             cleanInputWithBpm(72).copy(classCounts = intArrayOf(28, 1, 1, 0, 0))
         )
         assertEquals("N", result.aamiClass)
         assertTrue(result.label, result.label.contains("nhịp phụ đơn lẻ"))
-        assertTrue(result.simpleDescription, result.simpleDescription.contains("2 nhịp"))
+        assertTrue(result.simpleDescription, result.simpleDescription.contains("1 nhịp sớm thất"))
+    }
+
+    @Test
+    fun testSupraventricularAndFusionBeatsAreNotReportedAsConclusion() {
+        // Model chưa đủ chính xác với nhịp S và F (DS2 Se_S 12.98%) nên không được thành kết luận của phiên
+        for (counts in listOf(intArrayOf(24, 6, 0, 0, 0), intArrayOf(25, 0, 0, 5, 0))) {
+            val result = SessionDecisionEngine.evaluateSession(cleanInputWithBpm(72).copy(classCounts = counts))
+            assertEquals(result.label, "N", result.aamiClass)
+            assertTrue(result.label, result.isNormal)
+            assertFalse(result.label, result.label.contains("trên thất") || result.label.contains("hợp nhất"))
+        }
     }
 
     @Test

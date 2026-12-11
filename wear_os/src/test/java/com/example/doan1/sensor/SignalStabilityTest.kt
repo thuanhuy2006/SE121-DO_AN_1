@@ -312,4 +312,14 @@ class SignalStabilityTest {
             assertTrue("Ở giây $seconds", settlingCheckAfter(seconds, signal)?.problem != SignalProblem.NONE)
         }
     }
+
+    @Test
+    fun leadOffStretchIsNotCleanAndIncludesSettlingAfterContactReturns() {
+        // 10 giây sóng phẳng (không run cơ, không trôi nền), ngón tay hở đúng 1 giây ở giây thứ 4
+        val waveform = FloatArray(360 * 10)
+        val leadOff = BooleanArray(waveform.size) { it in 360 * 4 until 360 * 5 }
+        assertEquals(10f, SignalStability.noiseMap(waveform, emptyList()).cleanSeconds, 0.01f)
+        // 1 giây hở + 0,5 giây lắng sau khi chạm lại = 1,5 giây không sạch, được bù ở phần đo thêm
+        assertEquals(8.5f, SignalStability.noiseMap(waveform, emptyList(), leadOff).cleanSeconds, 0.01f)
+    }
 }

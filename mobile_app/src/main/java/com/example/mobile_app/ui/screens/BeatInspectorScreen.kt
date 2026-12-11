@@ -57,6 +57,7 @@ import com.example.mobile_app.data.EcgSessionRecord
 import com.example.mobile_app.data.AfibAssessment
 import com.example.mobile_app.data.afibAssessment
 import com.example.mobile_app.data.snippetFor
+import com.example.mobile_app.data.reportedAbnormalBeats
 import com.example.mobile_app.data.getFriendlyDiagnosis
 import com.example.mobile_app.data.SKIPPED_NOISE_NOTE
 import com.example.mobile_app.ui.theme.AlertRed
@@ -85,7 +86,7 @@ fun BeatInspectorScreen(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         val scrollState = rememberScrollState()
-        val abnormalBeatsList = session.abnormalBeats
+        val abnormalBeatsList = session.reportedAbnormalBeats()
         var selectedBeatIndex by remember { mutableIntStateOf(if (abnormalBeatsList.isNotEmpty()) 0 else -1) }
 
         val timeFormatted = session.timeFormatted
@@ -166,12 +167,12 @@ fun BeatInspectorScreen(
         }
 
         val colors = OneUiTheme.colors
+        // S và F gộp thành một dòng tham khảo: model chưa đủ chính xác để nêu riêng (DS2 Se_S 12.98%)
         val classItems = listOf(
-            Triple("N", "Nhịp xoang bình thường (Normal)", colors.success),
-            Triple("S", "Ngoại tâm thu trên thất (SVEB)", colors.warning),
-            Triple("V", "Ngoại tâm thu thất (PVC/VEB)", colors.alert),
-            Triple("F", "Nhịp hợp nhất (Fusion)", colors.purple),
-            Triple("Q", "Nhịp chưa xác định (Unknown)", colors.textSecondary)
+            ClassRow(listOf("N"), listOf(0), "Nhịp xoang bình thường (Normal)", colors.success),
+            ClassRow(listOf("V"), listOf(2), "Ngoại tâm thu thất (PVC/VEB)", colors.alert),
+            ClassRow(listOf("S", "F"), listOf(1, 3), "Nhịp khác (tham khảo)", colors.textSecondary),
+            ClassRow(listOf("Q"), listOf(4), "Nhịp chưa xác định (Unknown)", colors.textSecondary)
         )
 
         Column(
@@ -460,16 +461,19 @@ fun BeatInspectorScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "KẾT QUẢ 5 LỚP MÔ HÌNH 1D-CNN (ĐỒNG BỘ TỪ WATCH)",
+                            text = "PHÂN LOẠI NHỊP CỦA MÔ HÌNH (ĐỒNG BỘ TỪ WATCH)",
                             color = colors.vitalCyan,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 0.5.sp
                         )
 
-                        classItems.forEachIndexed { idx, (code, name, color) ->
-                            val count = classDist[code] ?: 0
-                            val prob = probabilities.getOrElse(idx) { 0f }.coerceIn(0f, 1f)
+                        classItems.forEach { row ->
+                            val code = row.codes.joinToString("/")
+                            val name = row.name
+                            val color = row.color
+                            val count = row.codes.sumOf { classDist[it] ?: 0 }
+                            val prob = row.indices.sumOf { probabilities.getOrElse(it) { 0f }.toDouble() }.toFloat().coerceIn(0f, 1f)
                             val probPct = prob * 100f
 
                             Column(modifier = Modifier.fillMaxWidth()) {
@@ -961,3 +965,11 @@ fun BeatInspectorScreen(
         }
     }
 }
+
+/** Một dòng trong bảng phân loại nhịp: có thể gộp nhiều lớp AAMI (mã và chỉ số xác suất tương ứng) */
+private data class ClassRow(
+    val codes: List<String>,
+    val indices: List<Int>,
+    val name: String,
+    val color: androidx.compose.ui.graphics.Color
+)
