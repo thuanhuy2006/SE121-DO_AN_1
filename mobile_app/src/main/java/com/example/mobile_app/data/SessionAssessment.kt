@@ -20,6 +20,13 @@ const val SKIPPED_NOISE_NOTE = "Đã bỏ qua"
 val EcgSessionRecord.isInconclusive: Boolean
     get() = aamiClass == "I" || diagnosisLabel.contains("Không thể kết luận")
 
+/** "Cao" hoặc "Thấp"; null khi phiên không có kết luận (tín hiệu kém, lỗi mô hình) hoặc là đo nhanh PPG */
+fun EcgSessionRecord.confidenceLevel(): String? = when {
+    isInconclusive || aamiClass == "HR" || activeModelId == "quick_heart_rate" -> null
+    isLowConfidence -> "Thấp"
+    else -> "Cao"
+}
+
 fun EcgSessionRecord.afibAssessment(): AfibAssessment = when {
     isInconclusive || !afibValid || activeModelId == "quick_heart_rate" -> AfibAssessment.NOT_ASSESSED
     isAfib || aamiClass == "AF" -> AfibAssessment.SUSPECTED

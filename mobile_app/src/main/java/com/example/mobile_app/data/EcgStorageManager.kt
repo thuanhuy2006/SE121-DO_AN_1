@@ -192,6 +192,7 @@ class EcgStorageManager(private val filesDir: File) {
                 isWaveformInMillivolts = json.optString("waveformUnit") == WAVEFORM_UNIT_MV,
                 afibValid = readAfibValid(json),
                 isPoorSignal = json.optBoolean("poorSignal", false),
+                isLowConfidence = json.optBoolean("lowConfidence", false),
                 resultSummary = json.optString("summary", ""),
                 resultAdvice = json.optString("advice", ""),
                 noise = readNoise(json)
@@ -429,6 +430,7 @@ class EcgStorageManager(private val filesDir: File) {
         obj.put("confidence", record.confidence.toDouble())
         obj.put("isNormal", record.isNormal)
         obj.put("poorSignal", record.isPoorSignal)
+        obj.put("lowConfidence", record.isLowConfidence)
         obj.put("summary", record.resultSummary)
         obj.put("advice", record.resultAdvice)
         record.noise?.let { obj.put("noise", noiseToJson(it)) }
@@ -539,6 +541,7 @@ class EcgStorageManager(private val filesDir: File) {
             isWaveformInMillivolts = obj.optString("waveformUnit") == WAVEFORM_UNIT_MV,
             afibValid = readAfibValid(obj),
             isPoorSignal = obj.optBoolean("poorSignal", false),
+            isLowConfidence = obj.optBoolean("lowConfidence", false),
             resultSummary = obj.optString("summary", ""),
             resultAdvice = obj.optString("advice", ""),
             noise = readNoise(obj),

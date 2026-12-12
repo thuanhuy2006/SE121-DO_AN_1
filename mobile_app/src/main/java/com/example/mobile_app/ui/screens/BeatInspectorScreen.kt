@@ -58,6 +58,7 @@ import com.example.mobile_app.data.AfibAssessment
 import com.example.mobile_app.data.afibAssessment
 import com.example.mobile_app.data.snippetFor
 import com.example.mobile_app.data.reportedAbnormalBeats
+import com.example.mobile_app.data.confidenceLevel
 import com.example.mobile_app.data.getFriendlyDiagnosis
 import com.example.mobile_app.data.SKIPPED_NOISE_NOTE
 import com.example.mobile_app.ui.theme.AlertRed
@@ -131,7 +132,7 @@ fun BeatInspectorScreen(
         val watchExplanation = listOf(session.resultSummary, session.resultAdvice).filter { it.isNotBlank() }.joinToString(" ")
         val friendlyDesc = when {
             isQuickBpmMode -> quickBpmDesc
-            aamiClass == "I" && watchExplanation.isNotEmpty() -> watchExplanation
+            (aamiClass == "I" || session.isLowConfidence) && watchExplanation.isNotEmpty() -> watchExplanation
             // Kết luận có được sau khi bỏ một đoạn nhiễu: giữ câu đồng hồ báo đoạn nào không được xét
             session.resultSummary.contains(SKIPPED_NOISE_NOTE) ->
                 friendlyDescRaw + " " + session.resultSummary.substring(session.resultSummary.indexOf(SKIPPED_NOISE_NOTE))
@@ -268,6 +269,16 @@ fun BeatInspectorScreen(
                             color = accentColor,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    session.confidenceLevel()?.let { level ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Độ tin cậy: $level",
+                            color = if (level == "Cao") HealthyGreen else WarningOrange,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
 

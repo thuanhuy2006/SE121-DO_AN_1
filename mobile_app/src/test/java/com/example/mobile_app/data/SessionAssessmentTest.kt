@@ -194,6 +194,27 @@ class SessionAssessmentTest {
     }
 
     @Test
+    fun lowConfidenceResultKeepsItsFlagThroughStorage() {
+        val packet = JSONObject().apply {
+            put("id", "session_lc")
+            put("timestamp", 7_000_000L)
+            put("aamiClass", "N")
+            put("diagnosisLabel", "Nhịp xoang bình thường")
+            put("isNormal", true)
+            put("lowConfidence", true)
+        }
+        val parsed = EcgStorageManager.parseWatchSessionPacket(packet)
+        assertEquals("Thấp", parsed.confidenceLevel())
+
+        EcgStorageManager(folder.root).upsertSession(parsed)
+        val stored = EcgStorageManager(folder.root).loadSessions().single()
+        assertTrue(stored.isLowConfidence)
+        assertEquals("Thấp", stored.confidenceLevel())
+        assertEquals("Phiên cũ không có trường này: độ tin cậy cao", "Cao", stored.copy(isLowConfidence = false).confidenceLevel())
+        assertEquals("Không kết luận thì không có độ tin cậy", null, stored.copy(aamiClass = "I").confidenceLevel())
+    }
+
+    @Test
     fun noiseLevelsOfEverySecondAreKeptThroughStorage() {
         val packet = JSONObject().apply {
             put("id", "session_7")

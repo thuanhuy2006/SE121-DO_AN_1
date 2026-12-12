@@ -799,6 +799,15 @@ fun EcgSessionResultScreen(
                 modifier = Modifier.fillMaxWidth(0.90f)
             )
 
+            if (!isQuickBpmMode && result.isLowConfidence) {
+                Text(
+                    text = "Độ tin cậy thấp",
+                    color = WarningOrange,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
             if (!isQuickBpmMode && result.isPoorSignal) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(

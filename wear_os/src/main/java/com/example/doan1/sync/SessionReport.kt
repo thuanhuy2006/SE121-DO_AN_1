@@ -62,6 +62,7 @@ class SessionReport(
         put("latencyMs", result.latencyMs)
         put("isNormal", result.isNormal)
         put("poorSignal", result.isPoorSignal)
+        put("lowConfidence", result.isLowConfidence)
         put("summary", result.simpleDescription)
         put("advice", result.adviceText)
         put("activeModelId", modelId)

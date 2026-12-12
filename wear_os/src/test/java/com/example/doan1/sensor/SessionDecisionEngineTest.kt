@@ -112,7 +112,7 @@ class SessionDecisionEngineTest {
     }
 
     @Test
-    fun testLowSqiAndFewBeatsReturnInconclusiveI() {
+    fun testLowSqiGivesLowConfidenceAndFewBeatsAreInconclusive() {
         val lowSqi = SessionDecisionEngine.evaluateSession(
             SessionDecisionInput(
                 evaluatedCount = 20,
@@ -126,8 +126,10 @@ class SessionDecisionEngineTest {
                 afibResult = AfibResult(isAfib = false, probability = 0.05f, latencyMs = 1L, isValid = true)
             )
         )
-        assertEquals("I", lowSqi.aamiClass)
-        assertFalse(lowSqi.isNormal)
+        // Sóng sạch đủ nhưng nhiều gai nhiễu: vẫn có kết luận, kèm độ tin cậy thấp
+        assertEquals("N", lowSqi.aamiClass)
+        assertTrue(lowSqi.isLowConfidence)
+        assertFalse(lowSqi.isPoorSignal)
 
         val fewBeats = SessionDecisionEngine.evaluateSession(
             SessionDecisionInput(
@@ -254,38 +256,44 @@ class SessionDecisionEngineTest {
     )
 
     @Test
-    fun normalResultNeedsTwentyFiveCleanSeconds() {
-        assertEquals("N", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(25f)).aamiClass)
+    fun confidenceIsHighFromTwentyFiveCleanSeconds() {
+        val enough = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(25f))
+        assertEquals("N", enough.aamiClass)
+        assertFalse(enough.isLowConfidence)
 
         val tooShort = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(24f))
-        assertEquals("I", tooShort.aamiClass)
-        assertFalse("Thiếu sóng sạch thì không được báo bình thường", tooShort.isNormal)
+        assertEquals("Dưới 25 giây vẫn ra kết quả", "N", tooShort.aamiClass)
+        assertTrue("nhưng độ tin cậy thấp", tooShort.isLowConfidence)
         assertTrue(tooShort.simpleDescription, tooShort.simpleDescription.contains("24 giây"))
+        assertTrue(tooShort.simpleDescription, tooShort.simpleDescription.contains(SessionDecisionEngine.LOW_CONFIDENCE_NOTE))
     }
 
     @Test
-    fun abnormalFindingInTwentyCleanSecondsIsStillReported() {
-        assertEquals("V", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(20f, pvc = 5)).aamiClass)
-        assertEquals("AF", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(20f, isAfib = true)).aamiClass)
-        assertEquals("I", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(19f, pvc = 5)).aamiClass)
-        assertEquals("I", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(19f, isAfib = true)).aamiClass)
+    fun abnormalFindingFromTenCleanSecondsIsReportedWithLowConfidence() {
+        val pvc = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(12f, pvc = 5))
+        assertEquals("V", pvc.aamiClass)
+        assertTrue(pvc.isLowConfidence)
+        assertEquals("AF", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(12f, isAfib = true)).aamiClass)
+        assertEquals("I", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(9f, pvc = 5)).aamiClass)
+        assertEquals("I", SessionDecisionEngine.evaluateSession(inputWithCleanSignal(9f, isAfib = true)).aamiClass)
     }
 
     @Test
     fun tooLittleCleanSignalIsReportedAsPoorSignal() {
-        val result = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(12f))
+        val result = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(9f))
         assertEquals("I", result.aamiClass)
         assertTrue(result.isPoorSignal)
+        assertFalse("Không có kết luận thì không gắn độ tin cậy", result.isLowConfidence)
         assertEquals("Tín hiệu kém", result.label)
         assertFalse(result.isNormal)
     }
 
     @Test
     fun poorSignalAdviceFollowsTheKindOfNoise() {
-        val tremor = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(12f).copy(tremorSeconds = 14f))
+        val tremor = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(9f).copy(tremorSeconds = 14f))
         assertTrue(tremor.simpleDescription, tremor.simpleDescription.contains("run"))
         assertTrue(tremor.adviceText, tremor.adviceText.contains("Thả lỏng tay"))
-        val drift = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(12f).copy(tremorSeconds = 2f))
+        val drift = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(9f).copy(tremorSeconds = 2f))
         assertTrue(drift.simpleDescription, drift.simpleDescription.contains("ngón tay"))
     }
 

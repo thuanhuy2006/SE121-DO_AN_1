@@ -83,6 +83,8 @@ data class EcgSessionRecord(
     val isWaveformInMillivolts: Boolean = false,
     /** Không kết luận vì sóng nhiễu hoặc yếu, đo lại đúng cách có thể có kết quả (khác lỗi mô hình) */
     val isPoorSignal: Boolean = false,
+    /** Có kết luận nhưng độ tin cậy thấp (dưới 25 giây sóng sạch hoặc nhiều nhiễu); false với bản đồng hồ cũ */
+    val isLowConfidence: Boolean = false,
     /** Giải thích và lời khuyên do đồng hồ viết cho chính phiên này; rỗng với bản đồng hồ cũ */
     val resultSummary: String = "",
     val resultAdvice: String = "",

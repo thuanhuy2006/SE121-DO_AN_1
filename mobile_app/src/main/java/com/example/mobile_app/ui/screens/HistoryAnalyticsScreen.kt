@@ -366,6 +366,8 @@ fun SessionHistoryCardItem(
                         session.avgBpm <= 100 -> "Nhịp tim bình thường (Đo nhanh PPG)"
                         else -> "Nhịp tim nhanh (Đo nhanh PPG)"
                     }
+                } else if (session.isLowConfidence && session.outcome() != SessionOutcome.INCONCLUSIVE) {
+                    "${session.diagnosisLabel} • Độ tin cậy thấp"
                 } else {
                     session.diagnosisLabel
                 }

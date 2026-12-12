@@ -22,7 +22,9 @@ data class EcgClassificationResult(
     /** false khi KHÔNG có suy luận thật (model chưa nạp / lỗi runtime). Không được tính là nhịp bình thường. */
     val isValid: Boolean = true,
     /** Không kết luận được vì sóng nhiễu hoặc yếu: đo lại đúng cách có thể có kết quả. Khác với lỗi mô hình. */
-    val isPoorSignal: Boolean = false
+    val isPoorSignal: Boolean = false,
+    /** Có kết luận nhưng dựa trên ít sóng sạch (dưới 25 giây) hoặc sóng nhiều nhiễu */
+    val isLowConfidence: Boolean = false
 )
 
 class TfliteEcgClassifier(private val context: Context, private val defaultModelAsset: String = "ecg_1d_cnn.tflite") {
