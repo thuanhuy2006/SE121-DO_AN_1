@@ -10,9 +10,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.mobile_app.MainActivity
-import com.example.mobile_app.data.AfibAssessment
 import com.example.mobile_app.data.EcgSessionRecord
-import com.example.mobile_app.data.afibAssessment
+import com.example.mobile_app.data.summary
 import com.example.mobile_app.data.EcgStorageManager
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
@@ -32,15 +31,11 @@ object EcgWearableListenerNotificationHelper {
     const val NOTIFICATION_ID_BASE = 1001
 
     fun formatNotificationText(session: EcgSessionRecord): String {
-        val cleanLabel = session.diagnosisLabel
-            .replace(Regex("\\s*\\((N - )?Tham khảo\\)"), "")
-            .trim()
-        val bpmStr = if (session.avgBpm > 0) "${session.avgBpm} bpm" else "-- bpm"
-        // Nhãn kết luận đã nói về rung nhĩ thì không lặp lại
-        val afibAlert = if (session.afibAssessment() == AfibAssessment.SUSPECTED && session.aamiClass != "AF") " • ⚠️ Nghi ngờ Rung nhĩ" else ""
-        val sympAlert = if (session.symptoms.isNotEmpty()) " • [${session.symptoms.joinToString(", ")}]" else ""
-
-        return "$cleanLabel • $bpmStr$afibAlert$sympAlert"
+        val summary = session.summary()
+        return listOfNotNull(
+            summary.title,
+            summary.bpm?.let { "$it bpm" }
+        ).joinToString(" • ")
     }
 
     fun createNotificationChannel(context: Context) {
@@ -74,16 +69,15 @@ object EcgWearableListenerNotificationHelper {
             )
 
             val notificationText = formatNotificationText(session)
-            val subtext = if (session.activeModelId == "quick_heart_rate") "Cảm biến quang PPG" else "Chỉ số điện tâm đồ Lead I"
+            val summary = session.summary()
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(if (session.activeModelId == "quick_heart_rate") "Đồng hồ: Kết quả đo nhịp tim nhanh" else "Đồng hồ: Báo cáo ECG mới")
+                .setContentTitle(if (session.activeModelId == "quick_heart_rate") "Kết quả đo nhịp tim" else "Kết quả đo ECG")
                 .setContentText(notificationText)
-                .setSubText(subtext)
                 .setStyle(
                     NotificationCompat.BigTextStyle()
-                        .bigText("$notificationText\nKết quả đo ${session.durationSeconds}s đã được đồng bộ và lưu trữ an toàn. Chạm để xem dải sóng và phân tích chi tiết.")
+                        .bigText((listOf(notificationText, summary.message) + summary.highlights).joinToString("\n"))
                 )
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(pendingIntent)
@@ -152,29 +146,6 @@ class EcgWearableListenerService : WearableListenerService() {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Lỗi xử lý onMessageReceived background: ${e.message}")
-            }
-        } else if (path == "/update_symptoms") {
-            try {
-                val jsonStr = String(event.data, Charsets.UTF_8)
-                if (jsonStr.isNotBlank()) {
-                    val json = JSONObject(jsonStr)
-                    val sessionId = json.optString("sessionId", "")
-                    val sympArray = json.optJSONArray("symptoms")
-                    val newSymptoms = mutableListOf<String>()
-                    if (sympArray != null) {
-                        for (i in 0 until sympArray.length()) {
-                            val s = sympArray.optString(i)
-                            if (s.isNotBlank()) newSymptoms.add(s)
-                        }
-                    }
-                    if (sessionId.isNotBlank()) {
-                        scope.launch {
-                            storageManager.updateSymptoms(sessionId, newSymptoms)
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Lỗi cập nhật symptoms background: ${e.message}")
             }
         }
     }

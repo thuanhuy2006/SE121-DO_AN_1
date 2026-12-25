@@ -12,11 +12,6 @@ enum class AfibAssessment { NOT_ASSESSED, LOW, SUSPECTED }
 
 enum class SessionOutcome { NORMAL, ATTENTION, INCONCLUSIVE }
 
-enum class WaveformNote { NO_ABNORMAL_BEAT, ABNORMAL_BEATS, SEE_RESULT, INCONCLUSIVE }
-
-/** Đầu câu đồng hồ thêm vào kết luận khi đã bỏ một đoạn sóng nhiễu (SessionDecisionEngine) */
-const val SKIPPED_NOISE_NOTE = "Đã bỏ qua"
-
 val EcgSessionRecord.isInconclusive: Boolean
     get() = aamiClass == "I" || diagnosisLabel.contains("Không thể kết luận")
 
@@ -45,13 +40,6 @@ fun EcgSessionRecord.outcome(): SessionOutcome = when {
  * Nhịp S và F model chưa đủ chính xác nên chỉ còn trong số đếm tham khảo.
  */
 fun EcgSessionRecord.reportedAbnormalBeats(): List<AbnormalBeatMarker> = abnormalBeats.filter { it.aamiClass == "V" }
-
-fun EcgSessionRecord.waveformNote(): WaveformNote = when {
-    isInconclusive -> WaveformNote.INCONCLUSIVE
-    reportedAbnormalBeats().isNotEmpty() -> WaveformNote.ABNORMAL_BEATS
-    outcome() == SessionOutcome.NORMAL -> WaveformNote.NO_ABNORMAL_BEAT
-    else -> WaveformNote.SEE_RESULT
-}
 
 /** Bản đồng hồ cũ gửi sóng đã nén về 0..1 theo công thức 0.5 + mV / 0.90 (và cắt ngoài ±0.43 mV). */
 private const val LEGACY_WAVEFORM_SPAN_MV = 0.90f

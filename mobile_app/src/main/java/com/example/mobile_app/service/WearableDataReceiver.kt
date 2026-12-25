@@ -83,6 +83,10 @@ class WearableDataReceiver private constructor(rawContext: Context) :
     private val _sessionHistory = MutableStateFlow<List<EcgSessionRecord>>(emptyList())
     val sessionHistory: StateFlow<List<EcgSessionRecord>> = _sessionHistory.asStateFlow()
 
+    /** false khi chưa đọc xong bộ nhớ: lúc đó lịch sử rỗng không có nghĩa là chưa có phiên nào */
+    private val _isHistoryLoaded = MutableStateFlow(false)
+    val isHistoryLoaded: StateFlow<Boolean> = _isHistoryLoaded.asStateFlow()
+
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
@@ -134,6 +138,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         scope.launch(Dispatchers.IO) {
             val savedSessions = storageManager.loadSessions()
             _sessionHistory.value = savedSessions
+            _isHistoryLoaded.value = true
             if (savedSessions.isNotEmpty()) {
                 addLog("Đã nạp ${savedSessions.size} báo cáo phiên đo từ bộ nhớ máy.")
             }
@@ -141,8 +146,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                 val latest = storageManager.loadSessions()
                 val cur = _sessionHistory.value
                 if (latest.size != cur.size ||
-                    latest.firstOrNull()?.id != cur.firstOrNull()?.id ||
-                    latest.firstOrNull()?.symptoms != cur.firstOrNull()?.symptoms
+                    latest.firstOrNull()?.id != cur.firstOrNull()?.id
                 ) {
                     _sessionHistory.value = latest
                 }
@@ -701,27 +705,6 @@ class WearableDataReceiver private constructor(rawContext: Context) :
             val json = JSONObject(jsonStr)
             val path = json.optString("path", "")
             when {
-                path == "/update_symptoms" -> {
-                    val sessionId = json.optString("sessionId", "")
-                    val sympArray = json.optJSONArray("symptoms")
-                    val newSymptoms = mutableListOf<String>()
-                    if (sympArray != null) {
-                        for (i in 0 until sympArray.length()) {
-                            val s = sympArray.optString(i)
-                            if (s.isNotBlank()) newSymptoms.add(s)
-                        }
-                    }
-                    if (sessionId.isNotBlank()) {
-                        // Cập nhật trên dữ liệu mới nhất từ đĩa, tránh ghi đè phiên do service nền vừa lưu
-                        scope.launch(Dispatchers.IO) {
-                            val updated = storageManager.updateSymptoms(sessionId, newSymptoms)
-                            if (updated != null) {
-                                _sessionHistory.value = updated
-                            }
-                        }
-                        addLog("Đã cập nhật triệu chứng cho phiên: ${newSymptoms.joinToString()}")
-                    }
-                }
                 path == "/ecg_session_completed" || json.has("diagnosisLabel") -> {
                     parseCompletedSession(json, isLive = true)
                 }
@@ -934,24 +917,6 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                 } catch (_: Exception) {}
             }
         }
-    }
-
-    fun startMeasurement() {
-        val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
-        addLog("Gửi yêu cầu kích hoạt đo sang $currentName qua Data Layer...")
-        sendRemoteCommandViaDataLayer("/start_measurement", "START")
-    }
-
-    fun stopMeasurement() {
-        val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
-        addLog("Gửi yêu cầu dừng đo sang $currentName qua Data Layer...")
-        sendRemoteCommandViaDataLayer("/stop_measurement", "STOP")
-    }
-
-    fun restartSession() {
-        val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
-        addLog("Gửi yêu cầu đo phiên mới (30s) sang $currentName...")
-        sendRemoteCommandViaDataLayer("/restart_session", "RESTART")
     }
 
     fun disconnectDevice() {

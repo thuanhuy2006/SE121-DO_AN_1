@@ -82,24 +82,6 @@ class SessionAssessmentTest {
 
     // --- Dòng kết luận dưới dải sóng ---
 
-    @Test
-    fun waveformIsOnlyCalledCleanForANormalSession() {
-        assertEquals(WaveformNote.NO_ABNORMAL_BEAT, sinus.waveformNote())
-        assertEquals(
-            "Phiên không kết luận được thì không được ghi là bình thường",
-            WaveformNote.INCONCLUSIVE, sinus.copy(aamiClass = "I", isNormal = false).waveformNote()
-        )
-        assertEquals(
-            "Rung nhĩ không có nhịp ngoại tâm thu nhưng không phải nhịp đều",
-            WaveformNote.SEE_RESULT, sinus.copy(aamiClass = "AF", isNormal = false, isAfib = true).waveformNote()
-        )
-        assertEquals(WaveformNote.SEE_RESULT, sinus.copy(isNormal = false, diagnosisLabel = "Nhịp tim nhanh").waveformNote())
-        assertEquals(
-            WaveformNote.ABNORMAL_BEATS,
-            sinus.copy(abnormalBeats = listOf(AbnormalBeatMarker(aamiClass = "V"))).waveformNote()
-        )
-    }
-
     // --- Biên độ sóng ---
 
     @Test
@@ -246,13 +228,5 @@ class SessionAssessmentTest {
     fun sessionFromAnOlderWatchHasNoNoiseLevels() {
         val packet = JSONObject().apply { put("id", "session_8"); put("timestamp", 8_000_000L); put("aamiClass", "N") }
         assertEquals(null, EcgStorageManager.parseWatchSessionPacket(packet).noise)
-    }
-
-    @Test
-    fun poorSignalAndInconclusiveHaveDifferentTitles() {
-        val (poorTitle, _) = getFriendlyDiagnosis("I", "Tín hiệu kém")
-        assertTrue(poorTitle, poorTitle.contains("Tín hiệu kém"))
-        val (otherTitle, _) = getFriendlyDiagnosis("I", "Không thể kết luận")
-        assertTrue(otherTitle, otherTitle.contains("Không thể kết luận"))
     }
 }

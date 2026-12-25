@@ -1,7 +1,5 @@
 ﻿package com.example.mobile_app.ui.components
 
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -281,56 +280,10 @@ fun SettingsGearIcon(color: Color, modifier: Modifier = Modifier.size(22.dp)) {
     }
 }
 
-/**
- * Hiển thị danh sách huy hiệu triệu chứng người dùng ghi nhận sau khi đo (Symptom Badges)
- * Tự động xuống dòng bằng FlowRow, không bao giờ bị tràn mép màn hình.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** Dùng khi đang đọc dữ liệu đã lưu, để không ghi nhầm là chưa có kết quả */
 @Composable
-fun SymptomBadgesRow(
-    symptoms: List<String>,
-    modifier: Modifier = Modifier
-) {
-    if (symptoms.isEmpty()) return
-    val colors = OneUiTheme.colors
-
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        symptoms.forEach { symptom ->
-            val isUrgent = symptom.contains("Tức ngực") || symptom.contains("Đau ngực") || symptom.contains("Khó thở")
-            val isNone = symptom.contains("Không có triệu chứng")
-            val bg = when {
-                isUrgent -> colors.alertBg
-                isNone -> colors.cardSubtle
-                else -> colors.vitalCyanBg
-            }
-            val textColor = when {
-                isUrgent -> colors.alert
-                isNone -> colors.textSecondary
-                else -> colors.vitalCyan
-            }
-            val icon = when {
-                isUrgent -> "⚠️ "
-                isNone -> "✓ "
-                else -> "🩺 "
-            }
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(bg)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = "$icon$symptom",
-                    color = textColor,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
+fun OneUiLoadingIndicator() {
+    Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = OneUiTheme.colors.ecgCoral)
     }
 }

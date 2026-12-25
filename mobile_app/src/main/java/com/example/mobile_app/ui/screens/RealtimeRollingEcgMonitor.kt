@@ -6,17 +6,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,21 +27,16 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.EcgSessionRecord
-import com.example.mobile_app.data.WaveformNote
 import com.example.mobile_app.data.displayHalfRangeMv
 import com.example.mobile_app.data.waveformMillivolts
-import com.example.mobile_app.data.waveformNote
 import com.example.mobile_app.data.reportedAbnormalBeats
 import com.example.mobile_app.ui.components.OneUiCard
 import com.example.mobile_app.ui.theme.OneUiTheme
-import java.util.Locale
 
 /**
  * Hiển thị toàn bộ dải sóng ECG 30 giây (Lead I) thu nhận từ đồng hồ
@@ -66,7 +57,6 @@ fun FullSessionEcgViewer(
     val waveform = remember(session) { session.waveformMillivolts() }
     // Thang biên độ theo chính phiên đo: đỉnh R cao không bị cắt, sóng nhỏ vẫn nhìn rõ
     val halfRangeMv = remember(session) { displayHalfRangeMv(waveform, sampleRateHz) }
-    val note = session.waveformNote()
 
     val colors = OneUiTheme.colors
     val scrollState = rememberScrollState()
@@ -81,79 +71,11 @@ fun FullSessionEcgViewer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when (note) {
-                                    WaveformNote.NO_ABNORMAL_BEAT -> colors.success
-                                    WaveformNote.ABNORMAL_BEATS -> colors.alert
-                                    WaveformNote.SEE_RESULT, WaveformNote.INCONCLUSIVE -> colors.warning
-                                }
-                            )
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "DẢI SÓNG ECG 30S (LEAD I)",
-                        color = colors.textPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.4.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Text(
-                    text = "$totalSamples mẫu • ${String.format(Locale.US, "%.1f", durationSeconds)}s",
-                    color = colors.textMuted,
-                    fontSize = 10.5.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.ecgCoral))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "Sóng Lead I", color = colors.textSecondary, fontSize = 10.sp)
-                }
-                if (abnormalBeats.any { it.aamiClass == "V" }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.alert))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "PVC (Thất)", color = colors.alert, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (abnormalBeats.any { it.aamiClass == "S" }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.warning))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "SVEB (Trên thất)", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (abnormalBeats.any { it.aamiClass == "F" }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.purple))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "Fusion", color = colors.purple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
+                Text(text = "Sóng điện tim", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                if (abnormalBeats.isNotEmpty()) {
+                    Text(text = "Vùng đỏ: nhịp thất", color = colors.alert, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
-
             Spacer(modifier = Modifier.height(10.dp))
         }
 
@@ -250,33 +172,7 @@ fun FullSessionEcgViewer(
 
         if (showDetails) {
             Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "← Vuốt ngang • 1 ô dọc = 0,5 mV →",
-                    color = colors.textMuted,
-                    fontSize = 10.5.sp
-                )
-                Text(
-                    text = when (note) {
-                        WaveformNote.ABNORMAL_BEATS -> "⚠️ ${abnormalBeats.size} nhịp gợi ý bất thường"
-                        WaveformNote.NO_ABNORMAL_BEAT -> "✓ Không ghi nhận nhịp bất thường"
-                        WaveformNote.SEE_RESULT -> "Xem kết quả phân tích"
-                        WaveformNote.INCONCLUSIVE -> "Chưa kết luận được"
-                    },
-                    color = when (note) {
-                        WaveformNote.ABNORMAL_BEATS -> colors.alert
-                        WaveformNote.NO_ABNORMAL_BEAT -> colors.success
-                        WaveformNote.SEE_RESULT, WaveformNote.INCONCLUSIVE -> colors.warning
-                    },
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            Text(text = "Vuốt ngang để xem • 1 ô dọc = 0,5 mV", color = colors.textMuted, fontSize = 11.sp)
         }
     }
 

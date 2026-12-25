@@ -55,10 +55,7 @@ fun ReportsAndSettingsScreen(
             title = "Cài đặt"
         )
 
-        // 2. Thẻ HƯỚNG DẪN KÍCH HOẠT SENSOR BIOACTIVE
-        BioActiveSetupGuideCard()
-
-        // 3. Thẻ 1: CẤU HÌNH ĐỒNG BỘ GALAXY WATCH
+        // 2. Kết nối đồng hồ
         OneUiCard(
             cornerRadius = 24.dp,
             onClick = onOpenBluetoothConfig
@@ -81,7 +78,7 @@ fun ReportsAndSettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Kết nối Galaxy Watch",
+                            text = "Galaxy Watch",
                             color = colors.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -89,7 +86,7 @@ fun ReportsAndSettingsScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (isConnected) {
-                                "Đã kết nối: ${packet.connectedDeviceName ?: "Galaxy Watch 7"}"
+                                "Đã kết nối"
                             } else {
                                 "Chưa kết nối"
                             },
@@ -115,13 +112,13 @@ fun ReportsAndSettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OneUiPillButton(
-                    text = "QUẢN LÝ KẾT NỐI",
+                    text = if (isConnected) "Quản lý" else "Kết nối",
                     onClick = onOpenBluetoothConfig,
                     isPrimary = true,
                     modifier = Modifier.weight(1f)
                 )
                 OneUiPillButton(
-                    text = "ĐỒNG BỘ NGAY",
+                    text = "Đồng bộ",
                     onClick = onSyncNow,
                     isPrimary = false,
                     modifier = Modifier.weight(1f)
@@ -129,7 +126,7 @@ fun ReportsAndSettingsScreen(
             }
         }
 
-        // 3. Thẻ 2: THAY ĐỔI MÔ HÌNH AI (1D-CNN)
+        // 3. Mô hình AI
         OneUiCard(
             cornerRadius = 24.dp,
             onClick = onOpenModelManagement
@@ -159,27 +156,21 @@ fun ReportsAndSettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Đang dùng: ${packet.activeModelName}",
-                            color = colors.purple,
+                            text = packet.activeModelName,
+                            color = colors.textSecondary,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
+                Text(text = "›", color = colors.textMuted, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            OneUiPillButton(
-                text = "CHỌN & NẠP MÔ HÌNH AI",
-                onClick = onOpenModelManagement,
-                isPrimary = false
-            )
         }
 
-        // 4. Thẻ 3: QUẢN LÝ DỮ LIỆU LỊCH SỬ ĐO
+        // 4. Xóa lịch sử (hỏi lại trước khi xóa)
         OneUiCard(
-            cornerRadius = 24.dp
+            cornerRadius = 24.dp,
+            onClick = { showClearConfirmDialog = true }
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -199,7 +190,7 @@ fun ReportsAndSettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Dữ liệu & Lịch sử đo",
+                            text = "Xóa lịch sử đo",
                             color = colors.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -207,15 +198,10 @@ fun ReportsAndSettingsScreen(
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            OneUiPillButton(
-                text = "XÓA TOÀN BỘ LỊCH SỬ ĐO",
-                onClick = { showClearConfirmDialog = true },
-                isPrimary = false
-            )
         }
+
+        // 5. Hướng dẫn bật cảm biến, mặc định thu gọn
+        BioActiveSetupGuideCard()
 
         Spacer(modifier = Modifier.height(16.dp))
     }
@@ -225,14 +211,14 @@ fun ReportsAndSettingsScreen(
             onDismissRequest = { showClearConfirmDialog = false },
             title = {
                 Text(
-                    text = "Xác nhận xóa lịch sử?",
+                    text = "Xóa toàn bộ lịch sử đo?",
                     color = colors.textPrimary,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = "Toàn bộ dữ liệu các phiên đo ECG đã ghi nhận trên điện thoại sẽ bị xóa hoàn toàn. Hành động này không thể hoàn tác.",
+                    text = "Mọi phiên đo trên điện thoại sẽ bị xóa và không khôi phục được.",
                     color = colors.textSecondary,
                     fontSize = 13.sp,
                     lineHeight = 18.sp
@@ -286,14 +272,14 @@ fun BioActiveSetupGuideCard() {
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Kích hoạt cảm biến BioActive",
+                        text = "Bật cảm biến ECG",
                         color = colors.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Hướng dẫn Developer Mode trên Galaxy Watch 7",
+                        text = "Chỉ cần làm một lần trên đồng hồ",
                         color = colors.vitalCyan,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -317,21 +303,21 @@ fun BioActiveSetupGuideCard() {
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                GuideStepItem(number = "1", title = "Mở Cài đặt trên đồng hồ", desc = "Vào Cài đặt ➔ Ứng dụng.")
-                GuideStepItem(number = "2", title = "Tìm dịch vụ cảm biến", desc = "Chọn 'Samsung Health Sensor Service'.")
-                GuideStepItem(number = "3", title = "Mở khóa Developer Mode", desc = "Cuộn xuống mục 'Phiên bản' (Version) và chạm liên tục 10 lần.")
-                GuideStepItem(number = "4", title = "Cấp quyền cho ứng dụng", desc = "Bật Developer mode và chọn cấp quyền cho gói 'com.example.doan1'.")
+                GuideStepItem(number = "1", text = "Mở Cài đặt ➔ Ứng dụng")
+                GuideStepItem(number = "2", text = "Chọn Samsung Health Sensor Service")
+                GuideStepItem(number = "3", text = "Chạm 10 lần vào Phiên bản")
+                GuideStepItem(number = "4", text = "Bật Developer Mode")
             }
         }
     }
 }
 
 @Composable
-private fun GuideStepItem(number: String, title: String, desc: String) {
+private fun GuideStepItem(number: String, text: String) {
     val colors = OneUiTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
@@ -343,9 +329,6 @@ private fun GuideStepItem(number: String, title: String, desc: String) {
             Text(text = number, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(modifier = Modifier.width(10.dp))
-        Column {
-            Text(text = title, color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-            Text(text = desc, color = colors.textSecondary, fontSize = 11.5.sp, lineHeight = 15.sp)
-        }
+        Text(text = text, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }

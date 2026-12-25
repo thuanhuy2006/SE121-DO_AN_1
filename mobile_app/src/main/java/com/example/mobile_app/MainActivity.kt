@@ -97,6 +97,7 @@ fun MainAppContainer(
 
     val livePacket by receiver.livePacket.collectAsState()
     val sessionHistory by receiver.sessionHistory.collectAsState()
+    val isHistoryLoaded by receiver.isHistoryLoaded.collectAsState()
 
     val connectionState by receiver.connectionState.collectAsState()
     val isBluetoothOn by receiver.isBluetoothOn.collectAsState()
@@ -251,13 +252,15 @@ fun MainAppContainer(
                 when (page) {
                     0 -> {
                         LiveMonitorScreen(
-                            latestSession = sessionHistory.firstOrNull()
+                            latestSession = sessionHistory.firstOrNull(),
+                            isLoading = !isHistoryLoaded
                         )
                     }
 
                     1 -> {
                         HistoryAnalyticsScreen(
                             sessionHistory = sessionHistory,
+                            isLoading = !isHistoryLoaded,
                             initialInspectSessionId = pendingSessionId,
                             onInspectConsumed = onSessionDeepLinkConsumed
                         )

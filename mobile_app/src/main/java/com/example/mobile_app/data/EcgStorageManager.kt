@@ -28,6 +28,11 @@ class EcgStorageManager(private val filesDir: File) {
         private const val TAG = "EcgStorageManager"
         private const val SESSIONS_FILE = "ecg_sessions.json"
         private const val EVENTS_FILE = "arrhythmia_events.json"
+        /**
+         * Đủ chỗ cho 500 phiên có thể còn chờ trên đồng hồ (PendingSessionStore) cùng khoảng 100 phiên đang có. Đồng hồ xóa
+         * bản gốc ngay khi nhận ACK, nên giới hạn thấp hơn sẽ làm mất hẳn phiên cũ khi đồng bộ dồn.
+         */
+        const val MAX_SESSIONS = 600
         private val storageLock = Any()
         val sessionsChangedEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -153,15 +158,6 @@ class EcgStorageManager(private val filesDir: File) {
                 }
             }
 
-            val symptomsList = mutableListOf<String>()
-            val sympJson = json.optJSONArray("symptoms")
-            if (sympJson != null) {
-                for (i in 0 until sympJson.length()) {
-                    val s = sympJson.optString(i)
-                    if (s.isNotBlank()) symptomsList.add(s)
-                }
-            }
-
             return EcgSessionRecord(
                 id = sessionId,
                 timestamp = timestamp,
@@ -186,7 +182,6 @@ class EcgStorageManager(private val filesDir: File) {
                 sqiScore = json.optInt("sqiScore", 0),
                 isAfib = json.optBoolean("isAfib", false),
                 afibProbability = json.optDouble("afibProbability", 0.0).toFloat(),
-                symptoms = symptomsList,
                 activeModelId = activeModelId,
                 waveformSampleRateHz = json.optInt("waveformSampleRateHz", 180),
                 isWaveformInMillivolts = json.optString("waveformUnit") == WAVEFORM_UNIT_MV,
@@ -269,23 +264,14 @@ class EcgStorageManager(private val filesDir: File) {
         }
         val updated = (listOf(record) + existing)
             .sortedByDescending { it.timestamp }
-            .take(100)
+            .take(MAX_SESSIONS)
+        // Kho đầy và phiên này cũ hơn mọi phiên đang giữ: từ chối để đồng hồ giữ lại bản gốc, không ACK rồi bỏ mất
+        if (updated.none { it.id == record.id }) return UpsertResult(UpsertStatus.FAILED, existing)
         return if (writeSessionsLocked(updated)) {
             UpsertResult(UpsertStatus.INSERTED, updated)
         } else {
             UpsertResult(UpsertStatus.FAILED, existing)
         }
-    }
-
-    /**
-     * Cập nhật triệu chứng trên dữ liệu đọc mới nhất từ đĩa (không dùng bản sao trong RAM).
-     * Trả về danh sách sau cập nhật, hoặc null nếu không tìm thấy phiên / ghi thất bại.
-     */
-    fun updateSymptoms(sessionId: String, symptoms: List<String>): List<EcgSessionRecord>? = synchronized(storageLock) {
-        val existing = readSessionsLocked()
-        if (existing.none { it.id == sessionId }) return null
-        val updated = existing.map { if (it.id == sessionId) it.copy(symptoms = symptoms) else it }
-        return if (writeSessionsLocked(updated)) updated else null
     }
 
     /** Ghi đè toàn bộ danh sách. Trả về false nếu ghi thất bại (không được ACK khi false). */
@@ -295,7 +281,7 @@ class EcgStorageManager(private val filesDir: File) {
 
     private fun writeSessionsLocked(sessions: List<EcgSessionRecord>): Boolean {
         return try {
-            val capped = if (sessions.size > 100) sessions.take(100) else sessions
+            val capped = sessions.take(MAX_SESSIONS)
             val keepFileNames = HashSet<String>(capped.size)
             val jsonArray = JSONArray()
             capped.forEach { record ->
@@ -304,7 +290,6 @@ class EcgStorageManager(private val filesDir: File) {
                 if (record.fullWaveform.isNotEmpty()) {
                     keepFileNames.add(waveFileName)
                     // P2-6: waveform của một phiên không đổi sau khi lưu, chỉ ghi khi chưa có hoặc khác kích thước
-                    // (trước đây mỗi lần sửa triệu chứng là ghi lại cả 100 file)
                     if (!waveFile.exists() || waveFile.length() != record.fullWaveform.size * 4L) {
                         writeWaveformBinary(waveFile, record.fullWaveform)
                     }
@@ -405,11 +390,7 @@ class EcgStorageManager(private val filesDir: File) {
         if (bytes.size < 4 || bytes.size % 4 != 0) return emptyList()
         val count = bytes.size / 4
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        val result = ArrayList<Float>(count)
-        for (i in 0 until count) {
-            result.add(buffer.getFloat())
-        }
-        return result
+        return FloatArray(count) { buffer.getFloat() }.asList()
     }
 
     // ==========================================
@@ -458,9 +439,6 @@ class EcgStorageManager(private val filesDir: File) {
         obj.put("waveformSampleRateHz", record.waveformSampleRateHz)
         if (record.isWaveformInMillivolts) obj.put("waveformUnit", WAVEFORM_UNIT_MV)
         obj.put("afibValid", record.afibValid)
-        val sympArray = JSONArray()
-        record.symptoms.forEach { sympArray.put(it) }
-        obj.put("symptoms", sympArray)
 
         val abnormalArray = JSONArray()
         record.abnormalBeats.forEach { beat ->
@@ -545,17 +523,6 @@ class EcgStorageManager(private val filesDir: File) {
             resultSummary = obj.optString("summary", ""),
             resultAdvice = obj.optString("advice", ""),
             noise = readNoise(obj),
-            symptoms = run {
-                val list = mutableListOf<String>()
-                val arr = obj.optJSONArray("symptoms")
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val s = arr.optString(i)
-                        if (s.isNotBlank()) list.add(s)
-                    }
-                }
-                list
-            },
             fullWaveform = run {
                 val binFile = waveformFileFor(sessionId)
                 val binWave = try {
@@ -582,13 +549,10 @@ class EcgStorageManager(private val filesDir: File) {
                 if (arr != null) {
                     for (i in 0 until arr.length()) {
                         val bObj = arr.optJSONObject(i) ?: continue
-                        val snippetList = mutableListOf<Float>()
                         val sArr = bObj.optJSONArray("beatSnippet")
-                        if (sArr != null) {
-                            for (j in 0 until sArr.length()) {
-                                snippetList.add(sArr.optDouble(j, 0.0).toFloat())
-                            }
-                        }
+                        val snippetList = FloatArray(sArr?.length() ?: 0) { j ->
+                            sArr!!.optDouble(j, 0.0).toFloat()
+                        }.asList()
                         list.add(
                             AbnormalBeatMarker(
                                 peakSampleIndex = bObj.optInt("peakIndex", bObj.optInt("peakSampleIndex", 0)),

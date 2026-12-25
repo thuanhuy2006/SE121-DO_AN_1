@@ -45,12 +45,33 @@ class EcgStorageManagerTest {
         )
     }
 
+    // --- Phiên cũ còn chờ trên đồng hồ: điện thoại báo INSERTED là đồng hồ xóa bản gốc ---
+
+    private fun smallRecord(i: Int) = record("session_$i", i * 60_000L).copy(fullWaveform = emptyList())
+
     @Test
-    fun editedSymptomsArePersisted() {
+    fun olderSessionFromTheWatchIsKeptWhenThePhoneAlreadyHasAHundredNewerOnes() {
         val storage = EcgStorageManager(folder.root)
-        storage.upsertSession(record("session_1", 1_000_000L))
-        storage.updateSymptoms("session_1", listOf("Hồi hộp"))
-        assertEquals(listOf("Hồi hộp"), EcgStorageManager(folder.root).loadSessions().single().symptoms)
+        assertTrue(storage.saveSessions((200 downTo 101).map { smallRecord(it) }))
+
+        val result = storage.upsertSession(record("session_1", 60_000L))
+
+        assertEquals(EcgStorageManager.UpsertStatus.INSERTED, result.status)
+        val loaded = EcgStorageManager(folder.root).loadSessions()
+        assertEquals(101, loaded.size)
+        assertEquals(record("session_1", 60_000L).fullWaveform, loaded.last().fullWaveform)
+    }
+
+    @Test
+    fun sessionThatDoesNotFitIsRefusedInsteadOfReportedAsStored() {
+        val storage = EcgStorageManager(folder.root)
+        assertTrue(storage.saveSessions((3000 downTo 1001).map { smallRecord(it) }))
+        val before = storage.loadSessions().map { it.id }
+
+        val result = storage.upsertSession(smallRecord(1))
+
+        assertEquals("Không giữ được thì không được ACK", EcgStorageManager.UpsertStatus.FAILED, result.status)
+        assertEquals(before, storage.loadSessions().map { it.id })
     }
 
     @Test
