@@ -3,6 +3,7 @@
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,8 +23,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mobile_app.R
 import com.example.mobile_app.data.EcgSessionRecord
 import com.example.mobile_app.data.summary
+import com.example.mobile_app.ui.components.AppIcon
 import com.example.mobile_app.ui.components.OneUiCard
 import com.example.mobile_app.ui.components.OneUiLargeHeader
 import com.example.mobile_app.ui.components.OneUiLoadingIndicator
@@ -32,41 +35,39 @@ import com.example.mobile_app.ui.components.SessionSummaryContent
 import com.example.mobile_app.ui.components.summaryToneColor
 import com.example.mobile_app.ui.theme.OneUiTheme
 
+/** Kết quả mới nhất và vài lần đo trước đó. @param sessions mới nhất đứng đầu */
 @Composable
 fun LiveMonitorScreen(
-    latestSession: EcgSessionRecord? = null,
-    isLoading: Boolean = false
+    sessions: List<EcgSessionRecord> = emptyList(),
+    isLoading: Boolean = false,
+    onOpenHistory: () -> Unit = {}
 ) {
-    val scrollState = rememberScrollState()
     var inspectingSession by remember { mutableStateOf<EcgSessionRecord?>(null) }
-    val colors = OneUiTheme.colors
+    val latestSession = sessions.firstOrNull()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
-            .verticalScroll(scrollState)
+            .background(OneUiTheme.colors.background)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Tiêu đề One UI tinh gọn
-        OneUiLargeHeader(
-            title = "Điện tâm đồ"
-        )
+        OneUiLargeHeader(title = "Điện tâm đồ")
 
-        // 1. Thẻ kết quả phiên đo gần nhất (Bao gồm dải sóng ECG 30s)
         if (latestSession != null) {
-            LatestSessionReportCard(
-                session = latestSession,
-                onInspect = { inspectingSession = latestSession }
-            )
+            LatestSessionReportCard(session = latestSession, onInspect = { inspectingSession = latestSession })
+            val earlier = sessions.drop(1).take(3)
+            if (earlier.isNotEmpty()) {
+                RecentSessionsCard(sessions = earlier, onInspect = { inspectingSession = it }, onOpenHistory = onOpenHistory)
+            }
         } else if (isLoading) {
             OneUiLoadingIndicator()
         } else {
             EmptyLatestReportCard()
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(8.dp))
     }
 
     inspectingSession?.let { session ->
@@ -96,7 +97,7 @@ private fun LatestSessionReportCard(
             FullSessionEcgViewer(
                 session = session,
                 showDetails = false,
-                chartHeight = 220.dp
+                chartHeight = 150.dp
             )
         } else if (session.activeModelId != "quick_heart_rate" && session.sampleWaveformSnippet.size >= 10) {
             Spacer(modifier = Modifier.height(14.dp))
@@ -113,6 +114,37 @@ private fun LatestSessionReportCard(
 }
 
 @Composable
+private fun RecentSessionsCard(
+    sessions: List<EcgSessionRecord>,
+    onInspect: (EcgSessionRecord) -> Unit,
+    onOpenHistory: () -> Unit
+) {
+    val colors = OneUiTheme.colors
+    OneUiCard(cornerRadius = 24.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = "Gần đây", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = "Tất cả",
+                color = colors.ecgCoral,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onOpenHistory() }
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            )
+        }
+        sessions.forEach { session ->
+            SessionRow(session = session, modifier = Modifier.clickable { onInspect(session) }.padding(vertical = 10.dp))
+        }
+    }
+}
+
+@Composable
 private fun SampleWaveformBox(
     session: EcgSessionRecord,
     accentColor: Color
@@ -121,7 +153,7 @@ private fun SampleWaveformBox(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(200.dp)
+            .height(150.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(colors.ecgPaperBg)
             .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
@@ -180,7 +212,7 @@ private fun EmptyLatestReportCard() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(text = "⌚", fontSize = 36.sp)
+        AppIcon(R.drawable.ic_watch, colors.ecgCoral, size = 40.dp)
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = "Chưa có kết quả đo",

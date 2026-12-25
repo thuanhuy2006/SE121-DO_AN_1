@@ -7,6 +7,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
@@ -22,6 +24,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.example.doan1.presentation.theme.VitalCyan
@@ -75,7 +78,7 @@ private val NailColor = Color(0xFFFFDCCB)
 private val WristColor = Color(0xFF7D5848)
 private val CaseColor = Color(0xFF46536B)
 private val StrapColor = Color(0xFF232C3D)
-private val TraceColor = Color(0xFFFA5A32)
+private val TraceColor = EcgCoral
 
 @Composable
 fun rememberFingerGuideProgress(): State<Float> =
@@ -114,6 +117,29 @@ fun FingerGuideAnimation(progress: State<Float>, modifier: Modifier = Modifier, 
             drawFinger(center, radius, frame)
         }
         drawTrace(center, radius, frame.trace, wave, drawnWave, measure)
+    }
+}
+
+/** Đồng hồ hạ xuống cổ tay rồi nằm yên: dùng khi dừng đo vì chưa đeo hoặc đeo lỏng. Cùng kiểu vẽ với [FingerGuideAnimation]. */
+@Composable
+fun WearWatchAnimation(progress: State<Float>, modifier: Modifier = Modifier, isFlipped: Boolean = false) {
+    val palm = remember { Path() }
+    val toHand = if (isFlipped) -1f else 1f
+    fun DrawScope.watchRadius() = size.minDimension * 0.29f
+    fun DrawScope.watchCenter() = Offset(size.width / 2f - toHand * 0.62f * watchRadius(), size.height * 0.5f)
+    Box(modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxSize()) { drawWrist(watchCenter(), watchRadius(), toHand, palm) }
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val frame = FingerGuideTimeline.at(progress.value)
+                    alpha = frame.alpha
+                    translationY = -(1f - frame.approach) * size.minDimension * 0.35f
+                }
+        ) {
+            rotate(if (isFlipped) 180f else 0f, watchCenter()) { drawWatchBody(watchCenter(), watchRadius()) }
+        }
     }
 }
 

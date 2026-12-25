@@ -155,7 +155,7 @@ class WatchDisplayRulesTest {
         )
         assertEquals("Nghi rung nhĩ", afib.conclusion)
         assertEquals(ResultTone.ALERT, afib.tone)
-        assertEquals("Kết luận đã nói rung nhĩ thì không lặp lại", listOf("Nhịp thất"), afib.facts.map { it.label })
+        assertTrue("Không để ô màu xanh cạnh kết luận màu đỏ khi không có gì thêm để nói", afib.facts.isEmpty())
         assertEquals("Nên hỏi bác sĩ", afib.note)
 
         val pvc = WatchDisplayRules.resultView(
@@ -165,6 +165,14 @@ class WatchDisplayRulesTest {
         assertEquals("Ngoại tâm thu thất", pvc.conclusion)
         assertEquals(ResultFact("Nhịp thất", "4", ResultTone.ALERT), pvc.facts.last())
         assertEquals("Nên hỏi bác sĩ", pvc.note)
+    }
+
+    @Test
+    fun ventricularBeatsStayVisibleNextToSuspectedAfib() {
+        val view = WatchDisplayRules.resultView(
+            normal.copy(aamiClass = "AF", label = "Nghi ngờ Rung nhĩ", isNormal = false), finished.copy(classCounts = listOf(30, 0, 3, 0, 0))
+        )
+        assertEquals(listOf(ResultFact("Nhịp thất", "3", ResultTone.CAUTION)), view.facts)
     }
 
     @Test
@@ -214,6 +222,33 @@ class WatchDisplayRulesTest {
         assertTrue(view.facts.isEmpty())
         assertEquals("Nhịp tim chậm", WatchDisplayRules.resultView(normal, quick.copy(bpm = 55)).conclusion)
         assertEquals("Nhịp tim nhanh", WatchDisplayRules.resultView(normal, quick.copy(bpm = 110)).conclusion)
+    }
+
+    @Test
+    fun quickModeSaysItIsLookingForThePulse() {
+        // Cảm biến quang cần khoảng 10 giây mới có nhịp đầu tiên; màn hình chỉ có "--" từng bị tưởng là treo
+        val waiting = HeartRateData(activeModelId = "quick_heart_rate", isSessionActive = true, isEcgLeadContact = true)
+        assertEquals("Đang tìm mạch", WatchDisplayRules.measurePrompt(waiting).text)
+        assertEquals("", WatchDisplayRules.measurePrompt(waiting.copy(bpm = 70)).text)
+        assertEquals("Màn hình đầu chỉ có nút đo", "", WatchDisplayRules.measurePrompt(waiting.copy(isSessionActive = false)).text)
+    }
+
+    @Test
+    fun unsavedSessionIsReportedWithoutHidingTheAdvice() {
+        assertEquals("", WatchDisplayRules.resultView(normal, finished).warning)
+        assertEquals("Chưa lưu được", WatchDisplayRules.resultView(normal, finished.copy(isSaveFailed = true)).warning)
+        val pvc = normal.copy(aamiClass = "V", label = "Ngoại tâm thu thất", isNormal = false)
+        val view = WatchDisplayRules.resultView(pvc, finished.copy(isSaveFailed = true))
+        assertEquals("Chưa lưu được", view.warning)
+        assertEquals("Nên hỏi bác sĩ", view.note)
+        val quick = finished.copy(activeModelId = "quick_heart_rate", isSaveFailed = true)
+        assertEquals("Chưa lưu được", WatchDisplayRules.resultView(normal, quick).warning)
+    }
+
+    @Test
+    fun saveFailureDoesNotCarryOverToTheNextSession() {
+        val failed = finished.copy(isSaveFailed = true)
+        assertFalse(MeasurementSessionRules.started(failed, isBioActiveConnected = true).isSaveFailed)
     }
 
     // ---- Hoạt hình ngón tay ----

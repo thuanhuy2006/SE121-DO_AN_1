@@ -70,7 +70,8 @@ object MeasurementSessionRules {
         afibResult = null,
         classCounts = listOf(0, 0, 0, 0, 0),
         sampleBeat = emptyList(),
-        syncStatusMessage = ""
+        syncStatusMessage = "",
+        isSaveFailed = false
     )
 
     const val SETTLING_MESSAGE = "Đang ổn định tín hiệu…"
@@ -176,7 +177,8 @@ object MeasurementSessionRules {
         afibResult = null,
         classCounts = listOf(0, 0, 0, 0, 0),
         sampleBeat = emptyList(),
-        syncStatusMessage = ""
+        syncStatusMessage = "",
+        isSaveFailed = false
     )
 
     /**
@@ -217,9 +219,23 @@ object MeasurementSessionRules {
     /**
      * Giữ sáng màn hình khi đang đo, có tiếp xúc hoặc chờ chạm phím (tối đa khoảng [ARM_TIMEOUT_MS]); còn lại thì nhả để đỡ
      * nóng máy và tốn pin. Màn hình tắt lúc chờ chạm phím sẽ ngắt cảm biến và bắt người đo bấm lại.
+     * Chế độ đo nhanh luôn đặt isEcgLeadContact = true (không cần chạm phím), nên ở đó chỉ tính lúc đang đo.
      */
     fun keepsScreenOn(state: HeartRateData): Boolean =
-        state.isSessionActive || state.isEcgLeadContact || state.isArmed
+        state.isSessionActive || state.isArmed || (state.isEcgLeadContact && state.activeModelId != "quick_heart_rate")
+
+    const val MODEL_BUSY_MESSAGE = "Đồng hồ đang đo. Hãy đổi mô hình sau khi đo xong."
+
+    /**
+     * Có tiếp xúc ECG thì điện cực sau lưng đang chạm da, cảm biến đeo tay báo "đã tháo" là báo nhầm.
+     * Chế độ đo nhanh luôn đặt isEcgLeadContact = true chứ không đo tiếp xúc, nên ở đó phải tin cảm biến đeo tay.
+     */
+    fun ignoresOffBody(state: HeartRateData): Boolean =
+        state.isEcgLeadContact && state.activeModelId != "quick_heart_rate"
+
+    /** Đang đo hoặc đang phân tích thì không đổi model: phiên sẽ mất, hoặc bị phân loại bằng hai model khác nhau */
+    fun mayChangeModel(state: HeartRateData): Boolean =
+        !state.isSessionActive && (state.sessionElapsedSeconds == 0 || state.isSessionCompleted || state.isPoorFitOrFlatline)
 
     fun resumeAction(state: HeartRateData, isCharging: Boolean): ResumeAction = when {
         isCharging || state.isSessionCompleted -> ResumeAction.NONE

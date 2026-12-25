@@ -1,8 +1,12 @@
 ﻿package com.example.mobile_app.ui.screens
 
+import com.example.mobile_app.R
+import com.example.mobile_app.data.measuredAtText
+import com.example.mobile_app.ui.components.AppIcon
 import com.example.mobile_app.ui.components.OneUiLargeHeader
 import com.example.mobile_app.ui.components.OneUiLoadingIndicator
 import com.example.mobile_app.ui.components.summaryToneColor
+import com.example.mobile_app.ui.theme.OnCoral
 import com.example.mobile_app.ui.theme.OneUiTheme
 
 import androidx.compose.foundation.Canvas
@@ -135,7 +139,7 @@ fun HistoryAnalyticsScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = "⌚", fontSize = 34.sp)
+                        AppIcon(R.drawable.ic_watch, colors.textMuted, size = 36.dp)
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "Chưa có phiên đo",
@@ -265,6 +269,12 @@ private fun BpmHistoryTrendCard(
                 }
             }
         }
+
+        // Lần đo đầu và cuối của biểu đồ, để biết các số trên thuộc khoảng thời gian nào
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(text = sessions.first().measuredAtText(), color = colors.textMuted, fontSize = 11.sp)
+            Text(text = sessions.last().measuredAtText(), color = colors.textMuted, fontSize = 11.sp)
+        }
     }
 }
 
@@ -287,7 +297,7 @@ private fun FilterChipItem(
     ) {
         Text(
             text = label,
-            color = if (selected) Color.White else colors.textSecondary,
+            color = if (selected) OnCoral else colors.textSecondary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -297,24 +307,27 @@ private fun FilterChipItem(
 }
 
 @Composable
-fun SessionHistoryCardItem(
-    session: EcgSessionRecord,
-    onClick: () -> Unit
-) {
+private fun SessionHistoryCardItem(session: EcgSessionRecord, onClick: () -> Unit) {
     val colors = OneUiTheme.colors
-    val summary = session.summary()
-    val toneColor = summaryToneColor(summary.tone)
-
-    Row(
+    SessionRow(
+        session = session,
         modifier = Modifier
-            .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(colors.cardBg)
             .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    )
+}
+
+/** Một phiên trong danh sách: màu mức độ, kết luận, lúc đo và nhịp tim. Dùng chung cho lịch sử và trang chủ. */
+@Composable
+internal fun SessionRow(session: EcgSessionRecord, modifier: Modifier = Modifier) {
+    val colors = OneUiTheme.colors
+    val summary = session.summary()
+    val toneColor = summaryToneColor(summary.tone)
+
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
                 .size(10.dp)
@@ -333,8 +346,7 @@ fun SessionHistoryCardItem(
             )
             // Chỉ nêu điều đáng chú ý nhất; các điều còn lại nằm trong chi tiết
             Text(
-                text = listOfNotNull("${session.timeFormatted.take(5)} • ${session.dateFormatted}", summary.highlights.firstOrNull())
-                    .joinToString("\n"),
+                text = listOfNotNull(session.measuredAtText(), summary.highlights.firstOrNull()).joinToString("\n"),
                 color = colors.textMuted,
                 fontSize = 12.sp,
                 lineHeight = 17.sp
@@ -345,6 +357,6 @@ fun SessionHistoryCardItem(
             Text(text = "$bpm", color = colors.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Text(text = "›", color = colors.textMuted, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        AppIcon(R.drawable.ic_chevron_right, colors.textMuted, size = 18.dp)
     }
 }

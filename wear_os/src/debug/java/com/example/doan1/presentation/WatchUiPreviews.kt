@@ -55,6 +55,8 @@ private fun Result(result: EcgClassificationResult, state: HeartRateData = finis
 @Preview(device = WATCH) @Composable fun RecordingPreview() = Measuring(recording)
 @Preview(device = WATCH) @Composable fun NoisyPreview() = Measuring(recording.copy(signalHint = "Giữ yên ngón tay"))
 @Preview(device = WATCH) @Composable fun QuickPreview() = Measuring(recording.copy(activeModelId = "quick_heart_rate", sessionElapsedSeconds = 2))
+@Preview(device = WATCH) @Composable fun QuickSearchingPreview() =
+    Measuring(recording.copy(activeModelId = "quick_heart_rate", sessionElapsedSeconds = 0, bpm = 0))
 @Preview(device = WATCH) @Composable fun AnalysingPreview() = Measuring(HeartRateData(sessionElapsedSeconds = 30))
 
 @Preview(device = WATCH) @Composable fun NormalResultPreview() = Result(EcgClassificationResult())
@@ -66,6 +68,10 @@ private fun Result(result: EcgClassificationResult, state: HeartRateData = finis
 )
 @Preview(device = WATCH) @Composable fun PoorResultPreview() = Result(
     EcgClassificationResult(aamiClass = "I", isNormal = false, isPoorSignal = true, shortTip = "Giữ yên ngón tay")
+)
+@Preview(device = WATCH) @Composable fun UnsavedResultPreview() = Result(
+    EcgClassificationResult(aamiClass = "V", isNormal = false),
+    finished.copy(classCounts = listOf(30, 0, 4, 0, 0), isSaveFailed = true)
 )
 
 @Preview(device = WATCH) @Composable fun LeadOffNoticePreview() =

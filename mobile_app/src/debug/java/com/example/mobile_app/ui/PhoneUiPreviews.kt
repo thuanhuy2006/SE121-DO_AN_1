@@ -8,6 +8,7 @@ import com.example.mobile_app.data.ConnectionState
 import com.example.mobile_app.data.EcgSessionRecord
 import com.example.mobile_app.data.LiveEcgPacket
 import com.example.mobile_app.data.ModelTransferState
+import com.example.mobile_app.ui.screens.AdvancedCard
 import com.example.mobile_app.ui.screens.BeatInspectorScreen
 import com.example.mobile_app.ui.screens.DevicePairingSheet
 import com.example.mobile_app.ui.screens.HistoryAnalyticsScreen
@@ -49,9 +50,9 @@ private val poor = normal.copy(
 private val afib = normal.copy(id = "d", avgBpm = 108, aamiClass = "AF", isAfib = true, isNormal = false, afibProbability = 0.91f)
 private val quick = normal.copy(id = "e", activeModelId = "quick_heart_rate", aamiClass = "HR", avgBpm = 66, fullWaveform = emptyList())
 
-@Preview @Composable fun HomePreview() = DoAn1Theme { LiveMonitorScreen(normal) }
-@Preview @Composable fun HomePoorPreview() = DoAn1Theme { LiveMonitorScreen(poor) }
-@Preview @Composable fun HomeEmptyPreview() = DoAn1Theme { LiveMonitorScreen(null) }
+@Preview @Composable fun HomePreview() = DoAn1Theme { LiveMonitorScreen(listOf(normal, ventricular, poor, afib)) }
+@Preview @Composable fun HomePoorPreview() = DoAn1Theme { LiveMonitorScreen(listOf(poor, normal)) }
+@Preview @Composable fun HomeEmptyPreview() = DoAn1Theme { LiveMonitorScreen() }
 @Preview @Composable fun HistoryPreview() = DoAn1Theme { HistoryAnalyticsScreen(listOf(normal, ventricular, poor, afib, quick)) }
 @Preview @Composable fun ReportNormalPreview() = DoAn1Theme { BeatInspectorScreen(normal, onDismiss = {}) }
 @Preview @Composable fun ReportAlertPreview() = DoAn1Theme { BeatInspectorScreen(ventricular, onDismiss = {}) }
@@ -61,11 +62,18 @@ private val quick = normal.copy(id = "e", activeModelId = "quick_heart_rate", aa
         onOpenModelManagement = {}, onSyncNow = {}, onClearSessionHistory = {}
     )
 }
+@Preview @Composable fun AdvancedPreview() = DoAn1Theme {
+    AdvancedCard(
+        isConnected = true, activeModelName = "ECG 1D-CNN", connectionLogs = emptyList(), onOpenModelManagement = {}, onSendPingTest = {},
+        startsExpanded = true
+    )
+}
+@Preview @Composable fun HomeLightPreview() = DoAn1Theme(darkTheme = false) { LiveMonitorScreen(listOf(normal, ventricular, poor, afib)) }
 @Preview @Composable fun PairingPreview() = DoAn1Theme {
     DevicePairingSheet(
         isOpen = true, onDismiss = {}, isBluetoothOn = true, connectionState = ConnectionState.CONNECTED,
-        discoveredDevices = listOf(DiscoveredWatchDevice(id = "1", name = "Galaxy Watch7", isConnected = true)), connectionLogs = emptyList(),
-        onToggleBluetooth = {}, onScanDevices = {}, onConnectDevice = {}, onDisconnectDevice = {}, onSendPingTest = {}
+        discoveredDevices = listOf(DiscoveredWatchDevice(id = "1", name = "Galaxy Watch7", isConnected = true)),
+        onToggleBluetooth = {}, onScanDevices = {}, onConnectDevice = {}, onDisconnectDevice = {}
     )
 }
 @Preview @Composable fun ModelPreview() = DoAn1Theme {

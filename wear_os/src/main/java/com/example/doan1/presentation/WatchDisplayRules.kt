@@ -24,7 +24,9 @@ data class ResultView(
     /** Tối đa hai ô; rỗng khi phiên không có kết luận */
     val facts: List<ResultFact> = emptyList(),
     /** Một việc nên làm tiếp; rỗng khi không cần */
-    val note: String = ""
+    val note: String = "",
+    /** Lỗi của app cần báo, tách khỏi lời khuyên để không che mất lời khuyên; thường là rỗng */
+    val warning: String = ""
 )
 
 /**
@@ -40,7 +42,9 @@ object WatchDisplayRules {
             state.sessionElapsedSeconds > 0
 
     fun measurePrompt(state: HeartRateData): MeasurePrompt = when {
-        state.activeModelId == QUICK_HEART_RATE -> MeasurePrompt()
+        // Cảm biến quang cần khoảng 10 giây mới có nhịp đầu tiên: phải báo là đang chạy, không để người đo tưởng treo
+        state.activeModelId == QUICK_HEART_RATE ->
+            if (state.isSessionActive && state.bpm <= 0) MeasurePrompt("Đang tìm mạch") else MeasurePrompt()
         isAnalysing(state) -> MeasurePrompt("Đang phân tích")
         state.isArmed && !state.isSessionActive ->
             if (state.signalHint.isEmpty()) MeasurePrompt("Chạm giữ nút Home", showsFingerGuide = true)
@@ -57,7 +61,10 @@ object WatchDisplayRules {
     fun noticeShowsFinger(message: String): Boolean =
         message == MeasurementSessionRules.LEAD_OFF_ABORT_MESSAGE || message == MeasurementSessionRules.FLATLINE_ABORT_MESSAGE
 
-    fun resultView(result: EcgClassificationResult, state: HeartRateData): ResultView {
+    fun resultView(result: EcgClassificationResult, state: HeartRateData): ResultView =
+        conclusionView(result, state).copy(warning = if (state.isSaveFailed) "Chưa lưu được" else "")
+
+    private fun conclusionView(result: EcgClassificationResult, state: HeartRateData): ResultView {
         val bpmText = if (state.bpm > 0) "${state.bpm}" else "--"
         if (state.activeModelId == QUICK_HEART_RATE) {
             return when {
@@ -102,7 +109,8 @@ object WatchDisplayRules {
                         count > 0 -> ResultTone.CAUTION
                         else -> ResultTone.GOOD
                     }
-                    ResultFact("Nhịp thất", "$count", factTone)
+                    // Nghi rung nhĩ mà không có nhịp thất: ô "0" màu xanh chỉ gây rối cạnh kết luận màu đỏ
+                    if (isAfib && count == 0) null else ResultFact("Nhịp thất", "$count", factTone)
                 }
             ),
             // Độ tin cậy không hiện trên đồng hồ, chỉ gửi sang điện thoại

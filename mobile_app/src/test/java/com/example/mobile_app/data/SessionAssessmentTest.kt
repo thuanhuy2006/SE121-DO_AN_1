@@ -113,22 +113,32 @@ class SessionAssessmentTest {
 
     @Test
     fun displayRangeFitsTallRPeaks() {
-        assertTrue(displayHalfRangeMv(wave(1.8f), 120) >= 1.8f)
-        assertTrue("Sóng nhỏ phải được phóng to", displayHalfRangeMv(wave(0.3f), 120) <= 0.6f)
+        assertTrue(displayRangeMv(wave(1.8f), 120).high >= 1.8f)
+        val small = displayRangeMv(wave(0.3f), 120)
+        assertTrue("Sóng nhỏ phải được phóng to", small.high - small.low <= 0.9f)
+    }
+
+    @Test
+    fun displayRangeDoesNotLeaveHalfOfTheChartEmpty() {
+        val range = displayRangeMv(wave(1.2f), 120)
+        assertTrue("Sóng hướng lên thì phần dưới 0 mV chỉ cần một khoảng nhỏ", -range.low < 0.4f * range.high)
+        val flipped = displayRangeMv(wave(-1.2f), 120)
+        assertTrue(flipped.low <= -1.2f && flipped.high < -0.4f * flipped.low)
     }
 
     @Test
     fun displayRangeFitsASingleLargeVentricularBeat() {
         val wave = wave(0.6f)
         for (i in 1500..1515) wave[i] = -1.5f
-        assertTrue(displayHalfRangeMv(wave, 120) >= 1.5f)
+        val range = displayRangeMv(wave, 120)
+        assertTrue(range.low <= -1.5f && range.high >= 0.6f)
     }
 
     @Test
     fun displayRangeIsNotRuinedByOneContactSpike() {
         val wave = wave(0.4f)
         wave[10] = 2.5f
-        assertTrue("Một cú nhiễu không được làm cả dải sóng bị bẹp", displayHalfRangeMv(wave, 120) <= 1.4f)
+        assertTrue("Một cú nhiễu không được làm cả dải sóng bị bẹp", displayRangeMv(wave, 120).high <= 1.4f)
     }
 
     // --- Nhịp bất thường không kèm đoạn sóng ---

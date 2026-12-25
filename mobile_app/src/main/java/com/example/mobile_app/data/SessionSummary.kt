@@ -1,5 +1,10 @@
 package com.example.mobile_app.data
 
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
 enum class SummaryTone { GOOD, CAUTION, ALERT }
 
 /**
@@ -17,6 +22,20 @@ data class SessionSummary(
 )
 
 const val RESULT_DISCLAIMER = "Chỉ để tham khảo, không thay chẩn đoán của bác sĩ."
+
+/** Lúc đo, viết theo cách dễ nhận ra nhất: "Hôm nay, 19:34", "Hôm qua, 09:15", "22/12, 10:42" */
+fun EcgSessionRecord.measuredAtText(nowMs: Long = System.currentTimeMillis()): String {
+    val format = SimpleDateFormat("dd/MM/yyyy", Locale.US)
+    val today = format.format(Date(nowMs))
+    val yesterday = format.format(Calendar.getInstance().apply { timeInMillis = nowMs; add(Calendar.DAY_OF_YEAR, -1) }.time)
+    val day = when {
+        dateFormatted == today -> "Hôm nay"
+        dateFormatted == yesterday -> "Hôm qua"
+        dateFormatted.takeLast(4) == today.takeLast(4) -> dateFormatted.take(5)
+        else -> dateFormatted
+    }
+    return "$day, ${timeFormatted.take(5)}"
+}
 
 /** Số giây trong câu "Đã bỏ qua 8 giây sóng nhiễu…" mà đồng hồ ghi vào kết luận (SessionDecisionEngine) */
 private val SKIPPED_SECONDS = Regex("Đã bỏ qua (\\d+) giây")
@@ -51,7 +70,9 @@ fun EcgSessionRecord.summary(): SessionSummary {
             "$ventricularBeats nhịp thất".takeIf { ventricularBeats > 0 },
             // Chưa đánh giá không có nghĩa là không có rung nhĩ, nên phải nói ra
             "Chưa đánh giá được rung nhĩ".takeIf { afibAssessment() == AfibAssessment.NOT_ASSESSED },
-            SKIPPED_SECONDS.find(resultSummary)?.let { "${it.groupValues[1]} giây sóng nhiễu không được xét" }
+            // Kết quả bình thường và đủ tin cậy thì đoạn nhiễu đã bỏ không làm thay đổi điều gì
+            SKIPPED_SECONDS.find(resultSummary)?.takeIf { isLowConfidence || outcome() != SessionOutcome.NORMAL }
+                ?.let { "${it.groupValues[1]} giây sóng nhiễu không được xét" }
         )
     )
 }

@@ -7,4 +7,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- Trùng màu nền của app (OneUiBgLight / OneUiBgDark) để lúc mở không bị chớp -->
+    <color name="window_background">#F4F6F8</color>
 </resources>

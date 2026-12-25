@@ -173,7 +173,7 @@ class TfliteEcgClassifier(private val context: Context, private val defaultModel
             // Chế độ đo nhịp nhanh không dùng CNN: giữ nguyên interpreter và file model tùy biến
             synchronized(modelLock) {
                 activeModelId = "quick_heart_rate"
-                activeModelName = modelName.ifBlank { "Đo nhịp tim nhanh (PPG 5s)" }
+                activeModelName = modelName.ifBlank { "Đo nhịp tim nhanh" }
             }
             return true
         }

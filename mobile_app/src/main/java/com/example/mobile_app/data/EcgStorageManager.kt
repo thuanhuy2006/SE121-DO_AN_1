@@ -6,6 +6,7 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -215,6 +216,7 @@ class EcgStorageManager(private val filesDir: File) {
     private fun readSessionsLocked(): List<EcgSessionRecord> {
         val file = sessionsFile
         if (!file.exists()) return emptyList()
+        val startedAt = System.nanoTime()
 
         return try {
             val jsonStr = file.readText(StandardCharsets.UTF_8)
@@ -226,7 +228,7 @@ class EcgStorageManager(private val filesDir: File) {
                 if (isLegacySimulatedSession(obj)) continue
                 result.add(parseSessionRecord(obj))
             }
-            Log.d(TAG, "Đã nạp thành công ${result.size} phiên đo từ bộ nhớ nội bộ.")
+            Log.d(TAG, "Đã nạp thành công ${result.size} phiên đo từ bộ nhớ nội bộ trong ${(System.nanoTime() - startedAt) / 1_000_000} ms.")
             result
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi đọc danh sách phiên đo: ${e.message}", e)
@@ -243,6 +245,27 @@ class EcgStorageManager(private val filesDir: File) {
 
     fun loadSessions(): List<EcgSessionRecord> = synchronized(storageLock) {
         readSessionsLocked()
+    }
+
+    /**
+     * Chỉ đọc vài phiên mới nhất ở đầu file, để trang chủ hiện ngay mà không phải chờ đọc hết lịch sử (vài trăm phiên).
+     * File hỏng thì trả về những phiên đọc được; việc sao lưu file hỏng để [loadSessions] lo.
+     */
+    fun loadRecentSessions(limit: Int): List<EcgSessionRecord> = synchronized(storageLock) {
+        val recent = mutableListOf<EcgSessionRecord>()
+        if (!sessionsFile.exists()) return recent
+        try {
+            val reader = JSONTokener(sessionsFile.readText(StandardCharsets.UTF_8))
+            if (reader.nextClean() != '[') return recent
+            while (recent.size < limit) {
+                val session = reader.nextValue() as? JSONObject ?: break
+                if (!isLegacySimulatedSession(session)) recent.add(parseSessionRecord(session))
+                if (reader.nextClean() != ',') break
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Chưa đọc được các phiên gần nhất: ${e.message}")
+        }
+        recent
     }
 
     enum class UpsertStatus { INSERTED, DUPLICATE, FAILED }
@@ -388,9 +411,9 @@ class EcgStorageManager(private val filesDir: File) {
         if (!file.exists()) return emptyList()
         val bytes = file.readBytes()
         if (bytes.size < 4 || bytes.size % 4 != 0) return emptyList()
-        val count = bytes.size / 4
-        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        return FloatArray(count) { buffer.getFloat() }.asList()
+        val samples = FloatArray(bytes.size / 4)
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(samples)
+        return samples.asList()
     }
 
     // ==========================================

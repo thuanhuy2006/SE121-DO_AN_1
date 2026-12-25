@@ -47,15 +47,24 @@ private const val LEGACY_WAVEFORM_SPAN_MV = 0.90f
 fun EcgSessionRecord.waveformMillivolts(): List<Float> =
     if (isWaveformInMillivolts) fullWaveform else fullWaveform.map { (it - 0.5f) * LEGACY_WAVEFORM_SPAN_MV }
 
+/** Dải biên độ (mV) để vẽ, từ đáy lên đỉnh; luôn chứa đường 0 mV */
+data class DisplayRange(val low: Float, val high: Float)
+
 /**
- * Nửa dải biên độ (mV) để vẽ: đủ chứa đỉnh R cao và nhịp thất lớn gấp 4 lần nhịp thường,
- * nhưng không để một cú nhiễu chạm tay làm bẹp cả dải sóng.
+ * Đủ chứa đỉnh R cao và nhịp thất lớn gấp 4 lần nhịp thường, nhưng không để một cú nhiễu chạm tay làm bẹp cả dải sóng.
+ * Hai phía tính riêng, vì sóng thường chỉ hướng về một phía và chia đều sẽ để trống nửa đồ thị.
  */
-fun displayHalfRangeMv(millivolts: List<Float>, sampleRateHz: Int): Float {
-    if (millivolts.isEmpty()) return 0.5f
-    val perSecondMax = millivolts.chunked(sampleRateHz.coerceAtLeast(1)) { second -> second.maxOf { abs(it) } }.sorted()
-    val typical = perSecondMax[perSecondMax.size / 2]
-    return max(0.5f, min(perSecondMax.last(), 3.0f * typical) * 1.1f)
+fun displayRangeMv(millivolts: List<Float>, sampleRateHz: Int): DisplayRange {
+    if (millivolts.isEmpty()) return DisplayRange(-0.5f, 0.5f)
+    val seconds = millivolts.chunked(sampleRateHz.coerceAtLeast(1))
+    val largest = seconds.map { second -> second.maxOf { abs(it) } }.sorted()
+    val limit = 3.0f * largest[largest.size / 2]
+    fun extent(peak: Float) = max(0.2f, min(peak, limit) * 1.1f)
+    val high = extent(millivolts.max())
+    val low = extent(-millivolts.min())
+    // Phía ít sóng vẫn chừa một khoảng để đường nền không nằm sát mép
+    val margin = 0.25f * max(high, low)
+    return DisplayRange(low = -max(low, margin), high = max(high, margin))
 }
 
 /** Đoạn sóng của một nhịp, chuẩn hóa 0..1. Nhịp gửi không kèm đoạn sóng thì cắt từ dải sóng cả phiên. */

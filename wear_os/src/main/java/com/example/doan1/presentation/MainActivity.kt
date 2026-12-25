@@ -10,6 +10,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -39,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -47,7 +51,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,9 +66,11 @@ import androidx.core.content.ContextCompat
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
+import com.example.doan1.R
 import com.example.doan1.ml.EcgClassificationResult
 import com.example.doan1.presentation.theme.*
 import com.example.doan1.sensor.HeartRateSensorManager
@@ -272,7 +281,7 @@ fun SamsungDevModeGuideScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MedicalDarkBg),
+            .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -306,7 +315,7 @@ fun SamsungDevModeGuideScreen(
             Button(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = VitalCyan,
+                    containerColor = EcgCoral,
                     contentColor = Color.Black
                 ),
                 modifier = Modifier
@@ -325,91 +334,6 @@ fun SamsungDevModeGuideScreen(
     }
 }
 
-@Composable
-fun WatchFitIllustration(
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val skinColor = Color(0xFFFF9E79)
-        val watchBodyColor = Color(0xFF222630)
-        val watchStrapColor = Color(0xFF8E9AAF)
-        val arrowColor = Color(0xFF00E5FF)
-
-        // 1. Cẳng tay (từ mép trái đến trước cổ tay)
-        val armPath = Path().apply {
-            moveTo(0f, h * 0.22f)
-            lineTo(w * 0.72f, h * 0.32f)
-            lineTo(w * 0.72f, h * 0.78f)
-            lineTo(0f, h * 0.88f)
-            close()
-        }
-        drawPath(armPath, color = skinColor)
-
-        // 2. Bàn tay nắm nhẹ bên phải
-        val handX = w * 0.72f
-        val handW = w * 0.25f
-        drawRoundRect(
-            color = skinColor,
-            topLeft = Offset(handX, h * 0.28f),
-            size = Size(handW * 0.58f, h * 0.52f),
-            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-        )
-        // 4 ngón tay nằm ngang
-        for (i in 0 until 4) {
-            val fingerY = h * (0.30f + i * 0.125f)
-            drawRoundRect(
-                color = skinColor,
-                topLeft = Offset(handX + handW * 0.44f, fingerY),
-                size = Size(handW * 0.54f, h * 0.10f),
-                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-            )
-        }
-
-        // 3. Dây đeo đồng hồ (kéo dọc quanh cẳng tay)
-        val watchX = w * 0.50f
-        val strapW = w * 0.10f
-        drawRoundRect(
-            color = watchStrapColor,
-            topLeft = Offset(watchX - strapW / 2, h * 0.15f),
-            size = Size(strapW, h * 0.78f),
-            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-        )
-
-        // 4. Thân mặt đồng hồ tròn
-        val watchRadius = h * 0.28f
-        drawCircle(
-            color = watchBodyColor,
-            radius = watchRadius,
-            center = Offset(watchX, h * 0.52f)
-        )
-        drawCircle(
-            color = Color(0xFF5A667A),
-            radius = watchRadius,
-            center = Offset(watchX, h * 0.52f),
-            style = Stroke(width = 1.5.dp.toPx())
-        )
-
-        // 5. Mũi tên xanh Cyan chỉ hướng lùi lên cẳng tay (hướng sang trái)
-        val arrowStartX = watchX - watchRadius - 4.dp.toPx()
-        val arrowEndX = arrowStartX - w * 0.18f
-        val arrowY = h * 0.52f
-
-        val arrowPath = Path().apply {
-            moveTo(arrowStartX, arrowY - h * 0.08f)
-            lineTo(arrowEndX + h * 0.10f, arrowY - h * 0.08f)
-            lineTo(arrowEndX + h * 0.10f, arrowY - h * 0.16f)
-            lineTo(arrowEndX, arrowY)
-            lineTo(arrowEndX + h * 0.10f, arrowY + h * 0.16f)
-            lineTo(arrowEndX + h * 0.10f, arrowY + h * 0.08f)
-            lineTo(arrowStartX, arrowY + h * 0.08f)
-            close()
-        }
-        drawPath(arrowPath, color = arrowColor)
-    }
-}
-
 /** Báo đã dừng phiên: một hình cho biết cần sửa gì, một câu ngắn; tự về màn hình đo sau vài giây */
 @Composable
 fun FlatlineFitGuideScreen(
@@ -420,7 +344,7 @@ fun FlatlineFitGuideScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MedicalDarkBg),
+            .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -437,12 +361,13 @@ fun FlatlineFitGuideScreen(
                         .height(88.dp)
                 )
             } else {
-                WatchFitIllustration(
+                WearWatchAnimation(
+                    progress = rememberFingerGuideProgress(),
+                    isFlipped = isWatchFlipped(),
                     modifier = Modifier
-                        .fillMaxWidth(0.66f)
-                        .height(60.dp)
+                        .fillMaxWidth()
+                        .height(88.dp)
                 )
-                Spacer(modifier = Modifier.height(8.dp))
             }
 
             Text(
@@ -468,8 +393,8 @@ private fun OkButton(onClick: () -> Unit) {
     Button(
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFF3860F4),
-            contentColor = Color.White
+            containerColor = EcgCoral,
+            contentColor = Color.Black
         ),
         shape = RoundedCornerShape(18.dp),
         contentPadding = PaddingValues(0.dp),
@@ -507,18 +432,19 @@ fun SamsungEcgMeasuringScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MedicalDarkBg),
+            .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
         if (!isHome) MeasureProgressRing(progress)
 
         when {
             isHome -> StartButton(
-                text = if (isQuickBpmMode) "ĐO NHANH" else "ĐO ECG",
+                text = if (isQuickBpmMode) "Đo nhanh" else "Đo ECG",
                 isEnabled = !heartRateData.isCharging,
                 onClick = onStartMeasure
             )
             // Cảm biến quang chỉ trả về BPM, không có dạng sóng để vẽ
+            isQuickBpmMode && prompt.text.isNotEmpty() -> BeatingHeart()
             isQuickBpmMode -> BpmReading(bpm = heartRateData.bpm, color = EcgCoral, fontSize = 44.sp)
             prompt.showsFingerGuide -> {
                 val guideProgress = rememberFingerGuideProgress()
@@ -589,7 +515,8 @@ fun SamsungEcgMeasuringScreen(
     }
 }
 
-private val EcgCoral = Color(0xFFFA5A32) // Màu cam san hô đặc trưng của Samsung Health ECG
+/** Màu cam của sóng ECG, dùng chung cho mọi nút và logo */
+internal val EcgCoral = Color(0xFFFA5A32)
 
 /** Vòng tiến trình sát mép màn hình */
 @Composable
@@ -631,7 +558,7 @@ private fun StartButton(text: String, isEnabled: Boolean, onClick: () -> Unit) {
         onClick = onClick,
         enabled = isEnabled,
         colors = ButtonDefaults.buttonColors(
-            containerColor = VitalCyan,
+            containerColor = EcgCoral,
             contentColor = Color.Black,
             disabledContainerColor = Color(0xFF1E2638),
             disabledContentColor = TextMuted
@@ -646,14 +573,29 @@ private fun StartButton(text: String, isEnabled: Boolean, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = "♥ ",
-                color = if (isEnabled) EcgCoral else TextMuted,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Black
-            )
-            Text(text = text, fontSize = 16.sp, fontWeight = FontWeight.Black)
+            HeartIcon(color = if (isEnabled) Color.Black else TextMuted, size = 20.dp)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = text, fontSize = 17.sp, fontWeight = FontWeight.Black)
         }
+    }
+}
+
+@Composable
+private fun HeartIcon(color: Color, size: Dp) {
+    Icon(painter = painterResource(R.drawable.ic_heart), contentDescription = null, tint = color, modifier = Modifier.size(size))
+}
+
+/** Trái tim đập trong lúc cảm biến quang tìm mạch: chuyển động cho biết máy vẫn đang đo */
+@Composable
+private fun BeatingHeart() {
+    val beat = rememberInfiniteTransition(label = "beatingHeart").animateFloat(
+        initialValue = 0.8f,
+        targetValue = 1.1f,
+        animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
+        label = "beatingHeartScale"
+    )
+    Box(modifier = Modifier.graphicsLayer { scaleX = beat.value; scaleY = beat.value }) {
+        HeartIcon(color = EcgCoral, size = 64.dp)
     }
 }
 
@@ -661,8 +603,8 @@ private fun StartButton(text: String, isEnabled: Boolean, onClick: () -> Unit) {
 @Composable
 private fun BpmReading(bpm: Int, color: Color, fontSize: TextUnit, modifier: Modifier = Modifier) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(text = "♥", color = color, fontSize = fontSize * 0.6f)
-        Spacer(modifier = Modifier.width(5.dp))
+        HeartIcon(color = color, size = with(LocalDensity.current) { (fontSize * 0.62f).toDp() })
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = if (bpm > 0) "$bpm" else "--",
             color = Color.White,
@@ -685,6 +627,8 @@ fun EcgSessionResultScreen(
 ) {
     val view = WatchDisplayRules.resultView(result, heartRateData)
     val color = toneColor(view.tone)
+    // Thêm một dòng báo lỗi thì thu nhỏ số nhịp tim và khoảng cách, để nút OK không tràn khỏi màn hình tròn
+    val isCrowded = view.warning.isNotEmpty() && view.facts.isNotEmpty()
 
     Box(
         modifier = Modifier
@@ -714,7 +658,7 @@ fun EcgSessionResultScreen(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
             } else {
-                BpmReading(bpm = heartRateData.bpm, color = color, fontSize = 36.sp)
+                BpmReading(bpm = heartRateData.bpm, color = color, fontSize = if (isCrowded) 26.sp else 36.sp)
             }
 
             Text(
@@ -727,14 +671,14 @@ fun EcgSessionResultScreen(
             )
 
             if (view.facts.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(if (isCrowded) 2.dp else 5.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     view.facts.forEach { ResultFactTile(it) }
                 }
             }
 
             if (view.note.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(if (isCrowded) 1.dp else 4.dp))
                 Text(
                     text = view.note,
                     color = Color.White,
@@ -745,7 +689,19 @@ fun EcgSessionResultScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            if (view.warning.isNotEmpty()) {
+                if (!isCrowded) Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = view.warning,
+                    color = WarningOrange,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
+                )
+            }
+
+            Spacer(modifier = Modifier.height(if (view.facts.isEmpty()) 10.dp else if (isCrowded) 3.dp else 6.dp))
             OkButton(onClick = onDismiss)
         }
     }

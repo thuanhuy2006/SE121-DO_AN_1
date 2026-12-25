@@ -1,5 +1,8 @@
 package com.example.mobile_app.ui.screens
 
+import com.example.mobile_app.R
+import com.example.mobile_app.ui.components.AppIcon
+import com.example.mobile_app.ui.theme.OnCoral
 import com.example.mobile_app.ui.theme.OneUiTheme
 
 import androidx.compose.animation.AnimatedVisibility
@@ -101,10 +104,10 @@ fun ModelManagementSheet(
                     modifier = Modifier
                         .size(46.dp)
                         .clip(CircleShape)
-                        .background(colors.vitalCyanBg),
+                        .background(colors.ecgCoralBg),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(text = "🧠", fontSize = 22.sp)
+                    AppIcon(R.drawable.ic_model, colors.ecgCoral)
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
@@ -162,7 +165,7 @@ fun ModelManagementSheet(
                         Spacer(modifier = Modifier.height(10.dp))
                         OutlinedButton(
                             onClick = { onResetDefault() },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.vitalCyan),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.ecgCoral),
                             modifier = Modifier.height(34.dp)
                         ) {
                             Text("Về mặc định", fontSize = 11.sp)
@@ -184,7 +187,7 @@ fun ModelManagementSheet(
                             when (transferState) {
                                 is ModelTransferState.Success -> colors.successBg
                                 is ModelTransferState.Error -> colors.alertBg
-                                else -> colors.vitalCyanBg
+                                else -> colors.ecgCoralBg
                             }
                         )
                         .border(
@@ -192,7 +195,7 @@ fun ModelManagementSheet(
                             when (transferState) {
                                 is ModelTransferState.Success -> colors.success
                                 is ModelTransferState.Error -> colors.alert
-                                else -> colors.vitalCyan
+                                else -> colors.ecgCoral
                             },
                             RoundedCornerShape(16.dp)
                         )
@@ -205,7 +208,7 @@ fun ModelManagementSheet(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(20.dp),
                                         strokeWidth = 2.dp,
-                                        color = colors.vitalCyan
+                                        color = colors.ecgCoral
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
@@ -234,7 +237,7 @@ fun ModelManagementSheet(
                                             text = "${transferState.progressPercent}%",
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 13.sp,
-                                            color = colors.vitalCyan
+                                            color = colors.ecgCoral
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(8.dp))
@@ -244,7 +247,7 @@ fun ModelManagementSheet(
                                             .fillMaxWidth()
                                             .height(6.dp)
                                             .clip(RoundedCornerShape(3.dp)),
-                                        color = colors.vitalCyan,
+                                        color = colors.ecgCoral,
                                         trackColor = colors.cardBorder
                                     )
                                 }
@@ -262,7 +265,7 @@ fun ModelManagementSheet(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(20.dp),
                                             strokeWidth = 2.dp,
-                                            color = colors.vitalCyan
+                                            color = colors.ecgCoral
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
@@ -393,7 +396,7 @@ fun ModelManagementSheet(
                             Button(
                                 onClick = { confirmingModel = model },
                                 enabled = isConnected && !isTransferBusy,
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.vitalCyan),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.ecgCoral, contentColor = OnCoral),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(38.dp),
@@ -448,7 +451,7 @@ fun ModelManagementSheet(
                         confirmingModel = null
                         onDeployModel(m)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.vitalCyan)
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.ecgCoral, contentColor = OnCoral)
                 ) {
                     Text("Đồng ý", fontWeight = FontWeight.Bold)
                 }

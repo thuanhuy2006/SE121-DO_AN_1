@@ -307,4 +307,40 @@ class MeasurementSessionRulesTest {
         assertFalse(MeasurementSessionRules.finishesOnLiftOff(extending.copy(sessionElapsedSeconds = 15)))
         assertFalse(MeasurementSessionRules.finishesOnLiftOff(extending.copy(isSettling = true)))
     }
+
+    @Test
+    fun quickModeLetsTheScreenSleepUnlessMeasuring() {
+        // Chế độ đo nhanh luôn đặt isEcgLeadContact = true, nên màn hình chờ từng sáng mãi
+        val home = MeasurementSessionRules.listening(HeartRateData(activeModelId = "quick_heart_rate"), isQuick = true)
+        assertFalse(MeasurementSessionRules.keepsScreenOn(home))
+        assertTrue(MeasurementSessionRules.keepsScreenOn(home.copy(isSessionActive = true)))
+    }
+
+    @Test
+    fun quickModeNoticesTheWatchIsTakenOff() {
+        // isEcgLeadContact ở chế độ đo nhanh không phải tiếp xúc thật, nên không được dùng để bác cảm biến đeo tay
+        val quick = MeasurementSessionRules.listening(HeartRateData(activeModelId = "quick_heart_rate"), isQuick = true)
+        assertFalse(MeasurementSessionRules.ignoresOffBody(quick))
+        assertFalse(MeasurementSessionRules.ignoresOffBody(quick.copy(isSessionActive = true)))
+        assertTrue("Đang chạm phím đo ECG thì cảm biến đeo tay báo nhầm", MeasurementSessionRules.ignoresOffBody(running))
+        assertFalse(MeasurementSessionRules.ignoresOffBody(HeartRateData()))
+    }
+
+    @Test
+    fun modelCannotChangeWhileMeasuringOrAnalysing() {
+        val recording = HeartRateData(isSessionActive = true, sessionElapsedSeconds = 12)
+        assertFalse("Đổi giữa chừng sẽ mất phiên đang đo", MeasurementSessionRules.mayChangeModel(recording))
+        assertFalse(MeasurementSessionRules.mayChangeModel(recording.copy(activeModelId = "quick_heart_rate")))
+        assertFalse("Một phiên không được phân loại bằng hai model", MeasurementSessionRules.mayChangeModel(recording.copy(isSessionActive = false, sessionElapsedSeconds = 30)))
+    }
+
+    @Test
+    fun modelCanChangeWhenNothingIsBeingMeasured() {
+        assertTrue(MeasurementSessionRules.mayChangeModel(HeartRateData()))
+        assertTrue(MeasurementSessionRules.mayChangeModel(HeartRateData(isArmed = true)))
+        assertTrue(MeasurementSessionRules.mayChangeModel(HeartRateData(isCharging = true)))
+        assertTrue(MeasurementSessionRules.mayChangeModel(HeartRateData(isSessionCompleted = true, sessionElapsedSeconds = 30)))
+        // Đo nhanh xong mà không bắt được mạch: màn hình "Đeo chặt hơn" vẫn giữ số giây cũ
+        assertTrue(MeasurementSessionRules.mayChangeModel(HeartRateData(isPoorFitOrFlatline = true, sessionElapsedSeconds = 5)))
+    }
 }

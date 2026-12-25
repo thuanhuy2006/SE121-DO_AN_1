@@ -45,6 +45,31 @@ class EcgStorageManagerTest {
         )
     }
 
+    @Test
+    fun recentSessionsAreReadWithoutReadingTheWholeHistory() {
+        val storage = EcgStorageManager(folder.root)
+        for (i in 1..5) storage.upsertSession(record("session_$i", i * 60_000L))
+        // Cắt cụt phần cuối file: nếu phải đọc hết mới trả kết quả thì sẽ không đọc được gì
+        val file = java.io.File(folder.root, "ecg_sessions.json")
+        file.writeText(file.readText().dropLast(200))
+
+        val recent = storage.loadRecentSessions(2)
+
+        assertEquals(listOf("session_5", "session_4"), recent.map { it.id })
+        assertEquals(record("session_5", 1L).fullWaveform, recent.first().fullWaveform)
+        assertTrue("Không được đụng vào file lịch sử", file.exists())
+    }
+
+    @Test
+    fun recentSessionsOfAShortOrMissingHistory() {
+        val storage = EcgStorageManager(folder.root)
+        assertTrue(storage.loadRecentSessions(4).isEmpty())
+        storage.upsertSession(record("session_1", 60_000L))
+        assertEquals(listOf("session_1"), storage.loadRecentSessions(4).map { it.id })
+        storage.saveSessions(emptyList())
+        assertTrue(storage.loadRecentSessions(4).isEmpty())
+    }
+
     // --- Phiên cũ còn chờ trên đồng hồ: điện thoại báo INSERTED là đồng hồ xóa bản gốc ---
 
     private fun smallRecord(i: Int) = record("session_$i", i * 60_000L).copy(fullWaveform = emptyList())

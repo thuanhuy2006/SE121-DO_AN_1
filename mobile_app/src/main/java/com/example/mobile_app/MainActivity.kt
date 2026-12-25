@@ -1,8 +1,6 @@
 ﻿package com.example.mobile_app
 
-import com.example.mobile_app.ui.components.EcgPulseIcon
-import com.example.mobile_app.ui.components.HistoryChartIcon
-import com.example.mobile_app.ui.components.SettingsGearIcon
+import com.example.mobile_app.ui.components.AppIcon
 import com.example.mobile_app.ui.theme.OneUiTheme
 
 import android.bluetooth.BluetoothAdapter
@@ -163,14 +161,14 @@ fun MainAppContainer(
         return missing
     }
 
-    fun checkPermissionsAndScan() {
+    fun checkPermissionsAndScan(isUserRequest: Boolean = false) {
         val missing = getMissingPermissions()
         if (missing.isNotEmpty()) {
             requestPermissionsLauncher.launch(missing.toTypedArray())
             return
         }
         receiver.refreshBluetoothStatus()
-        receiver.scanDevices()
+        receiver.scanDevices(isUserRequest)
     }
 
     LaunchedEffect(Unit) {
@@ -252,14 +250,16 @@ fun MainAppContainer(
                 when (page) {
                     0 -> {
                         LiveMonitorScreen(
-                            latestSession = sessionHistory.firstOrNull(),
-                            isLoading = !isHistoryLoaded
+                            sessions = sessionHistory.take(WearableDataReceiver.RECENT_SESSIONS),
+                            isLoading = !isHistoryLoaded,
+                            onOpenHistory = { coroutineScope.launch { pagerState.animateScrollToPage(1) } }
                         )
                     }
 
                     1 -> {
                         HistoryAnalyticsScreen(
-                            sessionHistory = sessionHistory,
+                            // Lúc mới mở chỉ có vài phiên đầu: chờ đủ lịch sử để không đếm và vẽ thiếu
+                            sessionHistory = if (isHistoryLoaded) sessionHistory else emptyList(),
                             isLoading = !isHistoryLoaded,
                             initialInspectSessionId = pendingSessionId,
                             onInspectConsumed = onSessionDeepLinkConsumed
@@ -283,7 +283,9 @@ fun MainAppContainer(
                             },
                             onClearSessionHistory = {
                                 receiver.clearSessionHistory()
-                            }
+                            },
+                            connectionLogs = connectionLogs,
+                            onSendPingTest = { receiver.sendPingTest() }
                         )
                     }
                 }
@@ -296,12 +298,10 @@ fun MainAppContainer(
                 isBluetoothOn = isBluetoothOn,
                 connectionState = connectionState,
                 discoveredDevices = discoveredDevices,
-                connectionLogs = connectionLogs,
                 onToggleBluetooth = { handleToggleBluetooth() },
-                onScanDevices = { checkPermissionsAndScan() },
-                onConnectDevice = { device -> receiver.connectToDevice(device) },
-                onDisconnectDevice = { receiver.disconnectDevice() },
-                onSendPingTest = { receiver.sendPingTest() }
+                onScanDevices = { checkPermissionsAndScan(isUserRequest = true) },
+                onConnectDevice = { device -> receiver.connectToDevice(device, isUserRequest = true) },
+                onDisconnectDevice = { receiver.disconnectDevice() }
             )
 
             // BottomSheet quản lý kho mô hình & chuyển đổi mô hình AI sang Galaxy Watch 7
@@ -330,6 +330,7 @@ fun OneUiBottomNavBar(
 ) {
     val colors = OneUiTheme.colors
     val tabLabels = listOf("Điện tâm đồ", "Lịch sử", "Cài đặt")
+    val tabIcons = listOf(R.drawable.ic_pulse, R.drawable.ic_history, R.drawable.ic_settings)
 
     Box(
         modifier = Modifier
@@ -367,11 +368,7 @@ fun OneUiBottomNavBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    when (index) {
-                        0 -> EcgPulseIcon(color = itemColor)
-                        1 -> HistoryChartIcon(color = itemColor)
-                        else -> SettingsGearIcon(color = itemColor)
-                    }
+                    AppIcon(tabIcons[index], itemColor)
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = label,

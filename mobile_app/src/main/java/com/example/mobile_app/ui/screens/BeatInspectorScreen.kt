@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.mobile_app.R
 import com.example.mobile_app.data.AbnormalBeatMarker
 import com.example.mobile_app.data.AfibAssessment
 import com.example.mobile_app.data.EcgSessionRecord
@@ -50,6 +51,8 @@ import com.example.mobile_app.data.confidenceLevel
 import com.example.mobile_app.data.reportedAbnormalBeats
 import com.example.mobile_app.data.snippetFor
 import com.example.mobile_app.data.summary
+import com.example.mobile_app.ui.components.AppIcon
+import com.example.mobile_app.ui.components.ExpandIcon
 import com.example.mobile_app.ui.components.OneUiCard
 import com.example.mobile_app.ui.components.SessionSummaryContent
 import com.example.mobile_app.ui.components.summaryToneColor
@@ -93,14 +96,17 @@ private fun SessionReportContent(session: EcgSessionRecord, onDismiss: () -> Uni
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(text = "Kết quả đo", color = colors.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
-            Box(
+            Row(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(colors.cardSubtle)
                     .clickable { onDismiss() }
-                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "✕ Đóng", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                AppIcon(R.drawable.ic_close, colors.textPrimary, size = 16.dp)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = "Đóng", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -215,7 +221,7 @@ private fun TechnicalDetailsCard(session: EcgSessionRecord) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(text = "Chi tiết kỹ thuật", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(text = if (isExpanded) "▲" else "▼", color = colors.textMuted, fontSize = 12.sp)
+            ExpandIcon(isExpanded)
         }
         if (isExpanded) {
             Spacer(modifier = Modifier.height(8.dp))

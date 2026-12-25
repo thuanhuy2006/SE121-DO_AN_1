@@ -28,6 +28,13 @@ class WatchLinkRulesTest {
     }
 
     @Test
+    fun disconnectingLastsUntilTheUserConnectsAgain() {
+        assertTrue(WatchLinkRules.mayConnect(isDisconnectedByUser = false, isUserRequest = false))
+        assertFalse("App không được tự nối lại sau khi bấm Ngắt", WatchLinkRules.mayConnect(isDisconnectedByUser = true, isUserRequest = false))
+        assertTrue(WatchLinkRules.mayConnect(isDisconnectedByUser = true, isUserRequest = true))
+    }
+
+    @Test
     fun losingTheWatchAlsoClearsTheMeasurementInProgress() {
         val packet = LiveEcgPacket(
             isWatchConnected = true, connectedDeviceName = "Galaxy Watch 7", isMeasuring = true, isSessionActive = true,

@@ -3,6 +3,7 @@ package com.example.doan1.ml
 import android.content.Context
 import android.util.Base64
 import android.util.Log
+import com.example.doan1.sensor.MeasurementSessionRules
 import com.example.doan1.sync.WatchTransportBridge
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -18,6 +19,7 @@ class OtaModelManager(
     private val context: Context,
     private val classifier: TfliteEcgClassifier,
     private val transport: WatchTransportBridge,
+    private val mayChangeModel: () -> Boolean,
     private val stopActiveMeasurementIfRunning: () -> Unit,
     private val onTransferStatusUi: (String) -> Unit,
     private val onModelActivated: (modelId: String, modelName: String, fileName: String, clearPrefs: Boolean) -> Unit
@@ -60,6 +62,21 @@ class OtaModelManager(
         )
     }
 
+    /** Đang đo thì từ chối và báo lại điện thoại, thay vì lặng lẽ hủy phiên của người đo */
+    private fun refuseWhileMeasuring(modelId: String, modelName: String, fromNodeId: String?): Boolean {
+        if (mayChangeModel()) return false
+        Log.i(tag, "Từ chối đổi sang $modelName: đang có phiên đo")
+        transport.sendModelTransferStatus(
+            status = "ERROR",
+            progress = 0,
+            modelId = modelId,
+            modelName = modelName,
+            message = MeasurementSessionRules.MODEL_BUSY_MESSAGE,
+            targetNodeId = fromNodeId
+        )
+        return true
+    }
+
     fun handleModelSwitch(json: JSONObject, fromNodeId: String?) {
         synchronized(modelTransferLock) {
             val modelId = json.optString("modelId", "").take(64)
@@ -67,6 +84,7 @@ class OtaModelManager(
             val fileName = json.optString("fileName", "")
 
             Log.i(tag, "Yêu cầu chuyển đổi nhanh sang model: $modelName ($modelId, $fileName)")
+            if (refuseWhileMeasuring(modelId, modelName, fromNodeId)) return
 
             val switched = classifier.switchModel(modelId, modelName, fileName)
             if (switched) {
@@ -107,6 +125,7 @@ class OtaModelManager(
                 tempTotalChunks = requestedChunks
                 tempExpectedSha256 = json.optString("sha256", "").lowercase()
                 receivedChunks.clear()
+                if (refuseWhileMeasuring(tempModelId, tempModelName, fromNodeId)) return
 
                 stopActiveMeasurementIfRunning()
 
@@ -187,6 +206,10 @@ class OtaModelManager(
                 val modelId = json.optString("modelId", tempModelId).take(64)
                 val modelName = json.optString("modelName", tempModelName).take(80)
                 val expectedSha = json.optString("sha256", tempExpectedSha256).lowercase()
+                if (refuseWhileMeasuring(modelId, modelName, fromNodeId)) {
+                    receivedChunks.clear()
+                    return
+                }
 
                 if (tempTotalChunks <= 0 || receivedChunks.size != tempTotalChunks) {
                     throw IllegalStateException("Thiếu khối dữ liệu (${receivedChunks.size}/$tempTotalChunks khối)")
@@ -271,6 +294,7 @@ class OtaModelManager(
 
     fun handleModelResetDefault(fromNodeId: String?) {
         synchronized(modelTransferLock) {
+            if (refuseWhileMeasuring("ecg_1d_cnn", "ECG 1D-CNN (Mặc định)", fromNodeId)) return
             try {
                 if (!classifier.resetToDefaultAssetModel()) {
                     throw IllegalStateException("Không nạp được model mặc định trong assets, giữ nguyên model đang chạy")

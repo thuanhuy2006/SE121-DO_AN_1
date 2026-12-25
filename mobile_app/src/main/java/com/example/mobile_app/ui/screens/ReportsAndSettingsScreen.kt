@@ -1,6 +1,7 @@
 ﻿package com.example.mobile_app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -17,15 +18,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mobile_app.R
 import com.example.mobile_app.data.ConnectionState
 import com.example.mobile_app.data.LiveEcgPacket
+import com.example.mobile_app.ui.components.AppIcon
+import com.example.mobile_app.ui.components.ExpandIcon
 import com.example.mobile_app.ui.components.OneUiCard
 import com.example.mobile_app.ui.components.OneUiLargeHeader
 import com.example.mobile_app.ui.components.OneUiPillButton
+import com.example.mobile_app.ui.components.SettingRow
+import com.example.mobile_app.ui.theme.OnCoral
 import com.example.mobile_app.ui.theme.OneUiTheme
 
 @Composable
@@ -35,7 +40,9 @@ fun ReportsAndSettingsScreen(
     onOpenBluetoothConfig: () -> Unit,
     onOpenModelManagement: () -> Unit,
     onSyncNow: () -> Unit = {},
-    onClearSessionHistory: () -> Unit = {}
+    onClearSessionHistory: () -> Unit = {},
+    connectionLogs: List<String> = emptyList(),
+    onSendPingTest: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     val colors = OneUiTheme.colors
@@ -60,50 +67,12 @@ fun ReportsAndSettingsScreen(
             cornerRadius = 24.dp,
             onClick = onOpenBluetoothConfig
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(colors.cardSubtle),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "⌚", fontSize = 22.sp)
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Galaxy Watch",
-                            color = colors.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (isConnected) {
-                                "Đã kết nối"
-                            } else {
-                                "Chưa kết nối"
-                            },
-                            color = if (isConnected) colors.success else colors.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(if (isConnected) colors.success else colors.warning)
-                )
-            }
+            SettingRow(
+                icon = R.drawable.ic_watch,
+                title = "Galaxy Watch",
+                subtitle = if (isConnected) "Đã kết nối" else "Chưa kết nối",
+                subtitleColor = if (isConnected) colors.success else colors.textSecondary
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -126,82 +95,25 @@ fun ReportsAndSettingsScreen(
             }
         }
 
-        // 3. Mô hình AI
-        OneUiCard(
-            cornerRadius = 24.dp,
-            onClick = onOpenModelManagement
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(colors.purpleBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "🧠", fontSize = 22.sp)
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Mô hình AI",
-                            color = colors.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = packet.activeModelName,
-                            color = colors.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                Text(text = "›", color = colors.textMuted, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            }
-        }
+        // 3. Hướng dẫn bật cảm biến, mặc định thu gọn
+        BioActiveSetupGuideCard()
 
         // 4. Xóa lịch sử (hỏi lại trước khi xóa)
         OneUiCard(
             cornerRadius = 24.dp,
             onClick = { showClearConfirmDialog = true }
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(colors.alertBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "🗑️", fontSize = 22.sp)
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Xóa lịch sử đo",
-                            color = colors.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
+            SettingRow(icon = R.drawable.ic_delete, title = "Xóa lịch sử đo", iconColor = colors.alert, iconBackground = colors.alertBg)
         }
 
-        // 5. Hướng dẫn bật cảm biến, mặc định thu gọn
-        BioActiveSetupGuideCard()
+        // 5. Những mục hiếm khi cần, mặc định thu gọn
+        AdvancedCard(
+            isConnected = isConnected,
+            activeModelName = packet.activeModelName,
+            connectionLogs = connectionLogs,
+            onOpenModelManagement = onOpenModelManagement,
+            onSendPingTest = onSendPingTest
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
     }
@@ -246,7 +158,67 @@ fun ReportsAndSettingsScreen(
 }
 
 @Composable
-fun BioActiveSetupGuideCard() {
+internal fun AdvancedCard(
+    isConnected: Boolean,
+    activeModelName: String,
+    connectionLogs: List<String>,
+    onOpenModelManagement: () -> Unit,
+    onSendPingTest: () -> Unit,
+    startsExpanded: Boolean = false
+) {
+    var isExpanded by remember { mutableStateOf(startsExpanded) }
+    var showsLogs by remember { mutableStateOf(false) }
+    val colors = OneUiTheme.colors
+
+    OneUiCard(cornerRadius = 24.dp) {
+        SettingRow(
+            icon = R.drawable.ic_tune,
+            title = "Nâng cao",
+            modifier = Modifier.clickable { isExpanded = !isExpanded },
+            trailing = { ExpandIcon(isExpanded) }
+        )
+        if (isExpanded) {
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingRow(
+                icon = R.drawable.ic_model,
+                title = "Mô hình AI",
+                subtitle = activeModelName,
+                modifier = Modifier.clickable { onOpenModelManagement() }.padding(vertical = 8.dp),
+                trailing = { AppIcon(R.drawable.ic_chevron_right, colors.textMuted, size = 18.dp) }
+            )
+            SettingRow(
+                icon = R.drawable.ic_vibrate,
+                title = "Rung thử đồng hồ",
+                subtitle = if (isConnected) "" else "Cần kết nối đồng hồ",
+                iconColor = if (isConnected) colors.textPrimary else colors.textMuted,
+                modifier = Modifier.clickable(enabled = isConnected) { onSendPingTest() }.padding(vertical = 8.dp)
+            )
+            SettingRow(
+                icon = R.drawable.ic_log,
+                title = "Nhật ký kết nối",
+                modifier = Modifier.clickable { showsLogs = !showsLogs }.padding(vertical = 8.dp),
+                trailing = { ExpandIcon(showsLogs) }
+            )
+            if (showsLogs) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.cardSubtle)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    connectionLogs.take(10).ifEmpty { listOf("Chưa có nhật ký") }.forEach { log ->
+                        Text(text = log, fontSize = 11.sp, color = colors.textSecondary, lineHeight = 15.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BioActiveSetupGuideCard() {
     var isExpanded by remember { mutableStateOf(false) }
     val colors = OneUiTheme.colors
 
@@ -254,44 +226,12 @@ fun BioActiveSetupGuideCard() {
         cornerRadius = 24.dp,
         onClick = { isExpanded = !isExpanded }
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(colors.cardSubtle),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(text = "⚡", fontSize = 22.sp)
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = "Bật cảm biến ECG",
-                        color = colors.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Chỉ cần làm một lần trên đồng hồ",
-                        color = colors.vitalCyan,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-            Text(
-                text = if (isExpanded) "▲" else "▼",
-                color = colors.textSecondary,
-                fontSize = 12.sp
-            )
-        }
+        SettingRow(
+            icon = R.drawable.ic_pulse,
+            title = "Bật cảm biến ECG",
+            subtitle = "Chỉ cần làm một lần trên đồng hồ",
+            trailing = { ExpandIcon(isExpanded) }
+        )
 
         if (isExpanded) {
             Spacer(modifier = Modifier.height(14.dp))
@@ -323,10 +263,10 @@ private fun GuideStepItem(number: String, text: String) {
             modifier = Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .background(colors.vitalCyan),
+                .background(colors.ecgCoral),
             contentAlignment = Alignment.Center
         ) {
-            Text(text = number, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(text = number, color = OnCoral, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(modifier = Modifier.width(10.dp))
         Text(text = text, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

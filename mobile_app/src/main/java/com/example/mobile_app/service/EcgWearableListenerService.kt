@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.mobile_app.MainActivity
+import com.example.mobile_app.R
 import com.example.mobile_app.data.EcgSessionRecord
 import com.example.mobile_app.data.summary
 import com.example.mobile_app.data.EcgStorageManager
@@ -72,7 +73,8 @@ object EcgWearableListenerNotificationHelper {
             val summary = session.summary()
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_pulse)
+                .setColor(0xFFFA5A32.toInt())
                 .setContentTitle(if (session.activeModelId == "quick_heart_rate") "Kết quả đo nhịp tim" else "Kết quả đo ECG")
                 .setContentText(notificationText)
                 .setStyle(

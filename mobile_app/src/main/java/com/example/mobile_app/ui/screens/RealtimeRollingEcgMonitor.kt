@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.EcgSessionRecord
-import com.example.mobile_app.data.displayHalfRangeMv
+import com.example.mobile_app.data.displayRangeMv
 import com.example.mobile_app.data.waveformMillivolts
 import com.example.mobile_app.data.reportedAbnormalBeats
 import com.example.mobile_app.ui.components.OneUiCard
@@ -56,7 +56,7 @@ fun FullSessionEcgViewer(
     val abnormalBeats = session.reportedAbnormalBeats()
     val waveform = remember(session) { session.waveformMillivolts() }
     // Thang biên độ theo chính phiên đo: đỉnh R cao không bị cắt, sóng nhỏ vẫn nhìn rõ
-    val halfRangeMv = remember(session) { displayHalfRangeMv(waveform, sampleRateHz) }
+    val range = remember(session) { displayRangeMv(waveform, sampleRateHz) }
 
     val colors = OneUiTheme.colors
     val scrollState = rememberScrollState()
@@ -112,9 +112,10 @@ fun FullSessionEcgViewer(
                     }
                 }
                 // Đường ngang mỗi 0,5 mV tính từ đường cơ sở 0 mV
-                val yOf = { mv: Float -> h * (0.5f - 0.48f * (mv / halfRangeMv).coerceIn(-1f, 1f)) }
-                val gridSteps = (halfRangeMv / 0.5f).toInt()
-                for (step in -gridSteps..gridSteps) {
+                val yOf = { mv: Float ->
+                    h * (0.02f + 0.96f * (range.high - mv.coerceIn(range.low, range.high)) / (range.high - range.low))
+                }
+                for (step in (range.low / 0.5f).toInt()..(range.high / 0.5f).toInt()) {
                     val y = yOf(step * 0.5f)
                     drawLine(color = majorColor, start = Offset(0f, y), end = Offset(w, y), strokeWidth = if (step == 0) 1.2f else 0.9f)
                 }

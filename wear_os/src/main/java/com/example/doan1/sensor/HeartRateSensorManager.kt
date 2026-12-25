@@ -79,6 +79,8 @@ data class HeartRateData(
     val sampleBeat: List<Float> = emptyList(),
     val sqiScore: Int = 0,
     val syncStatusMessage: String = "",
+    /** Phiên vừa đo không ghi được vào bộ nhớ đồng hồ: phải báo, vì tắt app lúc này là mất phiên */
+    val isSaveFailed: Boolean = false,
     /** Lời nhắc khi 2 giây sóng gần nhất bị nhiễu (MeasurementSessionRules.signalHint); rỗng khi sóng ổn */
     val signalHint: String = "",
     /** Mức nhiễu gần nhất so với ngưỡng (SignalCheck.level): dưới 1 là sóng đủ rõ */
@@ -211,6 +213,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
             context = context,
             classifier = classifier,
             transport = transportBridge,
+            mayChangeModel = { MeasurementSessionRules.mayChangeModel(_heartRateData.value) },
             stopActiveMeasurementIfRunning = {
                 // OTA chạy trên thread nền: dừng cảm biến trên main thread như trước
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -616,7 +619,8 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 afibResult = null,
                 classCounts = listOf(0, 0, 0, 0, 0),
                 sampleBeat = emptyList(),
-                syncStatusMessage = ""
+                syncStatusMessage = "",
+                isSaveFailed = false
             )
         }
         resumeIdleListening()
@@ -654,7 +658,8 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 statusMessage = "Sẵn sàng đo ECG",
                 hrvResult = null,
                 afibResult = null,
-                syncStatusMessage = ""
+                syncStatusMessage = "",
+                isSaveFailed = false
             )
         }
         resumeIdleListening()
@@ -849,8 +854,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
             val offBodyValue = event.values.firstOrNull() ?: 1.0f
             // 0.0f = Tháo khỏi cổ tay (off-body), 1.0f = Đang đeo trên tay (on-body)
             val isOffWrist = (offBodyValue == 0.0f)
-            if (isOffWrist && _heartRateData.value.isEcgLeadContact) {
-                // Đang có tiếp xúc ECG thì điện cực sau lưng đang chạm da: cảm biến off-body báo nhầm, bỏ qua
+            if (isOffWrist && MeasurementSessionRules.ignoresOffBody(_heartRateData.value)) {
                 Log.i(TAG, "Bỏ qua off-body vì vẫn có tiếp xúc ECG")
                 return
             }
@@ -949,6 +953,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                                 val lastTs = lastObj.optLong("timestamp", 0L)
                                 if (lastId == sessionId || lastTs.toString() == sessionId || "session_$lastTs" == sessionId) {
                                     lastCompletedSessionJson = null
+                                    _heartRateData.update { it.copy(isSaveFailed = false) }
                                 }
                             } catch (_: Exception) {}
                         }
@@ -1123,6 +1128,7 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
         sessionJob = null
         // Tắt cảm biến ECG; khi về màn hình đo sẽ bật phiên cảm biến mới (on-demand không dùng liên tục)
         stopSamsungEcgTracker()
+        unregisterQuickHeartRateSensor()
         _heartRateData.update {
             it.copy(
                 isMeasuring = false,
@@ -1323,7 +1329,8 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 statusMessage = "Đang đo nhịp tim: 0/${targetSeconds}s",
                 classCounts = listOf(0, 0, 0, 0, 0),
                 sampleBeat = emptyList(),
-                syncStatusMessage = ""
+                syncStatusMessage = "",
+                isSaveFailed = false
             )
         }
 
@@ -1636,7 +1643,8 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 afibResult = null,
                 classCounts = listOf(0, 0, 0, 0, 0),
                 sampleBeat = emptyList(),
-                syncStatusMessage = ""
+                syncStatusMessage = "",
+                isSaveFailed = false
             )
         }
         _classificationResult.value = EcgClassificationResult(
@@ -1826,7 +1834,10 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
 
             if (!transportBridge.savePendingOfflineSession(jsonString)) {
                 _heartRateData.update {
-                    it.copy(syncStatusMessage = "⚠️ Chưa lưu được phiên này: hãy mở app điện thoại để đồng bộ ngay")
+                    it.copy(
+                        isSaveFailed = true,
+                        syncStatusMessage = "⚠️ Chưa lưu được phiên này: hãy mở app điện thoại để đồng bộ ngay"
+                    )
                 }
             }
 
@@ -1849,15 +1860,17 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
         val isQuick = (modelId == "quick_heart_rate")
         cancelArmTimeout()
         // Bỏ cờ chờ chạm phím trước khi kết nối lại cảm biến bên dưới, nếu không đổi model xong ECG tự bật
-        _heartRateData.update { it.copy(isArmed = false) }
+        _heartRateData.update { it.copy(isArmed = false, isSettling = false, signalHint = "") }
         sessionJob?.cancel()
         sessionJob = null
+        // Tắt cảm biến của chế độ cũ: cảm biến ECG còn bật thì chạm phím ở màn hình đầu cũng tự mở phiên đo
+        stopSamsungEcgTracker()
+        unregisterQuickHeartRateSensor()
         lastKnownLeadOff = 5
         contactSampleRun = 0
         lastLeadContactTimeMs = 0L
 
         if (isQuick) {
-            stopSamsungEcgTracker()
             watchdogJob?.cancel()
             watchdogJob = null
             inferenceJob?.cancel()
@@ -1902,7 +1915,8 @@ class HeartRateSensorManager(private val context: Context) : SensorEventListener
                 statusMessage = if (isQuick) "Sẵn sàng đo nhịp tim" else "Sẵn sàng đo ECG",
                 classCounts = listOf(0, 0, 0, 0, 0),
                 sampleBeat = emptyList(),
-                syncStatusMessage = ""
+                syncStatusMessage = "",
+                isSaveFailed = false
             )
         }
 

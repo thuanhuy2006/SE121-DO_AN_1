@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.EcgSessionRecord
 import com.example.mobile_app.data.SessionSummary
 import com.example.mobile_app.data.SummaryTone
+import com.example.mobile_app.data.measuredAtText
 import com.example.mobile_app.ui.theme.OneUiTheme
 
 @Composable
@@ -41,7 +42,7 @@ fun SessionSummaryContent(session: EcgSessionRecord, summary: SessionSummary) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = summary.title, color = toneColor, fontSize = 20.sp, fontWeight = FontWeight.Black, lineHeight = 25.sp)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(text = "${session.timeFormatted} • ${session.dateFormatted}", color = colors.textMuted, fontSize = 12.sp)
+            Text(text = session.measuredAtText(), color = colors.textMuted, fontSize = 12.sp)
         }
         summary.bpm?.let { bpm ->
             Spacer(modifier = Modifier.width(12.dp))
