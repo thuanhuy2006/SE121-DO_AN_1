@@ -1,6 +1,12 @@
 ﻿package com.example.mobile_app.ui.screens
 
+import com.example.mobile_app.R
+import com.example.mobile_app.data.measuredAtText
+import com.example.mobile_app.ui.components.AppIcon
 import com.example.mobile_app.ui.components.OneUiLargeHeader
+import com.example.mobile_app.ui.components.OneUiLoadingIndicator
+import com.example.mobile_app.ui.components.summaryToneColor
+import com.example.mobile_app.ui.theme.OnCoral
 import com.example.mobile_app.ui.theme.OneUiTheme
 
 import androidx.compose.foundation.Canvas
@@ -8,10 +14,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,25 +31,24 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobile_app.data.EcgSessionRecord
-import com.example.mobile_app.data.AfibAssessment
 import com.example.mobile_app.data.SessionOutcome
-import com.example.mobile_app.data.afibAssessment
+import com.example.mobile_app.data.SummaryTone
 import com.example.mobile_app.data.outcome
+import com.example.mobile_app.data.summary
 
 @Composable
 fun HistoryAnalyticsScreen(
     sessionHistory: List<EcgSessionRecord>,
+    isLoading: Boolean = false,
     initialInspectSessionId: String? = null,
     onInspectConsumed: () -> Unit = {}
 ) {
-    val scrollState = rememberScrollState()
     var inspectingSession by remember { mutableStateOf<EcgSessionRecord?>(null) }
 
     LaunchedEffect(initialInspectSessionId, sessionHistory) {
@@ -65,89 +70,89 @@ fun HistoryAnalyticsScreen(
 
     val colors = OneUiTheme.colors
 
-    Column(
+    // Bỏ các phiên không có nhịp tim đáng tin (không đo được hoặc tín hiệu kém), giống thẻ lịch sử bên dưới
+    val bpmSessions = remember(sessionHistory) {
+        sessionHistory.filter { it.summary().bpm != null }.take(15).reversed()
+    }
+
+    // Lịch sử có thể tới vài trăm phiên nên chỉ dựng các thẻ đang hiện trên màn hình
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
-            .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .background(colors.background),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        OneUiLargeHeader(
-            title = "Lịch sử đo"
-        )
+        item {
+            OneUiLargeHeader(
+                title = "Lịch sử đo"
+            )
+        }
 
         // 2. Biểu đồ xu hướng Nhịp tim (BPM) qua các phiên đo lịch sử
-        // Bỏ các phiên không đo được BPM (avgBpm = 0) thay vì thay bằng một giá trị giả định
-        val bpmSessions = remember(sessionHistory) {
-            sessionHistory.filter { it.avgBpm > 0 }.take(15).reversed()
-        }
         if (bpmSessions.size >= 2) {
-            BpmHistoryTrendCard(sessions = bpmSessions)
+            item { BpmHistoryTrendCard(sessions = bpmSessions) }
         }
 
-        // 3. Bộ lọc phân loại phiên đo (Tất cả / Nhịp xoang N / Gợi ý bất thường)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val normalCount = sessionHistory.count { it.outcome() == SessionOutcome.NORMAL }
-            val abnormalCount = sessionHistory.size - normalCount
+        // 3. Bộ lọc phân loại phiên đo (Tất cả / Bình thường / Chú ý)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val attentionCount = sessionHistory.count { it.outcome() != SessionOutcome.NORMAL }
 
-            FilterChipItem(
-                label = "Tất cả (${sessionHistory.size})",
-                selected = selectedFilter == "ALL",
-                onClick = { selectedFilter = "ALL" },
-                modifier = Modifier.weight(1f)
-            )
-            FilterChipItem(
-                label = "Bình thường ($normalCount)",
-                selected = selectedFilter == "NORMAL",
-                onClick = { selectedFilter = "NORMAL" },
-                modifier = Modifier.weight(1f)
-            )
-            FilterChipItem(
-                label = "Chú ý ($abnormalCount)",
-                selected = selectedFilter == "ABNORMAL",
-                onClick = { selectedFilter = "ABNORMAL" },
-                modifier = Modifier.weight(1f)
-            )
+                FilterChipItem(
+                    label = "Tất cả",
+                    selected = selectedFilter == "ALL",
+                    onClick = { selectedFilter = "ALL" },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChipItem(
+                    label = "Bình thường",
+                    selected = selectedFilter == "NORMAL",
+                    onClick = { selectedFilter = "NORMAL" },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChipItem(
+                    label = "Chú ý ($attentionCount)",
+                    selected = selectedFilter == "ABNORMAL",
+                    onClick = { selectedFilter = "ABNORMAL" },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         // 4. Danh sách chi tiết từng phiên đo
-        if (filteredSessions.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(colors.cardBg)
-                    .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "⌚", fontSize = 34.sp)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Chưa có phiên đo nào trong danh mục này",
-                        color = colors.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Sau khi hoàn thành 30 giây đo trên Galaxy Watch 7 và xem kết quả chi tiết trên đồng hồ, báo cáo sẽ tự động đồng bộ vào danh sách này qua Wearable Data Layer API.",
-                        color = colors.textMuted,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 17.sp
-                    )
+        if (isLoading && sessionHistory.isEmpty()) {
+            item { OneUiLoadingIndicator() }
+        } else if (filteredSessions.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(colors.cardBg)
+                        .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        AppIcon(R.drawable.ic_watch, colors.textMuted, size = 36.dp)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Chưa có phiên đo",
+                            color = colors.textMuted,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         } else {
-            filteredSessions.forEach { session ->
+            items(filteredSessions) { session ->
                 SessionHistoryCardItem(
                     session = session,
                     onClick = { inspectingSession = session }
@@ -155,7 +160,7 @@ fun HistoryAnalyticsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        item { Spacer(modifier = Modifier.height(2.dp)) }
     }
 
     inspectingSession?.let { session ->
@@ -190,10 +195,10 @@ private fun BpmHistoryTrendCard(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "XU HƯỚNG NHỊP TIM (BPM)",
-            color = coral,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Black
+            text = "Nhịp tim gần đây",
+            color = colors.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
         )
 
         Canvas(
@@ -243,6 +248,9 @@ private fun BpmHistoryTrendCard(
                 isAntiAlias = true
             }
 
+            // Chỉ ghi số ở lần đo thấp nhất, cao nhất và gần nhất cho đỡ rối
+            val labelled = setOf(bpms.indexOf(bpms.min()), bpms.indexOf(bpms.max()), bpms.lastIndex)
+
             bpms.forEachIndexed { idx, bpm ->
                 val x = idx * stepX
                 val norm = ((bpm - minB) / span).coerceIn(0f, 1f)
@@ -256,14 +264,16 @@ private fun BpmHistoryTrendCard(
                     center = Offset(x, y)
                 )
 
-                // Hiển thị số nhịp tim ngay phía trên mỗi chấm
-                drawContext.canvas.nativeCanvas.drawText(
-                    "${bpm.toInt()}",
-                    x,
-                    y - 10f,
-                    textPaint
-                )
+                if (idx in labelled) {
+                    drawContext.canvas.nativeCanvas.drawText("${bpm.toInt()}", x, y - 10f, textPaint)
+                }
             }
+        }
+
+        // Lần đo đầu và cuối của biểu đồ, để biết các số trên thuộc khoảng thời gian nào
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(text = sessions.first().measuredAtText(), color = colors.textMuted, fontSize = 11.sp)
+            Text(text = sessions.last().measuredAtText(), color = colors.textMuted, fontSize = 11.sp)
         }
     }
 }
@@ -287,7 +297,7 @@ private fun FilterChipItem(
     ) {
         Text(
             text = label,
-            color = if (selected) Color.White else colors.textSecondary,
+            color = if (selected) OnCoral else colors.textSecondary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -297,139 +307,56 @@ private fun FilterChipItem(
 }
 
 @Composable
-fun SessionHistoryCardItem(
-    session: EcgSessionRecord,
-    onClick: () -> Unit
-) {
+private fun SessionHistoryCardItem(session: EcgSessionRecord, onClick: () -> Unit) {
     val colors = OneUiTheme.colors
-    val isQuickBpm = session.activeModelId == "quick_heart_rate"
-    val isInconclusive = session.outcome() == SessionOutcome.INCONCLUSIVE
-    val isNormal = session.outcome() == SessionOutcome.NORMAL
-    val isAfibSuspected = session.afibAssessment() == AfibAssessment.SUSPECTED
-    val accentColor = if (isQuickBpm) {
-        when {
-            session.avgBpm < 60 -> colors.warning
-            session.avgBpm <= 100 -> colors.success
-            else -> colors.alert
-        }
-    } else {
-        when {
-            isInconclusive -> colors.warning
-            isNormal -> colors.success
-            else -> colors.alert
-        }
-    }
-
-    Box(
+    SessionRow(
+        session = session,
         modifier = Modifier
-            .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(colors.cardBg)
             .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Cột bên trái: Thời gian, kết luận ngắn gọn, chỉ số tóm tắt
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // Hàng 1: Dấu chấm trạng thái + Thời gian đo
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(accentColor)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "${session.timeFormatted} • ${session.dateFormatted}",
-                        color = colors.textSecondary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    )
-                }
+    )
+}
 
-                // Hàng 2: Kết luận chẩn đoán súc tích (1 dòng, không tràn)
-                val displayDiagnosis = if (isQuickBpm) {
-                    when {
-                        session.avgBpm < 60 -> "Nhịp tim chậm (Đo nhanh PPG)"
-                        session.avgBpm <= 100 -> "Nhịp tim bình thường (Đo nhanh PPG)"
-                        else -> "Nhịp tim nhanh (Đo nhanh PPG)"
-                    }
-                } else if (session.isLowConfidence && session.outcome() != SessionOutcome.INCONCLUSIVE) {
-                    "${session.diagnosisLabel} • Độ tin cậy thấp"
-                } else {
-                    session.diagnosisLabel
-                }
-                Text(
-                    text = displayDiagnosis,
-                    color = colors.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
+/** Một phiên trong danh sách: màu mức độ, kết luận, lúc đo và nhịp tim. Dùng chung cho lịch sử và trang chủ. */
+@Composable
+internal fun SessionRow(session: EcgSessionRecord, modifier: Modifier = Modifier) {
+    val colors = OneUiTheme.colors
+    val summary = session.summary()
+    val toneColor = summaryToneColor(summary.tone)
 
-                // Hàng 3: Chỉ số tóm tắt đọc lướt (AFib, SQI, HRV hoặc PPG Mode)
-                val summaryText = if (isQuickBpm) {
-                    "Đo nhanh PPG 5s • Nhịp tim tức thời"
-                } else {
-                    val afibTag = when (session.afibAssessment()) {
-                        AfibAssessment.SUSPECTED -> "⚠️ AFib (${"%.0f".format(session.afibProbability * 100)}%)"
-                        AfibAssessment.LOW -> "AFib: Nguy cơ thấp"
-                        AfibAssessment.NOT_ASSESSED -> "AFib: Chưa đánh giá"
-                    }
-                    val hrvStr = if (session.rmssdMs > 0) "${session.rmssdMs}ms" else "--"
-                    "$afibTag • SQI ${session.sqiScore}% • HRV $hrvStr"
-                }
-                Text(
-                    text = summaryText,
-                    color = if (isAfibSuspected) colors.alert else colors.textMuted,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = if (isAfibSuspected) FontWeight.Bold else FontWeight.Normal
-                )
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            // Cột bên phải: Nhịp tim BPM to rõ + Mũi tên điều hướng
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "${session.avgBpm}",
-                        color = accentColor,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Text(
-                        text = "BPM",
-                        color = colors.textMuted,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Text(
-                    text = "›",
-                    color = colors.textMuted,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(toneColor)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = summary.title,
+                color = if (summary.tone == SummaryTone.GOOD) colors.textPrimary else toneColor,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            // Chỉ nêu điều đáng chú ý nhất; các điều còn lại nằm trong chi tiết
+            Text(
+                text = listOfNotNull(session.measuredAtText(), summary.highlights.firstOrNull()).joinToString("\n"),
+                color = colors.textMuted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp
+            )
         }
+        summary.bpm?.let { bpm ->
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(text = "$bpm", color = colors.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        AppIcon(R.drawable.ic_chevron_right, colors.textMuted, size = 18.dp)
     }
 }

@@ -13,6 +13,12 @@ object WatchLinkRules {
     fun isConnected(lastLiveAtMs: Long, nowMs: Long, hasReachableNode: Boolean): Boolean =
         hasReachableNode || (lastLiveAtMs > 0L && nowMs - lastLiveAtMs <= LIVE_TIMEOUT_MS)
 
+    /**
+     * Người dùng đã bấm "Ngắt" thì chỉ kết nối lại khi chính họ yêu cầu, không tự nối lại. Phiên đo xong vẫn được nhận
+     * và lưu như thường vì đi theo đường riêng (DataItem và EcgWearableListenerService).
+     */
+    fun mayConnect(isDisconnectedByUser: Boolean, isUserRequest: Boolean): Boolean = isUserRequest || !isDisconnectedByUser
+
     fun disconnected(packet: LiveEcgPacket, message: String): LiveEcgPacket = packet.copy(
         isWatchConnected = false,
         connectedDeviceName = null,

@@ -46,10 +46,6 @@
                     android:scheme="wear"
                     android:host="*"
                     android:pathPrefix="/watch_status" />
-                <data
-                    android:scheme="wear"
-                    android:host="*"
-                    android:pathPrefix="/update_symptoms" />
             </intent-filter>
         </service>
     </application>

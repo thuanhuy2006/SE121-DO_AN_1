@@ -30,13 +30,19 @@ class NoiseMap(
 
     private val isNoisy = BooleanArray(isDrifting.size) { isDrifting[it] || isTremor[it] || isContactLost[it] }
 
+    /** Bản đồ này cộng thêm các đoạn ngón tay xê dịch quanh [peaks], tính là đường nền không yên */
+    fun withFingerShiftsAt(peaks: List<Int>): NoiseMap {
+        val drifting = isDrifting.copyOf()
+        for (peak in peaks) for (k in SignalStability.pointsAroundBeat(peak, drifting.size)) drifting[k] = true
+        return NoiseMap(drifting, isTremor, driftRatio, tremorRatio, isContactLost)
+    }
+
     val cleanSeconds: Float get() = isNoisy.count { !it } / SignalStability.POINTS_PER_SECOND.toFloat()
     val totalSeconds: Float get() = isNoisy.size / SignalStability.POINTS_PER_SECOND.toFloat()
     val tremorSeconds: Float get() = isTremor.count { it } / SignalStability.POINTS_PER_SECOND.toFloat()
 
-    /** Phiên có một nửa bị trôi nền thì không thể ghi chất lượng 95% */
-    fun limitQualityScore(score: Int): Int =
-        if (isNoisy.isEmpty()) score else min(score, (100 * cleanSeconds / totalSeconds).toInt())
+    /** Chất lượng tín hiệu của phiên = phần trăm thời gian có sóng sạch */
+    val cleanPercent: Int get() = if (isNoisy.isEmpty()) 0 else (100 * cleanSeconds / totalSeconds).toInt()
 
     /** @param position vị trí tính bằng mẫu 360 Hz từ đầu phiên, cùng gốc với SessionBeat.peakSampleIndex */
     fun isNoisyAt(position: Int): Boolean =
@@ -100,12 +106,25 @@ object SignalStability {
     const val POINTS_PER_SECOND = 10
     const val MAX_DRIFT_RATIO = 0.31f
     /**
-     * Run cơ: độ lệch chuẩn của phần sóng nhanh hơn ~18 Hz, so với biên độ QRS trung vị. Nhiễu nền của chính đồng hồ
-     * khoảng 0,02 mV, nên QRS 0,4 mV đã ở mức 0,05. Model đã học nhiễu thật của đồng hồ (ai_pipeline/watch_noise.py);
-     * kiểm định chéo theo bệnh nhân trên DS1 ghép nhiễu đó cho thấy ở 0,055 kết luận phiên không kém model cũ ở 0,04,
-     * còn từ 0,06 thì phiên bình thường bị báo nhầm tăng rõ. Phiên đo tốt ngày 07/12 ở khoảng 0,025; DS1 sạch dưới 0,013.
+     * Run cơ: độ lệch chuẩn của phần sóng nhanh hơn ~18 Hz, so với biên độ QRS trung vị, đo trên sóng ĐÃ khử điện lưới
+     * (SessionWaveformCleaner). Chọn trên DS1, kiểm định chéo theo bệnh nhân: ghép run tay 10-45 Hz thì phiên bình thường
+     * gần như không bị báo nhầm nhịp thất tới mức 0,06, rồi 5% ở 0,06-0,07, 14% ở 0,07-0,08 và 33% ở 0,08-0,09.
      */
     const val MAX_TREMOR_RATIO = 0.055f
+
+    /**
+     * Nhiễu trong đoạn nghỉ giữa hai nhịp so với biên độ QRS trung vị. Chọn trên DS1 ghép sóng nhiễu thật của đồng hồ: cùng với
+     * SessionWaveformCleaner, so với cách xử lý cũ thì số phiên bình thường bị báo nhầm giảm từ 12% xuống 9%, số phiên có
+     * nhịp thất được bắt đúng tăng từ 69% lên 76%; trên DS1 sạch không đổi.
+     */
+    const val MAX_REST_RATIO = 0.08f
+    /** Đoạn nghỉ bắt đầu sau nửa khoảng R-R, sớm nhất 360 ms sau đỉnh R (qua sóng T), và dừng 200 ms trước đỉnh R kế (trước sóng P) */
+    private const val MIN_REST_START = 130
+    private const val P_WAVE_SAMPLES = 72
+    private const val MIN_REST_SAMPLES = 18
+    private const val MAX_REST_INTERVAL = 720
+    /** Nhịp bị loại thì 0,4 giây mỗi bên không tính là sóng sạch */
+    private const val RESTLESS_HALF_WIDTH = 144
 
     /** Số mẫu 360 Hz gần nhất cần cho [isCalm]: 2 giây để xét, cộng 0,6 giây để trung vị ở đầu đoạn đủ dữ liệu */
     const val CALM_WINDOW_SAMPLES = 936
@@ -128,7 +147,10 @@ object SignalStability {
     /** Sau khi chạm lại, bộ lọc và điện cực cần khoảng 0,5 giây để lắng: vẫn tính là nhiễu */
     private const val LEAD_OFF_SETTLE_POINTS = 5
 
-    /** @param leadOff true ở mẫu ghi lúc ngón tay hở khỏi phím (cùng độ dài [waveform]); null nếu không có thông tin */
+    /**
+     * @param waveform sóng đã khử điện lưới (SessionWaveformCleaner.denoise) nhưng CHƯA bù nền, để còn đo được độ trôi
+     * @param leadOff true ở mẫu ghi lúc ngón tay hở khỏi phím (cùng độ dài [waveform]); null nếu không có thông tin
+     */
     fun noiseMap(waveform: FloatArray, peaks: List<Int>, leadOff: BooleanArray? = null): NoiseMap {
         val baseline = baselineOf(waveform)
         val beats = peaks.filter { it in waveform.indices }
@@ -148,12 +170,61 @@ object SignalStability {
             driftAmplitudes[k] = amplitude
             driftLevels[k] > MAX_DRIFT_RATIO * amplitude
         }
+        for (peak in restlessBeats(waveform, baseline, beats.map { it.first }.sorted(), typicalAmplitude)) {
+            for (k in pointsAroundBeat(peak, drift.size)) {
+                // Có kèm nhiều sóng nhanh thì là tay đang run, còn lại là ngón tay cử động: mỗi loại một cách nhắc
+                if (tremorLevels[k] > MAX_TREMOR_RATIO / 2 * typicalAmplitude) tremor[k] = true else drift[k] = true
+            }
+        }
         return NoiseMap(
             drift, tremor,
             driftRatio = FloatArray(baseline.size) { ratio(driftLevels[it], driftAmplitudes[it]) },
             tremorRatio = FloatArray(baseline.size) { ratio(tremorLevels[it], typicalAmplitude) },
             isContactLost = contactLostPoints(leadOff, baseline.size)
         )
+    }
+
+    /** Các điểm 0,1 giây bị loại cùng với nhịp ở [peak] */
+    internal fun pointsAroundBeat(peak: Int, pointCount: Int): IntRange =
+        max(0, (peak - RESTLESS_HALF_WIDTH) / SAMPLES_PER_POINT)..min(pointCount - 1, (peak + RESTLESS_HALF_WIDTH) / SAMPLES_PER_POINT)
+
+    /**
+     * Đỉnh R của các nhịp có đoạn nghỉ giữa hai nhịp (sau sóng T, trước sóng P) không phẳng: ngón tay cử động nhẹ sinh nhiễu
+     * vài Hz, quá chậm để là run cơ và quá nhanh để là trôi nền. Mức của mỗi nhịp là trung vị 5 nhịp quanh nó, nên một nhịp
+     * thất lẻ có sóng T dài không bị loại.
+     */
+    private fun restlessBeats(waveform: FloatArray, baseline: FloatArray, peaks: List<Int>, typicalAmplitude: Float): List<Int> {
+        if (typicalAmplitude <= 0f) return emptyList()
+        val levels = List(peaks.size) { i ->
+            if (i == 0) null else restLevel(waveform, baseline, peaks[i - 1], peaks[i])?.let { it / typicalAmplitude }
+        }
+        return peaks.filterIndexed { i, _ ->
+            val around = levels.subList(max(0, i - 2), min(levels.size, i + 3)).filterNotNull().sorted()
+            around.isNotEmpty() && (around[(around.size - 1) / 2] + around[around.size / 2]) / 2 > MAX_REST_RATIO
+        }
+    }
+
+    /** Độ lệch chuẩn của đoạn nghỉ giữa hai nhịp quanh đường thẳng khớp nhất; null khi đoạn quá ngắn (nhịp nhanh) hoặc sót nhịp */
+    private fun restLevel(waveform: FloatArray, baseline: FloatArray, previous: Int, next: Int): Float? {
+        val interval = next - previous
+        val from = previous + max(interval / 2, MIN_REST_START)
+        val count = next - P_WAVE_SAMPLES - from
+        if (interval > MAX_REST_INTERVAL || count < MIN_REST_SAMPLES) return null
+        return deviationFromLine(DoubleArray(count) { (waveform[from + it] - baselineAt(baseline, from + it)).toDouble() })
+    }
+
+    /** Độ lệch chuẩn quanh đường thẳng khớp nhất với [values] */
+    internal fun deviationFromLine(values: DoubleArray): Float {
+        val middle = (values.size - 1) / 2.0
+        val mean = values.average()
+        var slope = 0.0
+        var spread = 0.0
+        for (i in values.indices) {
+            slope += (i - middle) * (values[i] - mean)
+            spread += (i - middle) * (i - middle)
+        }
+        slope /= spread
+        return kotlin.math.sqrt(values.indices.sumOf { i -> (values[i] - mean - slope * (i - middle)).let { it * it } } / values.size).toFloat()
     }
 
     private fun contactLostPoints(leadOff: BooleanArray?, points: Int): BooleanArray {
@@ -243,7 +314,7 @@ object SignalStability {
      * Trung vị trượt 600 ms, mỗi 0,1 giây một điểm. Ở hai đầu dùng lại cửa sổ đủ 600 ms gần nhất: cửa sổ bị cắt ngắn
      * sẽ lệch theo nhịp rơi đúng mép và bị hiểu nhầm là trôi nền.
      */
-    private fun baselineOf(waveform: FloatArray): FloatArray {
+    internal fun baselineOf(waveform: FloatArray): FloatArray {
         val coarse = FloatArray((waveform.size + DECIMATION - 1) / DECIMATION) { waveform[it * DECIMATION] }
         val step = SAMPLES_PER_POINT / DECIMATION
         return FloatArray((coarse.size + step - 1) / step) { k ->
@@ -252,6 +323,14 @@ object SignalStability {
             window.sort()
             window[window.size / 2]
         }
+    }
+
+    /** Đường nền tại mẫu [i], nội suy giữa hai điểm cách nhau 0,1 giây */
+    internal fun baselineAt(baseline: FloatArray, i: Int): Float {
+        val left = i / SAMPLES_PER_POINT
+        val right = min(left + 1, baseline.size - 1)
+        val fraction = (i % SAMPLES_PER_POINT) / SAMPLES_PER_POINT.toFloat()
+        return baseline[left] + fraction * (baseline[right] - baseline[left])
     }
 
     private fun driftBetween(baseline: FloatArray, from: Int, to: Int): Float {
@@ -269,10 +348,7 @@ object SignalStability {
         var lowest = Float.MAX_VALUE
         var highest = -Float.MAX_VALUE
         for (i in max(0, from)..min(waveform.size - 1, to)) {
-            val left = i / SAMPLES_PER_POINT
-            val right = min(left + 1, baseline.size - 1)
-            val fraction = (i % SAMPLES_PER_POINT) / SAMPLES_PER_POINT.toFloat()
-            val value = waveform[i] - (baseline[left] + fraction * (baseline[right] - baseline[left]))
+            val value = waveform[i] - baselineAt(baseline, i)
             lowest = min(lowest, value)
             highest = max(highest, value)
         }

@@ -76,6 +76,15 @@ class AfibFeatureExtractorTest {
     }
 
     @Test
+    fun beatLabelsAreFoundEvenWhenThePeaksWereMovedSlightly() {
+        // Nhịp được gán lớp theo đỉnh dò lúc đo, còn khoảng R-R lấy từ đỉnh dò lại trên sóng sạch nên lệch vài mẫu
+        val (intervals, classes) = rhythm(List(35) { i -> if (i % 8 == 5) 500 to 2 else if (i % 8 == 6) 1100 to 0 else 800 to 0 })
+        val moved = classes.mapKeys { it.key + 7 }
+        val steadyOnly = AfibFeatureExtractor.extractFeaturesWithoutEctopy(intervals, moved)!!
+        assertEquals("Nhịp thất phải được nhận ra dù đỉnh lệch 7 mẫu", 0f, steadyOnly[1], 1e-3f)
+    }
+
+    @Test
     fun bigeminyHasNoCleanIntervalToJudge() {
         val (intervals, classes) = rhythm(List(40) { if (it % 2 == 0) 1000 to 0 else 500 to 2 })
         assertNull(AfibFeatureExtractor.extractFeaturesWithoutEctopy(intervals, classes))

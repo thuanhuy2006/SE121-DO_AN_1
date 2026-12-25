@@ -37,6 +37,7 @@ class WatchSessionPacketParserTest {
                 put("beatSnippet", JSONArray(listOf(0.1, 0.5, 0.9)))
             })
         })
+        // Bản đồng hồ cũ còn gửi trường này; điện thoại bỏ qua mà vẫn đọc được phiên
         put("symptoms", JSONArray(listOf("Hồi hộp", "")))
     }
 
@@ -50,8 +51,6 @@ class WatchSessionPacketParserTest {
         assertEquals(1, record.abnormalBeats.size)
         assertEquals(360, record.abnormalBeats[0].peakSampleIndex)
         assertEquals(3, record.abnormalBeats[0].beatSnippet.size)
-        // Triệu chứng rỗng bị bỏ
-        assertEquals(listOf("Hồi hộp"), record.symptoms)
     }
 
     @Test

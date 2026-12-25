@@ -64,8 +64,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? get() = bluetoothManager?.adapter
     private val SPP_UUID: UUID = UUID.fromString("fa87c0d0-afac-11de-8a39-0800200c9a66")
-    @Volatile
-    private var bluetoothSocket: BluetoothSocket? = null
+    private val bluetoothLink = LinkSlot<BluetoothSocket> { it.isConnected }
     private var bluetoothReceiveJob: Job? = null
     private val socketLock = Any()
 
@@ -82,6 +81,10 @@ class WearableDataReceiver private constructor(rawContext: Context) :
 
     private val _sessionHistory = MutableStateFlow<List<EcgSessionRecord>>(emptyList())
     val sessionHistory: StateFlow<List<EcgSessionRecord>> = _sessionHistory.asStateFlow()
+
+    /** false khi chưa đọc xong bộ nhớ: lúc đó lịch sử rỗng không có nghĩa là chưa có phiên nào */
+    private val _isHistoryLoaded = MutableStateFlow(false)
+    val isHistoryLoaded: StateFlow<Boolean> = _isHistoryLoaded.asStateFlow()
 
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -110,6 +113,16 @@ class WearableDataReceiver private constructor(rawContext: Context) :
     private var lastLiveAtMs = 0L
     private var modelDeploymentJob: Job? = null
 
+    /** Model vừa yêu cầu đồng hồ đổi sang; null khi không còn yêu cầu nào đang mở */
+    @Volatile
+    private var requestedModelId: String? = null
+    @Volatile
+    private var modelReplyStatus: String? = null
+
+    /** Đã bấm "Ngắt": không tự kết nối lại (WatchLinkRules.mayConnect) cho tới khi bấm tìm hoặc kết nối */
+    @Volatile
+    private var isDisconnectedByUser = false
+
     private val bluetoothStateReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: android.content.Intent?) {
             if (intent?.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
@@ -132,8 +145,11 @@ class WearableDataReceiver private constructor(rawContext: Context) :
 
     init {
         scope.launch(Dispatchers.IO) {
+            // Trang chủ chỉ cần vài phiên mới nhất, hiện trước rồi mới đọc cả lịch sử
+            _sessionHistory.value = storageManager.loadRecentSessions(RECENT_SESSIONS)
             val savedSessions = storageManager.loadSessions()
             _sessionHistory.value = savedSessions
+            _isHistoryLoaded.value = true
             if (savedSessions.isNotEmpty()) {
                 addLog("Đã nạp ${savedSessions.size} báo cáo phiên đo từ bộ nhớ máy.")
             }
@@ -141,8 +157,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                 val latest = storageManager.loadSessions()
                 val cur = _sessionHistory.value
                 if (latest.size != cur.size ||
-                    latest.firstOrNull()?.id != cur.firstOrNull()?.id ||
-                    latest.firstOrNull()?.symptoms != cur.firstOrNull()?.symptoms
+                    latest.firstOrNull()?.id != cur.firstOrNull()?.id
                 ) {
                     _sessionHistory.value = latest
                 }
@@ -235,8 +250,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         wifiUdpSocket = null
         wifiTcpReceiveJob?.cancel()
         bluetoothReceiveJob?.cancel()
-        try { bluetoothSocket?.close() } catch (_: Exception) {}
-        bluetoothSocket = null
+        bluetoothLink.close()
         try { wifiTcpSocket?.close() } catch (_: Exception) {}
         wifiTcpSocket = null
     }
@@ -356,7 +370,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
     }
 
     private fun connectWifiDataLayerTcp(watchIp: String) {
-        if (!isDebugBuild()) return
+        if (!isDebugBuild() || isDisconnectedByUser) return
         if (wifiTcpSocket?.isConnected == true && !wifiTcpSocket!!.isClosed) return
         scope.launch(Dispatchers.IO) {
             try {
@@ -429,7 +443,8 @@ class WearableDataReceiver private constructor(rawContext: Context) :
      * Quét tìm Galaxy Watch 7 qua Wearable NodeClient + Bluetooth Bonded + Wi-Fi LAN Data Layer Bridge
      */
     @SuppressLint("MissingPermission")
-    fun scanDevices() {
+    fun scanDevices(isUserRequest: Boolean = false) {
+        if (isUserRequest) isDisconnectedByUser = false
         refreshBluetoothStatus()
         _connectionState.value = ConnectionState.SCANNING
         addLog("Đang tìm Galaxy Watch 7 qua Wearable Data Layer...")
@@ -449,7 +464,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                         val name = device.name?.takeIf { it.isNotBlank() } ?: continue
                         if (name.contains("Watch", ignoreCase = true) || name.contains("Galaxy", ignoreCase = true)) {
                             val isCurrentConnected = (_activeConnectedNodeId.value == device.address) ||
-                                    (bluetoothSocket?.isConnected == true && _livePacket.value.connectedDeviceName == name)
+                                    (bluetoothLink.current?.isConnected == true && _livePacket.value.connectedDeviceName == name)
                             deviceList.add(
                                 DiscoveredWatchDevice(
                                     id = device.address,
@@ -503,6 +518,12 @@ class WearableDataReceiver private constructor(rawContext: Context) :
     }
 
     private fun finalizeDeviceScan(deviceList: List<DiscoveredWatchDevice>) {
+        if (!WatchLinkRules.mayConnect(isDisconnectedByUser, isUserRequest = false)) {
+            // Vẫn liệt kê đồng hồ để người dùng bấm kết nối lại khi muốn
+            _discoveredDevices.value = deviceList.map { it.copy(isConnected = false) }
+            _connectionState.value = ConnectionState.DISCONNECTED
+            return
+        }
         _discoveredDevices.value = deviceList
         if (deviceList.isEmpty()) {
             if (wifiTcpSocket?.isConnected == true) {
@@ -525,7 +546,10 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         }
     }
 
-    fun connectToDevice(device: DiscoveredWatchDevice) {
+    /** @param isUserRequest true khi người dùng bấm "Kết nối"; false khi app tự nối */
+    fun connectToDevice(device: DiscoveredWatchDevice, isUserRequest: Boolean = false) {
+        if (!WatchLinkRules.mayConnect(isDisconnectedByUser, isUserRequest)) return
+        isDisconnectedByUser = false
         if (device.isWearOsNode && isWearableApiAvailable) {
             connectViaWearableNode(device)
         } else {
@@ -549,6 +573,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
 
                 messageClient.sendMessage(device.id, "/handshake_request", payload)
                     .addOnSuccessListener {
+                        if (isDisconnectedByUser) return@addOnSuccessListener
                         _activeConnectedNodeId.value = device.id
                         _connectionState.value = ConnectionState.CONNECTED
                         _livePacket.value = _livePacket.value.copy(
@@ -578,24 +603,30 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         addLog("Đang kết nối Cầu nối Data Layer tới ${device.name} (${device.id})...")
 
         scope.launch(Dispatchers.IO) {
-            var socket: BluetoothSocket? = null
             try {
-                try { bluetoothSocket?.close() } catch (_: Exception) {}
-                bluetoothSocket = null
-
                 val remoteDevice = bluetoothAdapter?.getRemoteDevice(device.id)
                 if (remoteDevice == null) {
                     _connectionState.value = ConnectionState.DISCONNECTED
                     return@launch
                 }
 
-                try { bluetoothAdapter?.cancelDiscovery() } catch (_: Exception) {}
-
-                // Chỉ dùng kết nối RFCOMM có mã hóa (thiết bị đã ghép đôi); bỏ fallback insecure/reflection
-                socket = remoteDevice.createRfcommSocketToServiceRecord(SPP_UUID)
-                socket.connect()
-
-                bluetoothSocket = socket
+                val isNewLink = bluetoothLink.connect(device.id) {
+                    try { bluetoothAdapter?.cancelDiscovery() } catch (_: Exception) {}
+                    // Chỉ dùng kết nối RFCOMM có mã hóa (thiết bị đã ghép đôi); bỏ fallback insecure/reflection
+                    val opened = remoteDevice.createRfcommSocketToServiceRecord(SPP_UUID)
+                    try {
+                        opened.connect()
+                    } catch (e: Exception) {
+                        try { opened.close() } catch (_: Exception) {}
+                        throw e
+                    }
+                    opened
+                }
+                if (isDisconnectedByUser) {
+                    // Bấm "Ngắt" trong lúc đang nối dở
+                    markDisconnected("Đã ngắt kết nối với ${device.name}.")
+                    return@launch
+                }
                 _activeConnectedNodeId.value = device.id
                 _connectionState.value = ConnectionState.CONNECTED
                 _livePacket.value = _livePacket.value.copy(
@@ -606,9 +637,10 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                 _discoveredDevices.value = _discoveredDevices.value.map {
                     if (it.id == device.id) it.copy(isConnected = true) else it.copy(isConnected = false)
                 }
+                if (!isNewLink) return@launch
                 addLog("Đã kết nối Cầu nối Wearable Data Layer với ${device.name}!")
 
-                startBluetoothBridgeStream(socket, device.name)
+                bluetoothLink.current?.let { startBluetoothBridgeStream(it, device.name) }
 
                 val handshakeJson = JSONObject().apply {
                     put("path", "/handshake_request")
@@ -617,8 +649,6 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                 }.toString()
                 sendBridgePacket(handshakeJson)
             } catch (e: Exception) {
-                try { socket?.close() } catch (_: Exception) {}
-                bluetoothSocket = null
                 if (wifiTcpSocket?.isConnected != true) {
                     _connectionState.value = ConnectionState.DISCONNECTED
                     _livePacket.value = _livePacket.value.copy(
@@ -648,9 +678,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                     break
                 }
             }
-            if (isActive && bluetoothSocket == socket) {
-                try { socket.close() } catch (_: Exception) {}
-                bluetoothSocket = null
+            if (isActive && bluetoothLink.closeIfCurrent(socket)) {
                 if (wifiTcpSocket?.isConnected != true) {
                     markDisconnected("Đã ngắt kết nối với $deviceName")
                 }
@@ -660,7 +688,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
 
     private fun sendBridgePacket(jsonString: String) {
         scope.launch(Dispatchers.IO) {
-            val btSock = bluetoothSocket
+            val btSock = bluetoothLink.current
             if (btSock != null && btSock.isConnected) {
                 try {
                     synchronized(socketLock) {
@@ -701,27 +729,6 @@ class WearableDataReceiver private constructor(rawContext: Context) :
             val json = JSONObject(jsonStr)
             val path = json.optString("path", "")
             when {
-                path == "/update_symptoms" -> {
-                    val sessionId = json.optString("sessionId", "")
-                    val sympArray = json.optJSONArray("symptoms")
-                    val newSymptoms = mutableListOf<String>()
-                    if (sympArray != null) {
-                        for (i in 0 until sympArray.length()) {
-                            val s = sympArray.optString(i)
-                            if (s.isNotBlank()) newSymptoms.add(s)
-                        }
-                    }
-                    if (sessionId.isNotBlank()) {
-                        // Cập nhật trên dữ liệu mới nhất từ đĩa, tránh ghi đè phiên do service nền vừa lưu
-                        scope.launch(Dispatchers.IO) {
-                            val updated = storageManager.updateSymptoms(sessionId, newSymptoms)
-                            if (updated != null) {
-                                _sessionHistory.value = updated
-                            }
-                        }
-                        addLog("Đã cập nhật triệu chứng cho phiên: ${newSymptoms.joinToString()}")
-                    }
-                }
                 path == "/ecg_session_completed" || json.has("diagnosisLabel") -> {
                     parseCompletedSession(json, isLive = true)
                 }
@@ -732,6 +739,15 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                     val modelName = json.optString("modelName", "")
                     val msg = json.optString("message", "")
 
+                    // Model đang chạy luôn đúng theo đồng hồ, kể cả khi thông báo đã đóng
+                    if (status == "SUCCESS") {
+                        _livePacket.value = _livePacket.value.copy(
+                            activeModelId = modelId.ifEmpty { _livePacket.value.activeModelId },
+                            activeModelName = modelName.ifEmpty { _livePacket.value.activeModelName }
+                        )
+                    }
+                    if (!ModelSwitchRules.isReplyFor(requestedModelId, modelId)) return
+                    modelReplyStatus = status
                     when (status) {
                         "DOWNLOADING" -> {
                             _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Transferring(
@@ -748,10 +764,6 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                                 modelName = modelName,
                                 message = msg.ifEmpty { "Đã cài đặt thành công mô hình $modelName vào Galaxy Watch 7!" }
                             )
-                            _livePacket.value = _livePacket.value.copy(
-                                activeModelId = modelId.ifEmpty { _livePacket.value.activeModelId },
-                                activeModelName = modelName.ifEmpty { _livePacket.value.activeModelName }
-                            )
                             addLog("Galaxy Watch 7 đã kích hoạt thành công: $modelName")
                         }
                         "ERROR" -> {
@@ -763,6 +775,8 @@ class WearableDataReceiver private constructor(rawContext: Context) :
                         }
                     }
                 }
+                // Đồng hồ vẫn gửi trạng thái đều đặn; đã bấm "Ngắt" thì không vì thế mà hiện lại "Đã kết nối"
+                isDisconnectedByUser -> {}
                 path == "/handshake_ack" || path == "/watch_status" || path == "/measurement_state" || json.has("watchName") -> {
                     val watchName = json.optString("watchName", _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7")
                     val isMeasuring = json.optBoolean("isMeasuring", false)
@@ -846,11 +860,12 @@ class WearableDataReceiver private constructor(rawContext: Context) :
             return false
         }
 
-        if (isLive) _connectionState.value = ConnectionState.CONNECTED
+        val provesConnection = isLive && !isDisconnectedByUser
+        if (provesConnection) _connectionState.value = ConnectionState.CONNECTED
         _livePacket.value = _livePacket.value.copy(
             timestamp = rawRecord.timestamp,
             bpm = rawRecord.avgBpm,
-            isWatchConnected = isLive || _livePacket.value.isWatchConnected,
+            isWatchConnected = provesConnection || _livePacket.value.isWatchConnected,
             isMeasuring = false,
             isSessionCompleted = true,
             isSessionActive = false,
@@ -936,25 +951,8 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         }
     }
 
-    fun startMeasurement() {
-        val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
-        addLog("Gửi yêu cầu kích hoạt đo sang $currentName qua Data Layer...")
-        sendRemoteCommandViaDataLayer("/start_measurement", "START")
-    }
-
-    fun stopMeasurement() {
-        val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
-        addLog("Gửi yêu cầu dừng đo sang $currentName qua Data Layer...")
-        sendRemoteCommandViaDataLayer("/stop_measurement", "STOP")
-    }
-
-    fun restartSession() {
-        val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
-        addLog("Gửi yêu cầu đo phiên mới (30s) sang $currentName...")
-        sendRemoteCommandViaDataLayer("/restart_session", "RESTART")
-    }
-
     fun disconnectDevice() {
+        isDisconnectedByUser = true
         val currentId = _activeConnectedNodeId.value
         val currentName = _livePacket.value.connectedDeviceName ?: "Galaxy Watch 7"
 
@@ -983,7 +981,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         if (_connectionState.value != ConnectionState.CONNECTED) {
             _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error(
                 modelItem.name,
-                "Chưa kết nối với Galaxy Watch 7 qua Wearable Data Layer."
+                "Chưa kết nối với đồng hồ. Mở app Điện tâm đồ trên đồng hồ rồi thử lại."
             )
             return
         }
@@ -992,9 +990,11 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Installing(modelItem.name)
 
         modelDeploymentJob?.cancel()
+        modelReplyStatus = null
+        requestedModelId = modelItem.id
         modelDeploymentJob = scope.launch(Dispatchers.IO) {
             try {
-                // 1. Thử gửi lệnh kích hoạt nhanh /model_switch trước (nếu model đã có sẵn trong assets của Watch)
+                // Model có sẵn trong đồng hồ nên thường chỉ cần lệnh đổi, không phải gửi file
                 val switchJson = JSONObject().apply {
                     put("path", "/model_switch")
                     put("modelId", modelItem.id)
@@ -1005,25 +1005,29 @@ class WearableDataReceiver private constructor(rawContext: Context) :
 
                 sendDirectOrWearableMessage("/model_switch", switchJson)
 
-                // Chờ phản hồi nhanh từ Watch (tối đa 2 giây)
-                val startTime = System.currentTimeMillis()
-                while (System.currentTimeMillis() - startTime < 2000L) {
-                    if (_modelTransferState.value is com.example.mobile_app.data.ModelTransferState.Success ||
-                        _modelTransferState.value is com.example.mobile_app.data.ModelTransferState.Error) {
-                        return@launch
-                    }
-                    delay(100)
-                }
-
-                // 2. Nếu sau 2s mà Watch chưa phản hồi thành công (model tùy biến chưa có trên Watch), chỉ truyền OTA khi có fileName
-                if (_modelTransferState.value !is com.example.mobile_app.data.ModelTransferState.Success) {
-                    if (modelItem.fileName.isBlank()) {
-                        val timeoutErr = "Không nhận được phản hồi chuyển sang ${modelItem.name} từ Galaxy Watch."
-                        addLog(timeoutErr)
-                        _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error(modelItem.name, timeoutErr)
-                    } else {
-                        addLog("Model chưa có sẵn trên Watch, bắt đầu truyền tải file qua Bluetooth OTA...")
-                        performOtaFileTransfer(modelItem)
+                val sentAtMs = System.currentTimeMillis()
+                while (true) {
+                    val step = ModelSwitchRules.nextStep(
+                        replyStatus = modelReplyStatus,
+                        hasModelFile = modelItem.fileName.isNotBlank(),
+                        waitedMs = System.currentTimeMillis() - sentAtMs
+                    )
+                    when (step) {
+                        ModelSwitchStep.WAIT -> delay(100)
+                        ModelSwitchStep.FINISHED -> return@launch
+                        ModelSwitchStep.SEND_FILE -> {
+                            addLog("Đồng hồ chưa có ${modelItem.name}, bắt đầu gửi file...")
+                            performOtaFileTransfer(modelItem)
+                            return@launch
+                        }
+                        ModelSwitchStep.NO_REPLY -> {
+                            addLog("Đồng hồ không trả lời lệnh đổi sang ${modelItem.name}.")
+                            _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Error(
+                                modelItem.name,
+                                "Đồng hồ chưa trả lời. Mở app Điện tâm đồ trên đồng hồ rồi thử lại."
+                            )
+                            return@launch
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -1143,6 +1147,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
     fun clearModelTransferState() {
         modelDeploymentJob?.cancel()
         modelDeploymentJob = null
+        requestedModelId = null
         _modelTransferState.value = com.example.mobile_app.data.ModelTransferState.Idle
     }
 
@@ -1156,7 +1161,9 @@ class WearableDataReceiver private constructor(rawContext: Context) :
         nodePollingJob = scope.launch {
             while (isActive) {
                 try {
-                    if (_connectionState.value != ConnectionState.CONNECTED) {
+                    if (isDisconnectedByUser) {
+                        // Người dùng đã bấm "Ngắt": để yên
+                    } else if (_connectionState.value != ConnectionState.CONNECTED) {
                         if (isDebugBuild()) {
                             discoverAndSyncViaWifiLan()
                         }
@@ -1197,8 +1204,7 @@ class WearableDataReceiver private constructor(rawContext: Context) :
     }
 
     private fun markDisconnected(message: String) {
-        try { bluetoothSocket?.close() } catch (_: Exception) {}
-        bluetoothSocket = null
+        bluetoothLink.close()
         try { wifiTcpSocket?.close() } catch (_: Exception) {}
         wifiTcpSocket = null
         _activeConnectedNodeId.value = null
@@ -1233,6 +1239,9 @@ class WearableDataReceiver private constructor(rawContext: Context) :
     }
 
     companion object {
+        /** Phiên mới nhất và các phiên trong mục "Gần đây" của trang chủ */
+        const val RECENT_SESSIONS = 4
+
         @Volatile
         private var instance: WearableDataReceiver? = null
 

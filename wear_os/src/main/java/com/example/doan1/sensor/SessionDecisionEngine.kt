@@ -11,8 +11,6 @@ data class SessionDecisionInput(
     val confidenceSum: Float,
     val totalLatencyMs: Long,
     val avgBpm: Int,
-    val noiseRatio: Float,
-    val sqiScore: Int,
     /** Tính trên các khoảng R-R không kề nhịp ngoại tâm thu (AfibFeatureExtractor.extractFeaturesWithoutEctopy) */
     val afibResult: AfibResult,
     /** Số nhịp không có suy luận hợp lệ (model chưa nạp / lỗi runtime). */
@@ -27,7 +25,7 @@ data class SessionDecisionInput(
 
 /**
  * Pure decision engine producing the 30-second ECG session screening summary
- * from per-beat 1D-CNN AAMI counts, signal quality index (SQI), heart rate, and AFib R-R inference.
+ * from per-beat 1D-CNN AAMI counts, seconds of clean signal, heart rate, and AFib R-R inference.
  */
 object SessionDecisionEngine {
     /** Từ chừng này giây sóng sạch trở lên thì kết quả có độ tin cậy cao; ít hơn thì vẫn ra kết quả nhưng độ tin cậy thấp */
@@ -42,9 +40,9 @@ object SessionDecisionEngine {
     private const val MIN_SKIPPED_SECONDS_TO_MENTION = 5
 
     private const val STEADY_FINGER_ADVICE =
-        "Tựa cẳng tay lên bàn, đặt ngón tay nhẹ và giữ nguyên lực chạm trên nút Home, rồi đo lại."
+        "Tựa cẳng tay lên bàn, đặt ngón tay nhẹ và giữ nguyên lực chạm trên nút Home. Siết dây vừa khít, lau khô tay và mặt sau đồng hồ, rồi đo lại."
     private const val RELAX_ARM_ADVICE =
-        "Thả lỏng tay, tựa cả hai cẳng tay lên bàn, ngồi yên và không nói chuyện khi đo, rồi đo lại."
+        "Thả lỏng tay, tựa cả hai cẳng tay lên bàn, ngồi yên và không nói chuyện khi đo. Lau khô tay và mặt sau đồng hồ, tránh xa bộ sạc và thiết bị đang cắm điện, rồi đo lại."
 
     private fun isTremorMostly(input: SessionDecisionInput) =
         input.tremorSeconds > 0f && 2 * input.tremorSeconds >= input.recordedSeconds - input.cleanSeconds
@@ -55,6 +53,10 @@ object SessionDecisionEngine {
 
     private fun cleanSignalAdvice(input: SessionDecisionInput) =
         if (isTremorMostly(input)) RELAX_ARM_ADVICE else STEADY_FINGER_ADVICE
+
+    /** Cùng lời nhắc với lúc đang đo, để người đo nhận ra ngay */
+    private fun shortTip(input: SessionDecisionInput) =
+        MeasurementSessionRules.signalHint(if (isTremorMostly(input)) SignalProblem.TREMOR else SignalProblem.DRIFT)
 
     fun evaluateSession(input: SessionDecisionInput): EcgClassificationResult {
         val evaluatedCount = input.evaluatedCount
@@ -180,15 +182,10 @@ object SessionDecisionEngine {
             simpleDesc
         }
 
-        // Có kết luận nhưng dựa trên ít sóng sạch (dưới 25 giây) hoặc sóng nhiều gai nhiễu: độ tin cậy thấp
-        val isNoisyOverall = input.noiseRatio >= 0.35f || input.sqiScore < 45
-        val isLowConfidence = !isPoorSignal && finalAami != "I" &&
-            (input.cleanSeconds < MIN_CLEAN_SECONDS_FOR_NORMAL || isNoisyOverall)
-        val description = when {
-            !isLowConfidence -> withSkipNote
-            input.cleanSeconds < MIN_CLEAN_SECONDS_FOR_NORMAL -> "$withSkipNote $LOW_CONFIDENCE_NOTE: ${notEnoughCleanSignal(input)}"
-            else -> "$withSkipNote $LOW_CONFIDENCE_NOTE: tín hiệu có nhiều nhiễu do cử động (SQI ${input.sqiScore}%)."
-        }
+        // Chỉ xét số giây sóng sạch: nhịp trong đoạn nhiễu đã bị bỏ trước đó. Không chấm trên sóng thô, vì điện lưới 1-3 mV
+        // làm sóng thô nhiều gai dù bộ lọc loại sạch. DS1 ghép điện lưới thật: báo nhầm nhịp thất 6,5% -> 7,0%, rung nhĩ 4,7% -> 6,3%.
+        val isLowConfidence = !isPoorSignal && finalAami != "I" && input.cleanSeconds < MIN_CLEAN_SECONDS_FOR_NORMAL
+        val description = if (isLowConfidence) "$withSkipNote $LOW_CONFIDENCE_NOTE: ${notEnoughCleanSignal(input)}" else withSkipNote
         val advice = if (isLowConfidence) "$baseAdvice ${cleanSignalAdvice(input)}" else baseAdvice
 
         val avgConf = if (evaluatedCount > 0) (input.confidenceSum / evaluatedCount).coerceIn(0f, 99.5f) else 0.0f
@@ -205,6 +202,7 @@ object SessionDecisionEngine {
             simpleDescription = description,
             adviceText = advice,
             isPoorSignal = isPoorSignal,
+            shortTip = if (isPoorSignal) shortTip(input) else "",
             isLowConfidence = isLowConfidence
         )
     }

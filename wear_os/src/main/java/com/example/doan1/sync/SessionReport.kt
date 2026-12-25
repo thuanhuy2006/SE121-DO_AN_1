@@ -96,7 +96,6 @@ class SessionReport(
         put("afibProbability", rounded(afib?.probability ?: 0f, 1000.0))
         put("afibValid", afib?.isValid ?: false)
         put("sqiScore", sqiScore)
-        put("symptoms", JSONArray())
         if (noise != null) put("noise", JSONObject().apply {
             put("tremorLimit", rounded(SignalStability.MAX_TREMOR_RATIO, 1000.0))
             put("driftLimit", rounded(SignalStability.MAX_DRIFT_RATIO, 1000.0))

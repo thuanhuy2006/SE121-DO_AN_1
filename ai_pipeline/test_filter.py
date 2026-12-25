@@ -26,7 +26,7 @@ sys.path.insert(0, THIS_DIR)
 from afib_features import extract_rr_features  # noqa: E402
 from beat_context_features import extract_context_features, normalize_session_polarity  # noqa: E402
 from preprocess import (  # noqa: E402
-    PEAK_SEARCH_RADIUS, PEAK_SWITCH_RATIO, align_r_peaks, filter_ecg, filter_ecg_causal, normalize_signal,
+    PEAK_SEARCH_RADIUS, PEAK_SWITCH_RATIO, align_r_peaks, clean_session_waveform, filter_ecg, filter_ecg_causal, normalize_signal,
     resample_to_length,
 )
 from train_beat_context import OUTPUT_PATH, WATCH_ASSET, WATCH_GOLDEN, BeatContextModel  # noqa: E402
@@ -39,6 +39,8 @@ FS = 360
 KOTLIN_PROCESSOR = os.path.join(
     THIS_DIR, "..", "wear_os", "src", "main", "java", "com", "example", "doan1", "sensor", "EcgSignalProcessor.kt"
 )
+KOTLIN_CLEANER = os.path.join(os.path.dirname(KOTLIN_PROCESSOR), "SessionWaveformCleaner.kt")
+KOTLIN_RHYTHM = os.path.join(os.path.dirname(KOTLIN_PROCESSOR), "SessionRhythm.kt")
 DATASET_BUILDER = os.path.join(THIS_DIR, "build_aami_interpatient_dataset.py")
 
 
@@ -149,6 +151,44 @@ class TestKotlinSync(unittest.TestCase):
         kt_radius = int(re.search(r"PEAK_SEARCH_RADIUS\s*=\s*(\d+)", self.kt).group(1))
         kt_ratio = float(re.search(r"PEAK_SWITCH_RATIO\s*=\s*([0-9.]+)f", self.kt).group(1))
         self.assertEqual((kt_radius, kt_ratio), (PEAK_SEARCH_RADIUS, PEAK_SWITCH_RATIO))
+
+
+class TestSessionWaveformCleaner(unittest.TestCase):
+    """Bước làm sạch sóng cả phiên trước khi cắt nhịp cuối phiên (SessionWaveformCleaner.kt)."""
+
+    def test_coefficients_match_watch(self):
+        with open(KOTLIN_CLEANER, encoding="utf-8") as f:
+            kt = f.read()
+        b, a = iirnotch(50.0, 4.0, FS)
+        np.testing.assert_allclose([_kotlin_float(kt, n) for n in ("NOTCH_B0", "NOTCH_B1", "NOTCH_A2")], [b[0], b[1], a[2]], atol=1e-6)
+        b, a = butter(2, 40.0, btype="low", fs=FS)
+        np.testing.assert_allclose([_kotlin_float(kt, n) for n in ("LOWPASS_B0", "LOWPASS_B1", "LOWPASS_A1", "LOWPASS_A2")],
+                                   [b[0], b[1], a[1], a[2]], atol=1e-6)
+
+    def test_mains_and_drift_removed_heartbeat_kept(self):
+        t = np.arange(20 * FS) / FS
+        heart = sum(0.5 * _gaussian(len(t), 180 + 288 * i, 4) for i in range(24))
+        noisy = heart + 0.3 * np.sin(2 * np.pi * 50.2 * t) + 0.3 * np.sin(2 * np.pi * 0.25 * t)
+        cleaned = clean_session_waveform(noisy)
+        self.assertLess(np.abs(cleaned - heart)[FS:-FS].max(), 0.12)
+        self.assertLess(_tone_amplitude(cleaned, 50.2), 0.01)
+        self.assertEqual(int(np.argmax(cleaned[1500:1788])), int(np.argmax(heart[1500:1788])))
+
+
+class TestSessionRhythm(unittest.TestCase):
+    """Bộ lọc dò lại nhịp để xét rung nhĩ (SessionRhythm.kt)."""
+
+    def test_band_coefficients_match_scipy(self):
+        with open(KOTLIN_RHYTHM, encoding="utf-8") as f:
+            kt = f.read()
+
+        def sections(name: str) -> np.ndarray:
+            block = re.search(name + r"\s*=\s*arrayOf\((.*?)\n    \)", kt, re.S).group(1)
+            return np.array([[float(v) for v in row.split(",")] for row in re.findall(r"doubleArrayOf\(([^)]*)\)", block)])
+
+        sos = butter(2, [6.0, 20.0], btype="band", fs=FS, output="sos")
+        np.testing.assert_allclose(sections("BAND_B"), sos[:, :3], atol=1e-9)
+        np.testing.assert_allclose(sections("BAND_A"), sos[:, 4:], atol=1e-9)
 
 
 def _gaussian(n: int, center: float, width: float) -> np.ndarray:

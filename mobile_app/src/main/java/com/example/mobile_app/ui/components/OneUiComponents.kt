@@ -1,8 +1,6 @@
 ﻿package com.example.mobile_app.ui.components
 
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.Canvas
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,24 +17,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mobile_app.R
+import com.example.mobile_app.ui.theme.OnCoral
 import com.example.mobile_app.ui.theme.OneUiTheme
 
 /**
@@ -100,7 +96,7 @@ fun OneUiPillButton(
     }
     val targetTextColor = when {
         !enabled -> colors.textMuted
-        isPrimary -> Color.White
+        isPrimary -> OnCoral
         else -> colors.textPrimary
     }
     val targetBorder = when {
@@ -200,137 +196,55 @@ fun OneUiLargeHeader(
     }
 }
 
-/**
- * Bộ Vector Icon y tế chuyên nghiệp vẽ bằng Canvas cho Bottom Navigation Bar
- */
+/** Dùng khi đang đọc dữ liệu đã lưu, để không ghi nhầm là chưa có kết quả */
 @Composable
-fun EcgPulseIcon(color: Color, modifier: Modifier = Modifier.size(22.dp)) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-
-        val path = Path().apply {
-            moveTo(w * 0.05f, h * 0.52f)
-            lineTo(w * 0.28f, h * 0.52f)
-            lineTo(w * 0.38f, h * 0.22f)
-            lineTo(w * 0.52f, h * 0.85f)
-            lineTo(w * 0.65f, h * 0.38f)
-            lineTo(w * 0.74f, h * 0.52f)
-            lineTo(w * 0.95f, h * 0.52f)
-        }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
+fun OneUiLoadingIndicator() {
+    Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = OneUiTheme.colors.ecgCoral)
     }
 }
 
+/** Biểu tượng nét của app (res/drawable/ic_*.xml), tô theo màu truyền vào; chỉ để minh họa vì luôn đi kèm chữ */
 @Composable
-fun HistoryChartIcon(color: Color, modifier: Modifier = Modifier.size(22.dp)) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-
-        val barWidth = w * 0.20f
-        val gap = w * 0.13f
-
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(w * 0.08f, h * 0.45f),
-            size = Size(barWidth, h * 0.45f),
-            cornerRadius = CornerRadius(4f, 4f)
-        )
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(w * 0.08f + barWidth + gap, h * 0.20f),
-            size = Size(barWidth, h * 0.70f),
-            cornerRadius = CornerRadius(4f, 4f)
-        )
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(w * 0.08f + (barWidth + gap) * 2, h * 0.35f),
-            size = Size(barWidth, h * 0.55f),
-            cornerRadius = CornerRadius(4f, 4f)
-        )
-    }
+fun AppIcon(@DrawableRes icon: Int, color: Color, modifier: Modifier = Modifier, size: Dp = 22.dp) {
+    Icon(painter = painterResource(icon), contentDescription = null, tint = color, modifier = modifier.size(size))
 }
 
+/** Mũi tên báo mục đang mở hay thu gọn */
 @Composable
-fun SettingsGearIcon(color: Color, modifier: Modifier = Modifier.size(22.dp)) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val center = Offset(w / 2f, h / 2f)
-
-        drawCircle(
-            color = color,
-            radius = w * 0.20f,
-            center = center,
-            style = Stroke(width = 2.2f)
-        )
-        drawCircle(
-            color = color,
-            radius = w * 0.38f,
-            center = center,
-            style = Stroke(
-                width = 2.2f,
-                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5f, 6f), 0f)
-            )
-        )
-    }
+fun ExpandIcon(isExpanded: Boolean) {
+    AppIcon(if (isExpanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down, OneUiTheme.colors.textMuted, size = 20.dp)
 }
 
-/**
- * Hiển thị danh sách huy hiệu triệu chứng người dùng ghi nhận sau khi đo (Symptom Badges)
- * Tự động xuống dòng bằng FlowRow, không bao giờ bị tràn mép màn hình.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** Một dòng cài đặt: biểu tượng, tên, một dòng phụ (nếu có) và phần bên phải */
 @Composable
-fun SymptomBadgesRow(
-    symptoms: List<String>,
-    modifier: Modifier = Modifier
+fun SettingRow(
+    @DrawableRes icon: Int,
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String = "",
+    subtitleColor: Color = OneUiTheme.colors.textSecondary,
+    iconColor: Color = OneUiTheme.colors.textPrimary,
+    iconBackground: Color = OneUiTheme.colors.cardSubtle,
+    trailing: @Composable () -> Unit = {}
 ) {
-    if (symptoms.isEmpty()) return
     val colors = OneUiTheme.colors
-
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        symptoms.forEach { symptom ->
-            val isUrgent = symptom.contains("Tức ngực") || symptom.contains("Đau ngực") || symptom.contains("Khó thở")
-            val isNone = symptom.contains("Không có triệu chứng")
-            val bg = when {
-                isUrgent -> colors.alertBg
-                isNone -> colors.cardSubtle
-                else -> colors.vitalCyanBg
-            }
-            val textColor = when {
-                isUrgent -> colors.alert
-                isNone -> colors.textSecondary
-                else -> colors.vitalCyan
-            }
-            val icon = when {
-                isUrgent -> "⚠️ "
-                isNone -> "✓ "
-                else -> "🩺 "
-            }
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(bg)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = "$icon$symptom",
-                    color = textColor,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier.size(42.dp).clip(CircleShape).background(iconBackground),
+            contentAlignment = Alignment.Center
+        ) {
+            AppIcon(icon, iconColor)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            if (subtitle.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(text = subtitle, color = subtitleColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        Spacer(modifier = Modifier.width(8.dp))
+        trailing()
     }
 }

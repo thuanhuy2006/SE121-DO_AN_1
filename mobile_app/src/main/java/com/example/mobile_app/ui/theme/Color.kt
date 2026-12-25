@@ -45,6 +45,8 @@ val MedicalGridColor = Color(0xFFE2E8F0)
 // 1. Màu nhận diện ECG (Samsung Health Coral Orange)
 val SamsungEcgCoralLight = Color(0xFFFA5A32)
 val SamsungEcgCoralDark = Color(0xFFFA7252)       // Cam san hô êm mắt, tránh chói lóa trên nền tối
+/** Chữ trên nền cam: chữ trắng chỉ đạt tương phản khoảng 3:1, chữ sẫm đạt trên 6:1 */
+val OnCoral = Color(0xFF1C0D08)
 val SamsungEcgCoralLightBg = Color(0xFFFFF0EC)
 val SamsungEcgCoralDarkBg = Color(0xFF331F1B)     // Nền cam trầm dịu
 

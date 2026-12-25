@@ -91,7 +91,8 @@ class EcgMeasurementAccuracyTest {
             val from = (peak - 30).coerceAtLeast(0)
             val to = (peak + 30).coerceAtMost(wave.size - 1)
             val trueMax = (from..to).maxByOrNull { wave[it] } ?: -1
-            assertEquals("Chỉ số đỉnh R phải trùng đỉnh của sóng đã lưu", trueMax, peak)
+            // Sóng lưu đã lọc hai chiều nên đỉnh có thể lệch 1 mẫu (3 ms) so với lúc dò
+            assertTrue("Đỉnh R ở $peak, đỉnh của sóng đã lưu ở $trueMax", abs(trueMax - peak) <= 1)
         }
     }
 

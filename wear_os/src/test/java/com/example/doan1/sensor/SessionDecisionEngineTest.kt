@@ -19,8 +19,6 @@ class SessionDecisionEngineTest {
                 confidenceSum = 36 * 92f,
                 totalLatencyMs = 36 * 8L,
                 avgBpm = 88,
-                noiseRatio = 0.05f,
-                sqiScore = 92,
                 afibResult = AfibResult(isAfib = true, probability = 0.88f, latencyMs = 2L, isValid = true)
             )
         )
@@ -39,8 +37,6 @@ class SessionDecisionEngineTest {
                 confidenceSum = 34 * 90f,
                 totalLatencyMs = 34 * 7L,
                 avgBpm = 74,
-                noiseRatio = 0.02f,
-                sqiScore = 95,
                 afibResult = AfibResult(isAfib = false, probability = 0.10f, latencyMs = 1L, isValid = true)
             )
         )
@@ -61,8 +57,6 @@ class SessionDecisionEngineTest {
                 confidenceSum = 30 * 91f,
                 totalLatencyMs = 30 * 7L,
                 avgBpm = 72,
-                noiseRatio = 0.03f,
-                sqiScore = 94,
                 afibResult = AfibResult(isValid = false)
             )
         )
@@ -81,8 +75,6 @@ class SessionDecisionEngineTest {
                 confidenceSum = 40 * 91f,
                 totalLatencyMs = 40 * 7L,
                 avgBpm = 92,
-                noiseRatio = 0.03f,
-                sqiScore = 94,
                 afibResult = AfibResult(isAfib = true, probability = 0.82f, latencyMs = 1L, isValid = true)
             )
         )
@@ -112,25 +104,7 @@ class SessionDecisionEngineTest {
     }
 
     @Test
-    fun testLowSqiGivesLowConfidenceAndFewBeatsAreInconclusive() {
-        val lowSqi = SessionDecisionEngine.evaluateSession(
-            SessionDecisionInput(
-                evaluatedCount = 20,
-                classCounts = intArrayOf(20, 0, 0, 0, 0),
-                probSums = floatArrayOf(19f, 0.3f, 0.3f, 0.2f, 0.2f),
-                confidenceSum = 20 * 80f,
-                totalLatencyMs = 20 * 7L,
-                avgBpm = 75,
-                noiseRatio = 0.40f,
-                sqiScore = 30,
-                afibResult = AfibResult(isAfib = false, probability = 0.05f, latencyMs = 1L, isValid = true)
-            )
-        )
-        // Sóng sạch đủ nhưng nhiều gai nhiễu: vẫn có kết luận, kèm độ tin cậy thấp
-        assertEquals("N", lowSqi.aamiClass)
-        assertTrue(lowSqi.isLowConfidence)
-        assertFalse(lowSqi.isPoorSignal)
-
+    fun fewBeatsAreInconclusive() {
         val fewBeats = SessionDecisionEngine.evaluateSession(
             SessionDecisionInput(
                 evaluatedCount = 4,
@@ -139,8 +113,6 @@ class SessionDecisionEngineTest {
                 confidenceSum = 360f,
                 totalLatencyMs = 28L,
                 avgBpm = 70,
-                noiseRatio = 0.0f,
-                sqiScore = 95,
                 afibResult = AfibResult(isValid = false)
             )
         )
@@ -158,8 +130,6 @@ class SessionDecisionEngineTest {
                 confidenceSum = 35 * 96f,
                 totalLatencyMs = 35 * 6L,
                 avgBpm = 72,
-                noiseRatio = 0.02f,
-                sqiScore = 96,
                 afibResult = AfibResult(isAfib = false, probability = 0.05f, latencyMs = 1L, isValid = true)
             )
         )
@@ -179,8 +149,6 @@ class SessionDecisionEngineTest {
                 confidenceSum = 0f,
                 totalLatencyMs = 0L,
                 avgBpm = 72,
-                noiseRatio = 0.02f,
-                sqiScore = 95,
                 afibResult = AfibResult(isAfib = false, probability = 0.05f, latencyMs = 1L, isValid = true),
                 invalidBeatCount = 34
             )
@@ -200,8 +168,6 @@ class SessionDecisionEngineTest {
                 confidenceSum = 32 * 92f,
                 totalLatencyMs = 32 * 8L,
                 avgBpm = 72,
-                noiseRatio = 0.02f,
-                sqiScore = 95,
                 afibResult = AfibResult(isAfib = false, probability = 0.05f, latencyMs = 1L, isValid = true),
                 invalidBeatCount = 2
             )
@@ -217,8 +183,6 @@ class SessionDecisionEngineTest {
         confidenceSum = 30 * 90f,
         totalLatencyMs = 30 * 7L,
         avgBpm = bpm,
-        noiseRatio = 0.02f,
-        sqiScore = 95,
         afibResult = AfibResult(isAfib = false, probability = 0.05f, latencyMs = 1L, isValid = true)
     )
 
@@ -249,8 +213,6 @@ class SessionDecisionEngineTest {
         confidenceSum = 30 * 92f,
         totalLatencyMs = 30 * 8L,
         avgBpm = 72,
-        noiseRatio = 0f,
-        sqiScore = 95,
         afibResult = AfibResult(isAfib = isAfib, probability = if (isAfib) 0.9f else 0.02f, latencyMs = 1L, isValid = true),
         cleanSeconds = cleanSeconds
     )
@@ -260,6 +222,8 @@ class SessionDecisionEngineTest {
         val enough = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(25f))
         assertEquals("N", enough.aamiClass)
         assertFalse(enough.isLowConfidence)
+        // Đo thêm tới 60 giây mới gom đủ 25 giây sạch thì vẫn là đủ
+        assertFalse(SessionDecisionEngine.evaluateSession(inputWithCleanSignal(25f).copy(recordedSeconds = 60f)).isLowConfidence)
 
         val tooShort = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(24f))
         assertEquals("Dưới 25 giây vẫn ra kết quả", "N", tooShort.aamiClass)
@@ -295,6 +259,10 @@ class SessionDecisionEngineTest {
         assertTrue(tremor.adviceText, tremor.adviceText.contains("Thả lỏng tay"))
         val drift = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(9f).copy(tremorSeconds = 2f))
         assertTrue(drift.simpleDescription, drift.simpleDescription.contains("ngón tay"))
+        assertEquals("Thả lỏng tay", tremor.shortTip)
+        assertEquals("Giữ yên ngón tay", drift.shortTip)
+        val normal = SessionDecisionEngine.evaluateSession(inputWithCleanSignal(30f))
+        assertEquals("Có kết luận thì không cần lời khuyên đo lại", "", normal.shortTip)
     }
 
     @Test

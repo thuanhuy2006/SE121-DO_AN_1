@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bản một màu: hệ thống tự tô nên phải vẽ bằng nét -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M54,78C40,67 30,58.5 30,46.5C30,38.5 36,33 43,33C47.8,33 51.8,35.5 54,39.5C56.2,35.5 60.2,33 65,33C72,33 78,38.5 78,46.5C78,58.5 68,67 54,78Z"
+        android:strokeWidth="5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M38,54H45L49,46L55,62L59,54H70"
+        android:strokeWidth="4.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
