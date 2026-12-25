@@ -31,6 +31,8 @@ object AfibFeatureExtractor {
     const val RR_MAX_MS = 2000L
     const val MIN_RR_COUNT = 15
     const val NUM_FEATURES = 12
+    /** 50 ms: đỉnh dò lúc đo và đỉnh dò lại cách nhau chừng này vẫn là một nhịp */
+    private const val MAX_PEAK_OFFSET = 18
 
     private const val SAMPEN_M = 2
     private const val SAMPEN_R_FACTOR = 0.2
@@ -52,12 +54,16 @@ object AfibFeatureExtractor {
      * không kề nhịp S, V, F. Nếu bỏ như vậy còn quá ít khoảng thì chỉ bỏ nhịp V và F: khi rung nhĩ thật, nhịp nào đến sớm
      * cũng dễ bị gán nhầm là S. Luật này được chọn trên DS1.
      *
-     * @param classByPeak lớp AAMI của từng nhịp theo vị trí đỉnh R; nhịp không có nhãn được coi là nhịp nền
+     * @param classByPeak lớp AAMI của từng nhịp theo vị trí đỉnh R dò lúc đo, có thể lệch tới [MAX_PEAK_OFFSET] mẫu so với đỉnh
+     * trong [intervals]; nhịp không có nhãn được coi là nhịp nền
      * @return null nếu không còn đủ [MIN_RR_COUNT] khoảng để xét
      */
     fun extractFeaturesWithoutEctopy(intervals: List<RrInterval>, classByPeak: Map<Int, Int>): FloatArray? {
+        fun classNear(peak: Int): Int? =
+            classByPeak.keys.minByOrNull { abs(it - peak) }?.takeIf { abs(it - peak) <= MAX_PEAK_OFFSET }?.let(classByPeak::get)
+        val labelled = intervals.map { Triple(classNear(it.fromPeak), classNear(it.toPeak), it.ms) }
         fun without(vararg excluded: Int) = extractFeatures(
-            intervals.filter { classByPeak[it.fromPeak] !in excluded.toList() && classByPeak[it.toPeak] !in excluded.toList() }.map { it.ms }
+            labelled.filter { (from, to, _) -> from !in excluded.toList() && to !in excluded.toList() }.map { it.third }
         )
         return without(1, 2, 3) ?: without(2, 3)
     }

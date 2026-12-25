@@ -23,6 +23,8 @@ data class EcgClassificationResult(
     val isValid: Boolean = true,
     /** Không kết luận được vì sóng nhiễu hoặc yếu: đo lại đúng cách có thể có kết quả. Khác với lỗi mô hình. */
     val isPoorSignal: Boolean = false,
+    /** Việc cần sửa khi [isPoorSignal], vài từ để hiện trên đồng hồ; lời khuyên đầy đủ ở [adviceText] */
+    val shortTip: String = "",
     /** Có kết luận nhưng dựa trên ít sóng sạch (dưới 25 giây) hoặc sóng nhiều nhiễu */
     val isLowConfidence: Boolean = false
 )

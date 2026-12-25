@@ -96,11 +96,10 @@ class SignalStabilityTest {
     }
 
     @Test
-    fun qualityScoreCannotExceedTheShareOfCleanSignal() {
-        val halfNoisy = NoiseMap(BooleanArray(300) { it < 150 })
-        assertEquals(50, halfNoisy.limitQualityScore(95))
-        assertEquals(30, halfNoisy.limitQualityScore(30))
-        assertEquals(95, NoiseMap(BooleanArray(300)).limitQualityScore(95))
+    fun qualityScoreIsTheShareOfCleanSignal() {
+        assertEquals(50, NoiseMap(BooleanArray(300) { it < 150 }).cleanPercent)
+        assertEquals(100, NoiseMap(BooleanArray(300)).cleanPercent)
+        assertEquals(0, NoiseMap(BooleanArray(0)).cleanPercent)
     }
 
     @Test
@@ -149,7 +148,7 @@ class SignalStabilityTest {
     @Test
     fun muscleTremorStretchIsMarkedAndTheRestIsKept() {
         // QRS 0,35 mV như các phiên đo thật bị nhiễu; run tay từ giây 13 tới 23 của phiên
-        val noise = tremor(3, rmsMv = 0.05, from = 16.0, to = 26.0)
+        val noise = tremor(3, rmsMv = 0.085, from = 16.0, to = 26.0)
         val s = record(33.0, startAt = 3.0) { t -> rs.sumOf { sinusBeat(t, it, 0.35) } + noise(t) }
         val map = s.processor.excludeNoisyStretches(s.peaks)
         assertTrue("Còn ${map.cleanSeconds} giây sạch", map.cleanSeconds in 17f..22f)
@@ -171,20 +170,26 @@ class SignalStabilityTest {
         s.processor.sessionNoiseMap(s.peaks).tremorPerSecond().drop(2).dropLast(2).sorted().let { it[it.size / 2] }
 
     @Test
-    fun tremorAtFiveHundredthsOfQrsIsKeptNowThatTheModelKnowsWatchNoise() {
-        // Phiên đo thật ngày 09/12 ở mức 0,05-0,058. Model đã học nhiễu đồng hồ, trên DS1 có nhiễu tới 0,055 không kém mức 0,04 cũ
-        // Run cơ 10-45 Hz chỉ còn khoảng một nửa sau khi trừ trung bình 25 ms, nên độ lệch chuẩn gần gấp đôi mức cần đo
-        val noise = tremor(16, rmsMv = 0.057, from = 0.0, to = 99.0)
+    fun moderateTremorIsKeptNowThatTheModelKnowsWatchNoise() {
+        // Run cơ 10-45 Hz còn khoảng một phần ba sau khi lọc 40 Hz và trừ trung bình 25 ms. Mức này trên DS1 không gây báo nhầm
+        val noise = tremor(16, rmsMv = 0.06, from = 0.0, to = 99.0)
         val s = record(33.0, startAt = 3.0) { t -> rs.sumOf { sinusBeat(t, it, 0.6) } + noise(t) }
-        assertTrue("Mức run cơ đo được ${measuredTremor(s)}", measuredTremor(s) in 0.045f..0.053f)
+        assertTrue("Mức run cơ đo được ${measuredTremor(s)}", measuredTremor(s) in 0.028f..0.04f)
         val clean = s.processor.excludeNoisyStretches(s.peaks).cleanSeconds
         assertTrue("Còn $clean giây sạch", clean > 27f)
     }
 
     @Test
+    fun tremorFoundBetweenBeatsIsStillReportedAsTremor() {
+        val noise = tremor(16, rmsMv = 0.1, from = 0.0, to = 99.0)
+        val s = record(33.0, startAt = 3.0) { t -> rs.sumOf { sinusBeat(t, it, 0.6) } + noise(t) }
+        assertEquals(SignalProblem.TREMOR, s.processor.recentSignalProblem(s.peaks))
+    }
+
+    @Test
     fun tremorAboveTheLimitIsStillMarked() {
-        // Từ 0,06 trở lên, trên DS1 phiên bình thường bị báo nhầm nhiều hơn hẳn: vẫn phải loại
-        val noise = tremor(17, rmsMv = 0.084, from = 0.0, to = 99.0)
+        // DS1 ghép run tay: phiên bình thường gần như không bị báo nhầm tới 0,06, rồi 5% ở 0,06-0,07 và 14% ở 0,07-0,08: vẫn phải loại
+        val noise = tremor(17, rmsMv = 0.14, from = 0.0, to = 99.0)
         val s = record(33.0, startAt = 3.0) { t -> rs.sumOf { sinusBeat(t, it, 0.6) } + noise(t) }
         assertTrue("Mức run cơ đo được ${measuredTremor(s)}", measuredTremor(s) > 0.06f)
         assertTrue(s.processor.excludeNoisyStretches(s.peaks).cleanSeconds < 5f)
@@ -194,7 +199,7 @@ class SignalStabilityTest {
     fun recentProblemTellsTremorFromDrift() {
         val quiet = record(13.0, startAt = 3.0) { t -> rs.sumOf { sinusBeat(t, it, 0.6) } }
         assertEquals(SignalProblem.NONE, quiet.processor.recentSignalProblem(quiet.peaks))
-        val shaky = tremor(5, rmsMv = 0.08, from = 9.0, to = 99.0)
+        val shaky = tremor(5, rmsMv = 0.13, from = 9.0, to = 99.0)
         val tremorSession = record(13.0, startAt = 3.0) { t -> rs.sumOf { sinusBeat(t, it, 0.4) } + shaky(t) }
         assertEquals(SignalProblem.TREMOR, tremorSession.processor.recentSignalProblem(tremorSession.peaks))
         val drifting = record(13.0, startAt = 3.0) { t -> rs.sumOf { sinusBeat(t, it, 0.6) } + contactShift(t, 11.0, 2.5) }
@@ -205,7 +210,7 @@ class SignalStabilityTest {
 
     @Test
     fun noiseLevelOfEverySecondIsKept() {
-        val noise = tremor(6, rmsMv = 0.05, from = 16.0, to = 26.0)
+        val noise = tremor(6, rmsMv = 0.085, from = 16.0, to = 26.0)
         val s = record(33.0, startAt = 3.0) { t -> rs.sumOf { sinusBeat(t, it, 0.35) } + noise(t) }
         val map = s.processor.excludeNoisyStretches(s.peaks)
         val tremorLevels = map.tremorPerSecond()
@@ -248,7 +253,7 @@ class SignalStabilityTest {
 
     @Test
     fun settlingCheckWaitsForTremorToStop() {
-        val shaky = tremor(8, rmsMv = 0.05, from = 0.0, to = 99.0)
+        val shaky = tremor(8, rmsMv = 0.085, from = 0.0, to = 99.0)
         val check = settlingCheckAfter(6.0) { t -> rs.sumOf { sinusBeat(t, it, 0.35) } + shaky(t) }!!
         assertEquals(SignalProblem.TREMOR, check.problem)
         assertTrue("Mức nhiễu ${check.level}", check.level > 1f)
@@ -294,7 +299,7 @@ class SignalStabilityTest {
     @Test
     fun settlingCheckIsNotFooledByASingleSpike() {
         // Gai nhiễu ngắn (chạm, cọ dây đeo) cao gấp 3 QRS: lấy biên độ cả đoạn làm biên độ QRS thì run tay trông nhỏ đi 3 lần
-        val shaky = tremor(14, rmsMv = 0.055, from = 0.0, to = 99.0)
+        val shaky = tremor(14, rmsMv = 0.09, from = 0.0, to = 99.0)
         val check = settlingCheckAfter(8.0) { t ->
             val spike = if ((t % 2.0) in 1.20..1.23) 1.2 else 0.0
             rs.sumOf { sinusBeat(t, it, 0.35) } + shaky(t) + spike
@@ -306,10 +311,11 @@ class SignalStabilityTest {
     fun settlingCheckDoesNotPassBeforeAnyBeatIsFound() {
         // Giây thứ 3: bộ dò nhịp còn đang học nên chưa có nhịp nào để lấy biên độ QRS; không được cho bắt đầu đếm chỉ vì
         // biên độ cả đoạn (có gai nhiễu) làm run tay trông nhỏ
-        val shaky = tremor(15, rmsMv = 0.055, from = 0.0, to = 99.0)
+        val shaky = tremor(15, rmsMv = 0.1, from = 0.0, to = 99.0)
         val signal = { t: Double -> rs.sumOf { sinusBeat(t, it, 0.35) } + shaky(t) + if ((t % 2.0) in 1.20..1.23) 1.2 else 0.0 }
         for (seconds in listOf(2.7, 3.0, 3.3)) {
-            assertTrue("Ở giây $seconds", settlingCheckAfter(seconds, signal)?.problem != SignalProblem.NONE)
+            val check = settlingCheckAfter(seconds, signal)
+            assertTrue("Ở giây $seconds mức ${check?.level}", check?.problem != SignalProblem.NONE)
         }
     }
 

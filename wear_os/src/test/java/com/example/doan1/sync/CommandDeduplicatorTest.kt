@@ -9,15 +9,15 @@ class CommandDeduplicatorTest {
     @Test
     fun sameCommandWithinWindowIsDuplicate() {
         val dedup = CommandDeduplicator(dedupWindowMs = 3_000L)
-        assertFalse(dedup.isDuplicate("/restart_session", "{}", nowMs = 1_000L))
-        assertTrue(dedup.isDuplicate("/restart_session", "{}", nowMs = 2_500L))
+        assertFalse(dedup.isDuplicate("/ping_test", "{}", nowMs = 1_000L))
+        assertTrue(dedup.isDuplicate("/ping_test", "{}", nowMs = 2_500L))
     }
 
     @Test
     fun sameCommandAfterWindowIsAccepted() {
         val dedup = CommandDeduplicator(dedupWindowMs = 3_000L)
-        assertFalse(dedup.isDuplicate("/start_measurement", "{}", nowMs = 0L))
-        assertFalse(dedup.isDuplicate("/start_measurement", "{}", nowMs = 3_500L))
+        assertFalse(dedup.isDuplicate("/sync_data_layer", "{}", nowMs = 0L))
+        assertFalse(dedup.isDuplicate("/sync_data_layer", "{}", nowMs = 3_500L))
     }
 
     @Test
@@ -25,7 +25,7 @@ class CommandDeduplicatorTest {
         val dedup = CommandDeduplicator()
         assertFalse(dedup.isDuplicate("/session_ack", "{\"sessionId\":\"a\"}", nowMs = 0L))
         assertFalse(dedup.isDuplicate("/session_ack", "{\"sessionId\":\"b\"}", nowMs = 10L))
-        assertFalse(dedup.isDuplicate("/update_symptoms", "{\"sessionId\":\"a\"}", nowMs = 20L))
+        assertFalse(dedup.isDuplicate("/model_switch", "{\"sessionId\":\"a\"}", nowMs = 20L))
     }
 
     @Test

@@ -24,15 +24,29 @@ object MeasurementSessionRules {
      * nên được bù ở phần đo thêm. Dài hơn thì dừng phiên.
      */
     const val LEAD_OFF_GRACE_MS = 2000L
+    /**
+     * Phải tiếp xúc liền chừng này mẫu 500 Hz (0,3 giây) mới tính là đã chạm phím. Lúc cảm biến vừa bật, điện áp còn quét
+     * khoảng 0,2 giây và có thể báo tiếp xúc trong một gói 10 mẫu dù chưa ai chạm; tin ngay thì phiên tự mở rồi tự hủy.
+     */
+    const val MIN_CONTACT_SAMPLES = 150
     /** Màn hình báo dừng phiên tự đóng sau chừng này để về màn hình đo */
     const val ABORT_NOTICE_MS = 3000L
     /** Bấm "Đo ECG" mà chừng này thời gian chưa chạm phím thì tắt cảm biến, về màn hình đầu */
     const val ARM_TIMEOUT_MS = 30_000L
+    /** Bấm "Đo ECG" chừng này mà chưa có tiếp xúc thì nhắc đeo đồng hồ; người đang đeo thường chạm trong khoảng 6 giây */
+    const val WEAR_REMINDER_MS = 8_000L
     /** Bấm "Đo ECG" chừng này mà cảm biến chưa bật thì kết nối lại dịch vụ Samsung; lần thứ hai vẫn không được thì báo lỗi */
     const val TRACKER_START_CHECK_MS = 3000L
     const val ARMED_MESSAGE = "Đặt ngón tay lên phím trên"
     const val LEAD_OFF_HOLD_MESSAGE = "Mất tiếp xúc • Chạm lại phím trên"
-    const val LEAD_OFF_ABORT_MESSAGE = "Mất tiếp xúc quá 2 giây • Đo lại"
+
+    // Lý do dừng phiên, hiện nguyên văn trên màn hình đồng hồ nên phải ngắn
+    const val LEAD_OFF_ABORT_MESSAGE = "Nhấc tay quá sớm"
+    const val FLATLINE_ABORT_MESSAGE = "Chưa có tín hiệu"
+    const val TAKEN_OFF_MESSAGE = "Đồng hồ đã tháo"
+    const val WEAR_WATCH_MESSAGE = "Hãy đeo đồng hồ"
+    const val LOOSE_WATCH_MESSAGE = "Đeo chặt hơn"
+    const val SENSOR_FAILED_MESSAGE = "Lỗi cảm biến, thử lại"
 
     fun started(state: HeartRateData, isBioActiveConnected: Boolean): HeartRateData = state.copy(
         isArmed = false,
@@ -66,8 +80,8 @@ object MeasurementSessionRules {
         settlingSeconds >= MAX_SETTLING_SECONDS || (settlingSeconds >= MIN_SETTLING_SECONDS && problem == SignalProblem.NONE)
 
     /** Trong lúc chờ ổn định: hiện lời nhắc và mức nhiễu để người đo sửa trước khi bắt đầu đếm */
-    fun settlingChecked(state: HeartRateData, check: SignalCheck?): HeartRateData = state.copy(
-        signalHint = signalHint(check?.problem ?: SignalProblem.NONE),
+    fun settlingChecked(state: HeartRateData, check: SignalCheck?, seemsNotWorn: Boolean = false): HeartRateData = state.copy(
+        signalHint = signalHint(check?.problem ?: SignalProblem.NONE, seemsNotWorn),
         signalNoiseLevel = check?.level ?: 0f
     )
 
@@ -116,12 +130,21 @@ object MeasurementSessionRules {
         return longer.copy(statusMessage = progressMessage(longer))
     }
 
-    /** Lời nhắc khi phần sóng gần nhất bị nhiễu; rỗng khi sóng ổn */
-    fun signalHint(problem: SignalProblem): String = when (problem) {
-        SignalProblem.NONE -> ""
-        SignalProblem.TREMOR -> "Thả lỏng tay, tựa cẳng tay lên bàn"
-        SignalProblem.DRIFT -> "Giữ yên lực chạm ngón tay"
+    /** Lời nhắc khi phần sóng gần nhất bị nhiễu; rỗng khi sóng ổn. Hiện nguyên văn trên đồng hồ nên phải ngắn. */
+    fun signalHint(problem: SignalProblem, seemsNotWorn: Boolean = false): String = when {
+        // Không đeo thì sóng toàn nhiễu nên cũng bị xếp là run tay hoặc trôi nền: phải nhắc đeo trước
+        seemsNotWorn -> WEAR_WATCH_MESSAGE
+        problem == SignalProblem.TREMOR -> "Thả lỏng tay"
+        problem == SignalProblem.DRIFT -> "Giữ yên ngón tay"
+        else -> ""
     }
+
+    /** Bấm "Đo ECG" đã [WEAR_REMINDER_MS] mà chưa có tiếp xúc: nhắc đeo đồng hồ, cảm biến vẫn bật để chạm là đo được ngay */
+    fun waitedForContact(state: HeartRateData): HeartRateData =
+        if (state.isArmed && !state.isSessionActive) state.copy(signalHint = WEAR_WATCH_MESSAGE) else state
+
+    /** Lý do dừng khi ngón tay rời phím: tới lúc đó vẫn không thấy nhịp tim thì lỗi là chưa đeo, không phải nhấc tay sớm */
+    fun liftOffMessage(seemsNotWorn: Boolean): String = if (seemsNotWorn) WEAR_WATCH_MESSAGE else LEAD_OFF_ABORT_MESSAGE
 
     /** Tín hiệu đã ổn định: từ đây mới tính 30 giây của phiên. */
     fun recordingStarted(state: HeartRateData): HeartRateData = state.copy(
@@ -135,9 +158,11 @@ object MeasurementSessionRules {
 
     /**
      * Dừng đo theo yêu cầu. Giữ nguyên isOffBody vì chỉ cảm biến off-body mới biết đồng hồ còn trên tay hay không;
-     * gán bừa isOffBody = true sẽ khiến lần đo sau bị từ chối với "Đeo đồng hồ lên cổ tay để đo!".
+     * gán bừa isOffBody = true sẽ khiến lần đo sau bị từ chối với [WEAR_WATCH_MESSAGE].
      */
     fun stopped(state: HeartRateData, message: String): HeartRateData = state.copy(
+        isArmed = false,
+        signalHint = "",
         isMeasuring = false,
         isSessionActive = false,
         isSettling = false,
@@ -154,9 +179,47 @@ object MeasurementSessionRules {
         syncStatusMessage = ""
     )
 
+    /**
+     * Cắm sạc: cảm biến tắt, phiên dở dang phải dừng. Kết quả đang hiện thì giữ nguyên nhịp tim: xóa về 0 làm màn hình kết quả
+     * mất số đo, và ở chế độ đo nhịp tim nhanh còn bị đọc thành "Nhịp tim chậm".
+     */
+    fun chargingStarted(state: HeartRateData): HeartRateData {
+        val idle = state.copy(
+            isArmed = false,
+            signalHint = "",
+            isMeasuring = false,
+            isEcgLeadContact = false,
+            isSessionActive = false,
+            statusMessage = "Đang sạc pin • Vẫn đồng bộ báo cáo qua Data Layer"
+        )
+        return if (state.isSessionCompleted) idle else idle.copy(bpm = 0, isOffBody = true)
+    }
+
+    /** Về màn hình sẵn sàng đo. Kết quả chưa được người đo đóng (bấm OK) thì giữ nguyên, ví dụ khi rút sạc lúc đang xem. */
+    fun listening(state: HeartRateData, isQuick: Boolean): HeartRateData {
+        if (state.isSessionCompleted) return state
+        return state.copy(
+            isArmed = false,
+            isMeasuring = true,
+            isOffBody = false,
+            isEcgLeadContact = isQuick,
+            sessionTargetSeconds = if (isQuick) 5 else MIN_RECORDING_SECONDS,
+            sessionElapsedSeconds = 0,
+            bpm = 0,
+            statusMessage = if (isQuick) "Sẵn sàng đo nhịp tim nhanh" else "Sẵn sàng đo ECG"
+        )
+    }
+
     /** App ra nền thì cảm biến bị ngắt: phiên dở dang phải hủy, kết quả đã xong thì giữ lại. */
     fun movedToBackground(state: HeartRateData): HeartRateData =
         if (state.isSessionCompleted) state else stopped(state, "Phiên đo đã hủy vì ứng dụng ra nền")
+
+    /**
+     * Giữ sáng màn hình khi đang đo, có tiếp xúc hoặc chờ chạm phím (tối đa khoảng [ARM_TIMEOUT_MS]); còn lại thì nhả để đỡ
+     * nóng máy và tốn pin. Màn hình tắt lúc chờ chạm phím sẽ ngắt cảm biến và bắt người đo bấm lại.
+     */
+    fun keepsScreenOn(state: HeartRateData): Boolean =
+        state.isSessionActive || state.isEcgLeadContact || state.isArmed
 
     fun resumeAction(state: HeartRateData, isCharging: Boolean): ResumeAction = when {
         isCharging || state.isSessionCompleted -> ResumeAction.NONE
@@ -164,7 +227,11 @@ object MeasurementSessionRules {
         else -> ResumeAction.START_LISTENING
     }
 
-    /** Chạm ngón tay vào phím có được tự bắt đầu phiên mới hay không. */
-    fun shouldAutoStart(state: HeartRateData, isTimerRunning: Boolean, mustLiftFingerFirst: Boolean): Boolean =
-        !state.isSessionCompleted && !state.isSessionActive && !isTimerRunning && !mustLiftFingerFirst
+    /**
+     * Chạm ngón tay vào phím có được tự bắt đầu phiên mới hay không.
+     * @param contactSamples số mẫu ECG liên tiếp đang báo tiếp xúc
+     */
+    fun shouldAutoStart(state: HeartRateData, isTimerRunning: Boolean, mustLiftFingerFirst: Boolean, contactSamples: Int): Boolean =
+        !state.isSessionCompleted && !state.isSessionActive && !isTimerRunning && !mustLiftFingerFirst &&
+            contactSamples >= MIN_CONTACT_SAMPLES
 }

@@ -60,7 +60,7 @@ class MeasurementSessionRulesTest {
     fun settlingShowsTheHintAndTheNoiseLevel() {
         val settling = MeasurementSessionRules.started(HeartRateData(), isBioActiveConnected = true)
         val shaky = MeasurementSessionRules.settlingChecked(settling, SignalCheck(SignalProblem.TREMOR, 1.6f))
-        assertEquals("Thả lỏng tay, tựa cẳng tay lên bàn", shaky.signalHint)
+        assertEquals("Thả lỏng tay", shaky.signalHint)
         assertEquals(1.6f, shaky.signalNoiseLevel, 0f)
         assertTrue(shaky.isSettling)
         val quiet = MeasurementSessionRules.settlingChecked(shaky, SignalCheck(SignalProblem.NONE, 0.3f))
@@ -74,6 +74,25 @@ class MeasurementSessionRulesTest {
         val settling = running.copy(isSettling = true, sessionElapsedSeconds = 0)
         assertFalse(MeasurementSessionRules.stopped(settling, "Đã dừng đo").isSettling)
         assertFalse(MeasurementSessionRules.movedToBackground(settling).isSettling)
+    }
+
+    private val armed = HeartRateData(isMeasuring = true, isArmed = true)
+
+    @Test
+    fun leavingTheAppWhileWaitingForTheTouchCancelsTheWait() {
+        assertFalse(MeasurementSessionRules.stopped(armed, "Đã dừng đo").isArmed)
+        assertFalse(
+            "Còn cờ chờ chạm phím thì cảm biến ECG có thể bật lại ở nền",
+            MeasurementSessionRules.movedToBackground(armed).isArmed
+        )
+    }
+
+    @Test
+    fun screenStaysOnWhileWaitingForTheTouchAndWhileMeasuring() {
+        assertTrue("Màn hình tắt lúc chờ chạm phím thì phải bấm Đo ECG lại", MeasurementSessionRules.keepsScreenOn(armed))
+        assertTrue(MeasurementSessionRules.keepsScreenOn(running))
+        assertFalse(MeasurementSessionRules.keepsScreenOn(HeartRateData()))
+        assertFalse(MeasurementSessionRules.keepsScreenOn(HeartRateData(isSessionCompleted = true)))
     }
 
     @Test
@@ -107,6 +126,55 @@ class MeasurementSessionRulesTest {
     }
 
     @Test
+    fun pluggingInTheChargerKeepsAFinishedResult() {
+        val finished = running.copy(isSessionActive = false, isSessionCompleted = true, sessionElapsedSeconds = 30, bpm = 84)
+        val charging = MeasurementSessionRules.chargingStarted(finished)
+        assertEquals("Kết quả đang hiện không được mất nhịp tim khi đặt lên sạc", 84, charging.bpm)
+        assertTrue(charging.isSessionCompleted)
+        assertFalse("Cảm biến đã tắt thì không được giữ sáng màn hình", MeasurementSessionRules.keepsScreenOn(charging))
+        assertFalse("Đóng kết quả sau khi rút sạc không được báo chưa đeo đồng hồ", charging.isOffBody)
+    }
+
+    @Test
+    fun pluggingInTheChargerStopsAnUnfinishedSession() {
+        for (state in listOf(running, armed)) {
+            val charging = MeasurementSessionRules.chargingStarted(state)
+            assertFalse(charging.isArmed)
+            assertFalse(charging.isMeasuring)
+            assertFalse(charging.isSessionActive)
+            assertFalse(charging.isEcgLeadContact)
+            assertTrue(charging.isOffBody)
+            assertEquals(0, charging.bpm)
+        }
+    }
+
+    @Test
+    fun unpluggingTheChargerKeepsAFinishedResult() {
+        val finished = running.copy(isSessionActive = false, isSessionCompleted = true, sessionElapsedSeconds = 30, bpm = 84)
+        assertEquals(finished, MeasurementSessionRules.listening(finished, isQuick = false))
+    }
+
+    @Test
+    fun listeningStartsFromACleanMeasuringScreen() {
+        val ecg = MeasurementSessionRules.listening(
+            HeartRateData(isArmed = true, isOffBody = true, bpm = 72, sessionElapsedSeconds = 9), isQuick = false
+        )
+        assertTrue(ecg.isMeasuring)
+        assertFalse(ecg.isArmed)
+        assertFalse(ecg.isOffBody)
+        assertFalse(ecg.isEcgLeadContact)
+        assertEquals(0, ecg.bpm)
+        assertEquals(0, ecg.sessionElapsedSeconds)
+        assertEquals(30, ecg.sessionTargetSeconds)
+        assertEquals("Sẵn sàng đo ECG", ecg.statusMessage)
+
+        val quick = MeasurementSessionRules.listening(HeartRateData(), isQuick = true)
+        assertTrue(quick.isEcgLeadContact)
+        assertEquals(5, quick.sessionTargetSeconds)
+        assertEquals("Sẵn sàng đo nhịp tim nhanh", quick.statusMessage)
+    }
+
+    @Test
     fun resumeContinuesARunningSessionInsteadOfResettingIt() {
         assertEquals(ResumeAction.CONTINUE_SESSION, MeasurementSessionRules.resumeAction(running, isCharging = false))
     }
@@ -126,22 +194,34 @@ class MeasurementSessionRulesTest {
         val afterFlatline = HeartRateData(isPoorFitOrFlatline = true)
         assertFalse(
             "Ngón tay vẫn đặt trên nút: phải để người dùng đọc hướng dẫn",
-            MeasurementSessionRules.shouldAutoStart(afterFlatline, isTimerRunning = false, mustLiftFingerFirst = true)
+            MeasurementSessionRules.shouldAutoStart(afterFlatline, isTimerRunning = false, mustLiftFingerFirst = true, contactSamples = MeasurementSessionRules.MIN_CONTACT_SAMPLES)
         )
         assertTrue(
-            MeasurementSessionRules.shouldAutoStart(afterFlatline, isTimerRunning = false, mustLiftFingerFirst = false)
+            MeasurementSessionRules.shouldAutoStart(afterFlatline, isTimerRunning = false, mustLiftFingerFirst = false, contactSamples = MeasurementSessionRules.MIN_CONTACT_SAMPLES)
         )
     }
 
     @Test
+    fun contactBlipWhileTheSensorPowersUpDoesNotStartASession() {
+        val armed = HeartRateData(isArmed = true)
+        fun starts(contactSamples: Int) = MeasurementSessionRules.shouldAutoStart(
+            armed, isTimerRunning = false, mustLiftFingerFirst = false, contactSamples = contactSamples
+        )
+        // Đo được 23/12 lúc 09:41:46: một gói 10 mẫu báo tiếp xúc ngay khi cảm biến vừa bật, sau đó hở suốt 2 giây
+        assertFalse("Một gói báo nhầm không phải là đã chạm phím", starts(10))
+        assertFalse(starts(MeasurementSessionRules.MIN_CONTACT_SAMPLES - 1))
+        assertTrue(starts(MeasurementSessionRules.MIN_CONTACT_SAMPLES))
+    }
+
+    @Test
     fun touchingTheKeyNeverRestartsARunningOrFinishedSession() {
-        assertFalse(MeasurementSessionRules.shouldAutoStart(running, isTimerRunning = true, mustLiftFingerFirst = false))
+        assertFalse(MeasurementSessionRules.shouldAutoStart(running, isTimerRunning = true, mustLiftFingerFirst = false, contactSamples = MeasurementSessionRules.MIN_CONTACT_SAMPLES))
         assertFalse(
             "Mất tiếp xúc dưới 1 giây rồi chạm lại phải đo tiếp phiên cũ",
-            MeasurementSessionRules.shouldAutoStart(running.copy(isEcgLeadContact = false), isTimerRunning = true, mustLiftFingerFirst = false)
+            MeasurementSessionRules.shouldAutoStart(running.copy(isEcgLeadContact = false), isTimerRunning = true, mustLiftFingerFirst = false, contactSamples = MeasurementSessionRules.MIN_CONTACT_SAMPLES)
         )
         assertFalse(
-            MeasurementSessionRules.shouldAutoStart(HeartRateData(isSessionCompleted = true), isTimerRunning = false, mustLiftFingerFirst = false)
+            MeasurementSessionRules.shouldAutoStart(HeartRateData(isSessionCompleted = true), isTimerRunning = false, mustLiftFingerFirst = false, contactSamples = MeasurementSessionRules.MIN_CONTACT_SAMPLES)
         )
     }
 
@@ -180,6 +260,34 @@ class MeasurementSessionRulesTest {
         assertEquals("", MeasurementSessionRules.signalHint(SignalProblem.NONE))
         assertTrue(MeasurementSessionRules.signalHint(SignalProblem.TREMOR).contains("Thả lỏng tay"))
         assertTrue(MeasurementSessionRules.signalHint(SignalProblem.DRIFT).contains("ngón tay"))
+    }
+
+    // ---- Chưa đeo đồng hồ ----
+
+    @Test
+    fun waitingLongWithoutContactRemindsToWearTheWatch() {
+        val waiting = HeartRateData(isArmed = true, isMeasuring = true)
+        assertEquals("Hãy đeo đồng hồ", MeasurementSessionRules.waitedForContact(waiting).signalHint)
+        assertEquals("Đã chạm thì thôi nhắc", "",
+            MeasurementSessionRules.started(MeasurementSessionRules.waitedForContact(waiting), isBioActiveConnected = true).signalHint)
+        assertEquals("Đang đo hoặc đã hủy chờ thì không nhắc", running, MeasurementSessionRules.waitedForContact(running))
+        assertEquals(HeartRateData(), MeasurementSessionRules.waitedForContact(HeartRateData()))
+    }
+
+    @Test
+    fun wearingTheWatchComesBeforeAnyOtherHint() {
+        for (problem in SignalProblem.entries) {
+            assertEquals("Hãy đeo đồng hồ", MeasurementSessionRules.signalHint(problem, seemsNotWorn = true))
+        }
+        assertEquals("Thả lỏng tay", MeasurementSessionRules.signalHint(SignalProblem.TREMOR, seemsNotWorn = false))
+        val settling = MeasurementSessionRules.started(HeartRateData(), isBioActiveConnected = true)
+        assertEquals("Hãy đeo đồng hồ", MeasurementSessionRules.settlingChecked(settling, null, seemsNotWorn = true).signalHint)
+    }
+
+    @Test
+    fun liftingOffWithoutAHeartbeatBlamesTheMissingWatchNotTheFinger() {
+        assertEquals("Nhấc tay quá sớm", MeasurementSessionRules.liftOffMessage(seemsNotWorn = false))
+        assertEquals("Hãy đeo đồng hồ", MeasurementSessionRules.liftOffMessage(seemsNotWorn = true))
     }
 
     @Test

@@ -43,6 +43,26 @@ def filter_ecg_causal(signal: np.ndarray, fs: int = 360) -> np.ndarray:
     filtered = sosfilt(sos, s_notch)
     return filtered.astype(np.float32)
 
+def session_baseline(waveform: np.ndarray) -> np.ndarray:
+    """Đường nền: trung vị trượt 600 ms mỗi 0,1 giây, nội suy lại từng mẫu (SignalStability.baselineOf trên đồng hồ)."""
+    coarse = waveform[::6]
+    centers = np.minimum(np.arange((len(coarse) + 5) // 6) * 6, len(coarse) - 19).clip(min=18)
+    points = np.array([np.sort(w := coarse[c - 18:c + 19])[len(w) // 2] for c in centers])
+    return np.interp(np.arange(len(waveform)), np.arange(len(points)) * 36, points)
+
+
+def clean_session_waveform(filtered: np.ndarray, fs: int = 360) -> np.ndarray:
+    """
+    Làm sạch sóng cả phiên sau bộ lọc nhân quả, PHẢI khớp SessionWaveformCleaner.kt: notch 50 Hz (Q = 4) và thông thấp 40 Hz
+    lọc xuôi rồi ngược, rồi trừ đường nền. Đồng hồ cắt nhịp đưa vào model cuối phiên từ sóng này.
+    """
+    y = np.asarray(filtered, dtype=np.float64)
+    padlen = min(300, len(y) - 1)
+    y = filtfilt(*iirnotch(50.0, 4.0, fs), y, padlen=padlen)
+    y = filtfilt(*butter(2, 40.0, btype="low", fs=fs), y, padlen=padlen)
+    return y - session_baseline(y)
+
+
 # Căn đỉnh R: PHẢI khớp hằng số cùng tên trong EcgSignalProcessor.kt
 PEAK_SEARCH_RADIUS = 27
 PEAK_SWITCH_RATIO = 1.5
